@@ -65,7 +65,7 @@ var listInfo = map[string]ListInfo{
 	shadow + "Tunnels":                                                                          {"ShadowWhisperer Tunnels", categoryVPN, false},
 	shadow + "Wild_Tunnel":                                                                      {"ShadowWhisperer Wild Tunnel", categoryVPN, false},
 
-	SourceBuiltinBlock: {"FLTR's own list", "Gambling", false},
+	SourceBuiltinBlock: {"FLTR's own list", "Custom", false},
 	SourceUserBlock:    {"Your blocked sites", "Blocked by you", false},
 	SourceBypass:       {"FLTR's own list", "Filter bypass", false},
 	SourceVPNDomains:   {"FLTR's own list", categoryVPN, false},
