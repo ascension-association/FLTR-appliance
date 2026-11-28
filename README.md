@@ -203,17 +203,21 @@ about this when started with `-mode=log`, and without `-fail-open`,
 
 On the NanoPi R76S, the RST button resets FLTR to factory settings:
 
-1. Unplug the box's power.
-2. Hold down **RST** with a paperclip, and plug the power back in.
-3. Keep holding. Once FLTR starts, about 10 seconds later, the power LED
-   flashes quickly. Keep holding for 5 more seconds, until it stays on
-   (about 15 seconds in all).
-4. Let go. FLTR forgets every paired app, its people, rules, names and
-   allowed sites (`/data/api`), the allowance use (`/data/state.json`) and
-   the block log, then starts as a new box. The first app to tap **Find my
-   FLTR box** pairs with it.
+1. Unplug the power.
+2. Press and hold the **RST** button.
+3. Keep holding it while you plug the power back in.
+4. Let go when the red **SYS** light goes out (about 15 seconds).
 
-Letting go before the LED stays on cancels the reset, and pressing RST
+FLTR then forgets every paired app, its people, rules, names and allowed
+sites (`/data/api`), the allowance use (`/data/state.json`) and the block
+log, and starts as a new box. The first app to tap **Find my FLTR box**
+pairs with it.
+
+Before it goes out, SYS is on steadily for a moment at power-on, blinks
+slowly while the box starts, then blinks quickly for 5 seconds once FLTR
+sees the button: quick blinking means "keep holding". It stays out for 4
+seconds while FLTR resets, then blinks slowly again. Letting go before SYS
+goes out cancels the reset, and pressing RST
 while the box is running does nothing. FLTR only checks the button as it
 starts, so a long press can't be an accident. The reset leaves alone the
 box's Ramekin identity and updates, and the settings given with `ramekin
@@ -225,8 +229,10 @@ FLTR logs `reset: RST button held at start` when it sees the button. The
 reset happens before the box has set its clock after the power cut, so
 `last_reset` appears once the clock is set, with the time of the reset.
 
-The power LED needs one setting per box. Ramekin mounts `/sys` read-only
-in the app's container, so give FLTR write access to the board's LEDs:
+The power LED is driven through Ramekin: firmware with ramekind v0.3.15 or
+later (r76s firmware 1.0.18 or later) lets apps light the board's LEDs, so
+it needs no setting. On older firmware, the reset works without the LED,
+unless the box has the board's LEDs bound writable into the container:
 
 ```sh
 ramekin device set fltr \
@@ -234,9 +240,9 @@ ramekin device set fltr \
   --apply
 ```
 
-Only set this on R76S boxes. Ramekin won't start the app if the path
-doesn't exist on the board. Without it, the reset still works, just
-without the flashing LED.
+Only set that bind on R76S boxes: Ramekin won't start the app if the path
+doesn't exist on the board. FLTR logs which way it lights the LED
+(`reset: showing progress on LED red:power (Ramekin agent)`).
 
 ### Health check
 

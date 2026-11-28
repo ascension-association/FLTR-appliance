@@ -1,11 +1,12 @@
 // Package reset is FLTR's factory reset by button: hold the box's RST
-// button while powering it on, and keep holding it until the power LED
-// flashes fast and then stays on. FLTR then forgets its paired apps,
+// button while powering it on, and keep holding it until the power LED,
+// after flashing fast, goes out. FLTR then forgets its paired apps,
 // settings, allowance use and block log, and starts as a new box.
 //
 // The button counts only if it is already held when FLTR starts, so a
 // press while the box is running does nothing. Letting go before the LED
-// stays on cancels.
+// goes out cancels. The signal to let go is the LED off, not on: the
+// board's power LED is on steadily for a moment at power-on.
 package reset
 
 import (
@@ -27,7 +28,7 @@ type Button interface {
 // silently: the reset works without a light.
 type LED interface {
 	Flash(on bool) // light it (on) or not, while flashing
-	On()           // the reset is happening
+	Off()          // the reset is happening: let go
 	Restore()      // back to what it showed before
 }
 
@@ -43,7 +44,7 @@ type Config struct {
 	Poll time.Duration
 	// Wipe does the reset.
 	Wipe func() error
-	// Show is how long the LED stays on after the wipe, to be seen.
+	// Show is how long the LED stays off for the reset, to be seen.
 	Show  time.Duration
 	Sleep func(context.Context, time.Duration) bool
 	Logf  func(format string, args ...any)
@@ -66,6 +67,9 @@ func Run(ctx context.Context, c Config) (bool, error) {
 	if c.FindLED != nil {
 		if l := c.FindLED(); l != nil {
 			led = l
+			if d, ok := l.(interface{ String() string }); ok {
+				logf(c, "reset: showing progress on LED %s", d)
+			}
 		}
 	}
 	defer led.Restore()
@@ -82,7 +86,7 @@ func Run(ctx context.Context, c Config) (bool, error) {
 			return false, nil
 		}
 	}
-	led.On()
+	led.Off()
 	logf(c, "reset: resetting FLTR to factory settings")
 	if err := c.Wipe(); err != nil {
 		return false, err
@@ -205,7 +209,7 @@ func logf(c Config, format string, args ...any) {
 type noLED struct{}
 
 func (noLED) Flash(bool) {}
-func (noLED) On()        {}
+func (noLED) Off()       {}
 func (noLED) Restore()   {}
 
 func sleep(ctx context.Context, d time.Duration) bool {

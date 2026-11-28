@@ -37,7 +37,7 @@ func factoryReset(apiDir string, files []string) (at time.Time) {
 		Button:  btn,
 		FindLED: reset.FindLED,
 		Hold:    resetHold,
-		Show:    2 * time.Second,
+		Show:    4 * time.Second,
 		Wipe: func() error {
 			at = time.Now()
 			return reset.Wipe(apiDir, files, at, lastGoodTime(apiDir))

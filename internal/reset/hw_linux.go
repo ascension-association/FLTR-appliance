@@ -1,10 +1,17 @@
 package reset
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
+	"net"
+	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -103,8 +110,15 @@ type sysLED struct {
 }
 
 // FindLED returns the power LED, or nil if there is none or it can't be
-// written. Finding it turns its trigger off; Restore puts it back.
+// written: through the Ramekin agent's LED API when it has one, or else
+// /sys, writable only with a bind. Finding it may change it; Restore puts
+// it back.
 func FindLED() LED {
+	if sock := os.Getenv("RAMEKIN_AGENT_SOCKET"); sock != "" {
+		if l := findAgentLED(sock); l != nil {
+			return l
+		}
+	}
 	for _, g := range powerLEDGlobs {
 		ms, _ := filepath.Glob(filepath.Join(sysLEDs, g))
 		for _, dir := range ms {
@@ -133,6 +147,8 @@ func current(s string) string {
 	return "none"
 }
 
+func (l *sysLED) String() string { return filepath.Base(l.dir) + " (/sys)" }
+
 func (l *sysLED) write(file, v string) error {
 	return os.WriteFile(filepath.Join(l.dir, file), []byte(v), 0)
 }
@@ -145,7 +161,7 @@ func (l *sysLED) Flash(on bool) {
 	}
 }
 
-func (l *sysLED) On() { l.write("brightness", "1") }
+func (l *sysLED) Off() { l.write("brightness", "0") }
 
 func (l *sysLED) Restore() {
 	l.write("trigger", l.trigger)
@@ -153,3 +169,63 @@ func (l *sysLED) Restore() {
 		l.write("brightness", "0")
 	}
 }
+
+// agentLED is an LED driven through the Ramekin agent's API on its Unix
+// socket (ramekind v0.3.15+), which blinks it and puts it back if FLTR
+// stops.
+type agentLED struct {
+	c        *http.Client
+	name     string
+	blinking bool
+}
+
+func findAgentLED(sock string) LED {
+	c := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", sock)
+		},
+	}}
+	resp, err := c.Get("http://agent/v1/leds")
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	var leds []struct {
+		Name string `json:"name"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&leds) != nil {
+		return nil
+	}
+	for _, g := range powerLEDGlobs {
+		for _, l := range leds {
+			if ok, _ := path.Match(g, l.Name); ok {
+				return &agentLED{c: c, name: l.Name}
+			}
+		}
+	}
+	return nil
+}
+
+func (l *agentLED) set(mode string) {
+	b, _ := json.Marshal(map[string]string{"mode": mode})
+	req, err := http.NewRequest(http.MethodPut, "http://agent/v1/leds/"+l.name, bytes.NewReader(b))
+	if err != nil {
+		return
+	}
+	if resp, err := l.c.Do(req); err == nil {
+		resp.Body.Close()
+	}
+}
+
+// Flash starts the agent's own fast blink, once.
+func (l *agentLED) Flash(bool) {
+	if !l.blinking {
+		l.blinking = true
+		l.set("blink")
+	}
+}
+
+func (l *agentLED) String() string { return l.name + " (Ramekin agent)" }
+
+func (l *agentLED) Off()     { l.blinking = false; l.set("off") }
+func (l *agentLED) Restore() { l.blinking = false; l.set("default") }

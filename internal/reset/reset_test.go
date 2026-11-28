@@ -2,7 +2,11 @@ package reset
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,7 +29,7 @@ func (l *led) Flash(on bool) {
 		l.log = append(l.log, "flash-off")
 	}
 }
-func (l *led) On()      { l.log = append(l.log, "on") }
+func (l *led) Off()     { l.log = append(l.log, "off") }
 func (l *led) Restore() { l.log = append(l.log, "restore") }
 
 func config(b Button, l *led, wiped *bool) Config {
@@ -51,7 +55,7 @@ func TestRunHeld(t *testing.T) {
 	if b.reads != 6 { // once at start, then once per 100ms of the 500ms hold
 		t.Errorf("%d reads", b.reads)
 	}
-	want := "flash-on flash-off flash-on flash-off flash-on on restore"
+	want := "flash-on flash-off flash-on flash-off flash-on off restore"
 	if got := strings.Join(l.log, " "); got != want {
 		t.Errorf("LED: %s\nwant %s", got, want)
 	}
@@ -224,5 +228,53 @@ func TestSettle(t *testing.T) {
 	// No reset: nothing.
 	if got := Settle(t.TempDir(), synced, 0); !got.IsZero() {
 		t.Errorf("Settle without a reset = %v", got)
+	}
+}
+
+func TestAgentLED(t *testing.T) {
+	dir, err := os.MkdirTemp("", "rk") // short: a Unix socket path
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	sock := filepath.Join(dir, "agent.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	var modes []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/leds", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `[{"name":"green:lan","mode":"default"},{"name":"red:power","mode":"default"}]`)
+	})
+	mux.HandleFunc("PUT /v1/leds/{name}", func(w http.ResponseWriter, r *http.Request) {
+		var b struct{ Mode string }
+		json.NewDecoder(r.Body).Decode(&b)
+		modes = append(modes, r.PathValue("name")+"="+b.Mode)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	go http.Serve(ln, mux)
+
+	t.Setenv("RAMEKIN_AGENT_SOCKET", sock)
+	sysLEDs = t.TempDir() // no /sys LEDs: must come from the agent
+	defer func() { sysLEDs = "/sys/class/leds" }()
+	l := FindLED()
+	if l == nil {
+		t.Fatal("no LED from the agent")
+	}
+	l.Flash(true)
+	l.Flash(false)
+	l.Flash(true)
+	l.Off()
+	l.Restore()
+	if got := strings.Join(modes, " "); got != "red:power=blink red:power=off red:power=default" {
+		t.Errorf("modes: %s", got)
+	}
+
+	// An agent that doesn't answer: fall back to /sys (none here).
+	t.Setenv("RAMEKIN_AGENT_SOCKET", filepath.Join(dir, "missing.sock"))
+	if FindLED() != nil {
+		t.Error("LED without an agent or /sys")
 	}
 }
