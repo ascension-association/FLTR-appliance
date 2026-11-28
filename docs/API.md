@@ -215,7 +215,9 @@ remember the last `id` it showed and notify about newer ones. `kind` is a
 `state` the box changed to (`steering`, `bridge`, `waiting`),
 `router_side` (both ports are in use while devices are connected straight
 to the router, so FLTR keeps steering all of them; the next one comes only
-after the box has been in bridge mode again), or `offline` (the box was
+after the box has been in bridge mode again), `request` (someone asked for
+something on FLTR's page; `request_id` names it in `GET /requests`), or
+`offline` (the box was
 off or unplugged for 5 minutes or more between `from` and `to`; it's
 reported once the box is back and its clock is set). `message` is for the
 parent, in plain words.
@@ -407,6 +409,75 @@ Lists that block all day in the background, without anyone noticing, aren't
 logged: ads and trackers (OISD), device and app tracking (HaGeZi's native
 tracker lists) and pop-up ads. `fltr network -check=<domain>` still shows
 every list that has a domain.
+
+### `GET /api/v1/requests` and `POST /api/v1/requests/{id}`
+
+Requests made on [FLTR's page](../README.md#fltrs-page) (http://fltr.local),
+newest first, at most 200. Each new one is also an event of kind `request`
+with its `request_id` (see `GET /status`), so the app can notify the parent.
+
+```json
+[
+  {
+    "id": "9f2c4e1a7b3d5f60",
+    "time": "2026-10-12T15:02:11Z",
+    "kind": "site",
+    "status": "pending",
+    "ip": "192.168.1.10",
+    "mac": "aa:bb:cc:dd:ee:01",
+    "name": "Alice's phone",
+    "user": "alice",
+    "host": "www.history-games.example",
+    "domain": "history-games.example",
+    "list": "ShadowWhisperer Risk",
+    "category": "Risky sites",
+    "blocked": 3,
+    "message": "It's for my history homework"
+  },
+  {
+    "id": "0b6e8d2c4a1f3e57",
+    "time": "2026-10-12T14:40:00Z",
+    "kind": "time",
+    "status": "allowed",
+    "ip": "192.168.1.11",
+    "user": "bob",
+    "minutes": 30,
+    "decided": "2026-10-12T14:45:12Z",
+    "decision": "allow"
+  }
+]
+```
+
+- `kind` is `site` (unblock a site a domain list blocks) or `time` (more
+  screen time today).
+- `status` is `pending`, `allowed` or `denied`.
+- The device that asked: `ip`, `mac` if known, `name` given in the app,
+  and `user` if it belongs to someone.
+- For `site`: `host` is the name that was blocked and `domain` the listed
+  domain that allowing unblocks, with its subdomains. `list` and `category`
+  say why it was blocked, and `blocked` is how often the device was
+  blocked from it that day.
+- For `time`: `minutes` is 15, 30 or 60.
+- `message` is in the asker's words, at most 300 characters on one line.
+  Show it as text.
+- Once decided: `decided`, `decision`, and for an allowed site `until`
+  (missing: until taken back).
+
+`POST /requests/{id}` with `{"decision": "..."}` decides one and returns
+it:
+
+| Decision | For | Effect |
+|---|---|---|
+| `allow_hour` | `site` | Unblocks `domain` for the device that asked, for an hour |
+| `allow_today` | `site` | The same, until the daily reset |
+| `allow_always` | `site` | The same, until taken back |
+| `allow` | `time` | Gives the user `minutes` more today, like `POST /users/{name}/extra` |
+| `deny` | either | Says no; for an allowed site, takes the allow back |
+
+A decided request answers 409, except `deny` on an allowed site. An allowed
+site is unblocked only for that device, by its MAC address when known, and
+only for DNS blocks: app rules and IP blocks still apply. A `time` request
+from a device that doesn't belong to anyone can't be allowed (409).
 
 ## Polling
 

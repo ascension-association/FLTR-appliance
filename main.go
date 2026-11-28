@@ -28,6 +28,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -44,6 +45,7 @@ import (
 	"github.com/ascension-association/FLTR-appliance/internal/engine"
 	"github.com/ascension-association/FLTR-appliance/internal/firewall"
 	"github.com/ascension-association/FLTR-appliance/internal/labels"
+	"github.com/ascension-association/FLTR-appliance/internal/mdns"
 	"github.com/ascension-association/FLTR-appliance/internal/ndpi"
 	"github.com/ascension-association/FLTR-appliance/internal/netpkt"
 	"github.com/ascension-association/FLTR-appliance/internal/network"
@@ -292,6 +294,8 @@ func run(args []string) error {
 		networkArgs  = fs.String("network-args", "", "options for network protection, space-separated, e.g. \"-targets=192.168.1.50,192.168.1.51 -ech\"")
 		readyFile    = fs.String("ready-file", defaultReadyFile, "file written once filtering has started, which fltr health checks")
 		unpair       = fs.String("unpair", "", "unpair every app once per distinct value (e.g. a date) by replacing the API token; later starts with the same value keep the token")
+		pageAddr     = fs.String("page", ":80", `address for FLTR's page for everyone on the home network (with the app API), or "" for none`)
+		pageName     = fs.String("page-name", "fltr.local", "name FLTR's page answers to; announced with multicast DNS, and answered by network protection's resolver")
 		autoPair     = fs.Bool("auto-pair", true, "until an app has paired, let the first app on the home network pair without the QR code")
 		logPairing   = fs.String("log-pairing", "new", "when to log the app pairing QR code: new (when the token is created), always (at every start) or never")
 	)
@@ -543,6 +547,10 @@ func run(args []string) error {
 			},
 			Protection: prot.report,
 			Gateway:    defaultGateway,
+			PageName:   *pageName,
+			LookupMAC:  lookupARP,
+			Notify:     prot.request,
+			AllowFile:  filepath.Join(*apiDir, "allows.json"),
 			BlockLog:   *blockLog,
 			Home:       home.Contains,
 		})
@@ -615,6 +623,21 @@ func run(args []string) error {
 		}
 		defer apiSrv.Close()
 		log.Printf("app API listening on %s (settings in %s)", apiAddrs.String(), *apiDir)
+		if *pageAddr != "" {
+			if err := apiSrv.ListenPage(*pageAddr); err != nil {
+				return err
+			}
+			log.Printf("FLTR's page: http://%s/ (on %s)", *pageName, *pageAddr)
+			if *pageName != "" && strings.HasSuffix(strings.ToLower(*pageName), ".local") {
+				md := &mdns.Responder{Name: *pageName, Addr: func() netip.Addr { return firstIPv4(home.Addrs()) }, Interface: uplinkIface, Logf: log.Printf}
+				go func() {
+					if err := md.Run(ctx); err != nil {
+						log.Printf("mdns: %v (http://%s/ won't resolve; the box's address still works)", err, *pageName)
+					}
+				}()
+			}
+		}
+		apiSrv.SyncAllows()
 		if apiSrv.PairOpen() {
 			log.Printf("app API: no app has paired yet, so the first phone on the home network that taps \"Find my FLTR box\" in the app pairs without the QR code (-auto-pair=false turns this off)")
 		}
@@ -622,11 +645,18 @@ func run(args []string) error {
 	if c.labelsFile != "" {
 		log.Printf("%d client labels from %s", lbls.Len(), c.labelsFile)
 	}
+	netArgs := strings.Fields(*networkArgs)
+	if apiSrv != nil && !hasFlag(netArgs, "allow-file") {
+		netArgs = append([]string{"-allow-file=" + filepath.Join(*apiDir, "allows.json")}, netArgs...)
+	}
+	if apiSrv != nil && *pageAddr != "" && *pageName != "" && !hasFlag(netArgs, "local-name") {
+		netArgs = append([]string{"-local-name=" + *pageName}, netArgs...)
+	}
 	if *networkMode != "off" {
 		netDone := make(chan struct{})
 		go func() {
 			defer close(netDone)
-			superviseNetwork(ctx, *networkMode == "auto", strings.Fields(*networkArgs), topo, prot.set, dnsBlockLogger(blocks, curPol.Load))
+			superviseNetwork(ctx, *networkMode == "auto", netArgs, topo, prot.set, dnsBlockLogger(blocks, curPol.Load))
 		}()
 		defer func() {
 			cancel()
@@ -737,6 +767,9 @@ func run(args []string) error {
 				return err
 			}
 			prot.heartbeat()
+			if apiSrv != nil {
+				apiSrv.SyncAllows() // devices' addresses change, and allows expire
+			}
 			eng.Expire(now)
 			rmt, smt := modTime(c.rulesFile), modTime(c.settingsFile)
 			if !rmt.Equal(rulesMtime) || !smt.Equal(settingsMtime) {

@@ -21,3 +21,24 @@ func defaultGateway() (netip.Addr, net.HardwareAddr) {
 	}
 	return netip.Addr{}, nil
 }
+
+// firstIPv4 returns the first IPv4 address of addrs, or an invalid address.
+func firstIPv4(addrs []netip.Addr) netip.Addr {
+	for _, a := range addrs {
+		if a.Is4() {
+			return a
+		}
+	}
+	return netip.Addr{}
+}
+
+// uplinkIface returns the interface carrying the IPv4 default route (the
+// home network, on a box next to the router or in the wire), or "".
+func uplinkIface() string {
+	for _, r := range netinfo.DefaultRoutes() {
+		if r.Gateway.Is4() {
+			return r.Iface
+		}
+	}
+	return ""
+}

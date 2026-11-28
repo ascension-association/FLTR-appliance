@@ -48,6 +48,8 @@ Run `fltr network -help` to list all options and their defaults.
 - `-block-vpn` block VPNs: WireGuard handshakes on any UDP port, default VPN / mesh protocol ports, VPN provider and tool domains, and commercial VPN server IP ranges (default on; `-block-vpn=false` disables; uses nftables)
 - `-redirect-dns` transparently redirect clients' port-53 DNS to this resolver (default on; needs resolver on :53)
 - `-refresh`    how often to re-fetch domain + IP blocklists (default `12h`; `0` disables)
+- `-allow-file` JSON file of domains a parent allowed for some devices, reread when it changes (fltr passes `/data/api/allows.json`; see [FLTR's page](../README.md#fltrs-page))
+- `-local-name` answer this name (e.g. `fltr.local`) with the interface's address (fltr passes its `-page-name`)
 - `-check`      comma-separated domains or IPs to look up: reports whether each is blocked and which list(s) include it, then exits without steering (see below)
 
 ### Checking a Domain or IP

@@ -111,3 +111,12 @@ func TestRoughly(t *testing.T) {
 		}
 	}
 }
+
+func TestProtectionRequest(t *testing.T) {
+	p := newProtection("", time.Now)
+	p.request("Alice asks to unblock bet365.com", "abc123")
+	_, evs := p.report()
+	if len(evs) != 1 || evs[0].Kind != eventRequest || evs[0].RequestID != "abc123" || evs[0].Message != "Alice asks to unblock bet365.com" {
+		t.Errorf("events = %+v", evs)
+	}
+}

@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -72,6 +73,9 @@ type Event struct {
 	// From and To bound a time without protection, for kind "offline".
 	From *time.Time `json:"from,omitempty"`
 	To   *time.Time `json:"to,omitempty"`
+	// RequestID is the request (GET /requests) a kind "request" event is
+	// about.
+	RequestID string `json:"request_id,omitempty"`
 }
 
 // activeWindow is how recent a device's traffic must be to count in
@@ -89,6 +93,17 @@ type Config struct {
 	// it into effect, or returns why it can't.
 	Apply  func(s *settings.Settings) error
 	Status func() Status
+	// PageName is the name FLTR's page answers to (default "fltr.local").
+	PageName string
+	// LookupMAC finds a device's MAC address from its IP address when the
+	// devices seen don't have it (e.g. the neighbor table).
+	LookupMAC func(netip.Addr) net.HardwareAddr
+	// Notify, if set, tells the parent about a new request from FLTR's page,
+	// in message (see Event.RequestID).
+	Notify func(message, requestID string)
+	// AllowFile is where the sites parents allowed are written for network
+	// protection (see filter.DeviceAllow); "" doesn't write them.
+	AllowFile string
 	// Gateway, if set, returns the router's IPv4 address and, if known,
 	// its MAC address, to mark it in GET /devices.
 	Gateway func() (netip.Addr, net.HardwareAddr)
@@ -124,6 +139,9 @@ type Server struct {
 	pairOpen atomic.Bool // no app has paired with the token yet
 
 	servers []*http.Server
+
+	requests   *requestStore
+	pageSecret []byte
 }
 
 const (
@@ -147,7 +165,12 @@ func New(cfg Config) *Server {
 	if cfg.Home == nil {
 		cfg.Home = (&HomeNet{}).Contains
 	}
-	s := &Server{cfg: cfg, seen: map[string]*Device{}, fails: map[netip.Addr]*failWindow{}}
+	s := &Server{cfg: cfg, seen: map[string]*Device{}, fails: map[netip.Addr]*failWindow{}, pageSecret: newPageSecret()}
+	reqPath := ""
+	if cfg.SettingsPath != "" {
+		reqPath = filepath.Join(filepath.Dir(cfg.SettingsPath), "requests.json")
+	}
+	s.requests = newRequestStore(reqPath, cfg.AllowFile)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/status", s.status)
 	mux.HandleFunc("GET /api/v1/users", s.listUsers)
@@ -161,6 +184,8 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("GET /api/v1/blocks", s.blocks)
 	mux.HandleFunc("GET /api/v1/names", s.getNames)
 	mux.HandleFunc("PUT /api/v1/names", s.putName)
+	mux.HandleFunc("GET /api/v1/requests", s.listRequests)
+	mux.HandleFunc("POST /api/v1/requests/{id}", s.decideRequest)
 	s.pairOpen.Store(cfg.Credentials.PairOpen())
 	root := http.NewServeMux()
 	root.HandleFunc("GET /api/v1/pair", s.pairGet)

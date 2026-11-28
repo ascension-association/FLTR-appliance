@@ -1,0 +1,564 @@
+package api
+
+import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"embed"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"html/template"
+	"log"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/ascension-association/FLTR-appliance/internal/blocklog"
+	"github.com/ascension-association/FLTR-appliance/internal/settings"
+)
+
+// FLTR's page (http://fltr.local) is for anyone on the home network: it
+// shows the device it's opened on what FLTR does for it (protection, screen
+// time, what was blocked today), and lets it ask a parent to unblock a site
+// or for more time. A device sees only its own blocks and requests; nothing
+// about other devices, people, or pairing. It's plain HTTP, since it's the
+// box's own page, so it guards against other sites using it through the
+// visitor's browser: it answers only to its own name or address (against
+// DNS rebinding) and requires a token in forms (against cross-site posts).
+
+//go:embed page/page.html page/logo.svg
+var pageFiles embed.FS
+
+var (
+	pageTmpl = template.Must(template.ParseFS(pageFiles, "page/page.html"))
+	pageLogo = func() template.HTML {
+		b, _ := pageFiles.ReadFile("page/logo.svg")
+		return template.HTML(b)
+	}()
+)
+
+const pageWindow = 24 * time.Hour // how far back "today" looks
+
+var pageNotices = map[string]string{
+	"sent-site": "Sent. A parent will see your request in the FLTR app.",
+	"sent-time": "Sent. A parent will see your request in the FLTR app.",
+	"token":     "That form was too old. Please try again.",
+	"limit":     "This device has asked for a lot today. Please talk to a parent.",
+	"already":   "You've already asked for that. A parent will see it in the FLTR app.",
+	"unknown":   "That site wasn't blocked on this device today, so there's nothing to ask for.",
+	"nouser":    "This device isn't set up for anyone in FLTR, so there's no screen time to ask for.",
+	"bad":       "Something was wrong with that request. Please try again.",
+}
+
+// ListenPage serves FLTR's page on addr (e.g. ":80"), for the home network
+// only.
+func (s *Server) ListenPage(addr string) error {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return fmt.Errorf("page: %w", err)
+	}
+	hs := &http.Server{
+		Handler:           s.PageHandler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       time.Minute,
+		MaxHeaderBytes:    16 << 10,
+	}
+	s.servers = append(s.servers, hs)
+	go func() {
+		if err := hs.Serve(homeListener{ln, s.cfg.Home}); !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("page %s: %v", addr, err)
+		}
+	}()
+	return nil
+}
+
+// PageHandler serves FLTR's page.
+func (s *Server) PageHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", s.page)
+	mux.HandleFunc("POST /request", s.pageRequest)
+	return s.pageGuard(mux)
+}
+
+// pageGuard answers only requests for the page's own name or the address
+// it was reached on, and sets headers that keep the page to itself.
+func (s *Server) pageGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.ownHost(r, r.Host) {
+			http.Error(w, "Open http://"+s.pageName()+"/ to see FLTR's page.", http.StatusMisdirectedRequest)
+			return
+		}
+		if r.Method == http.MethodPost {
+			if o := r.Header.Get("Origin"); o != "" {
+				u, err := url.Parse(o)
+				if err != nil || !s.ownHost(r, u.Host) {
+					http.Error(w, "Forbidden", http.StatusForbidden)
+					return
+				}
+			}
+			if sf := r.Header.Get("Sec-Fetch-Site"); sf != "" && sf != "same-origin" && sf != "none" {
+				http.Error(w, "Forbidden", http.StatusForbidden)
+				return
+			}
+		}
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Cache-Control", "no-store")
+		r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) pageName() string {
+	if s.cfg.PageName != "" {
+		return strings.ToLower(s.cfg.PageName)
+	}
+	return "fltr.local"
+}
+
+// ownHost reports whether host (a Host header or Origin host) names the
+// page: its name, or the address the connection came in on.
+func (s *Server) ownHost(r *http.Request, host string) bool {
+	h := strings.ToLower(host)
+	if hh, _, err := net.SplitHostPort(h); err == nil {
+		h = hh
+	}
+	h = strings.TrimSuffix(strings.Trim(h, "[]"), ".")
+	if h == s.pageName() {
+		return true
+	}
+	if la, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
+		if ap, err := netip.ParseAddrPort(la.String()); err == nil {
+			if a, err := netip.ParseAddr(h); err == nil && a.Unmap() == ap.Addr().Unmap() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// pageToken is the form token for a device: it ties a form to the address
+// that loaded it, and changes when fltr restarts.
+func (s *Server) pageToken(ip netip.Addr) string {
+	m := hmac.New(sha256.New, s.pageSecret)
+	m.Write([]byte(ip.String()))
+	return hex.EncodeToString(m.Sum(nil)[:16])
+}
+
+// pageDevice is who opened the page.
+type pageDevice struct {
+	IP   netip.Addr
+	MAC  string
+	User string
+}
+
+func (s *Server) pageVisitor(r *http.Request) pageDevice {
+	ip := clientIP(r)
+	d := pageDevice{IP: ip}
+	mac := s.deviceMAC(ip)
+	if mac != nil {
+		d.MAC = mac.String()
+	}
+	if m, ok := s.cfg.Policy().Match(ip, mac, ""); ok {
+		d.User = m.User
+	}
+	return d
+}
+
+// pageBlock is one blocked site or app on the page.
+type pageBlock struct {
+	Index       int
+	Host        string
+	Why, Detail string
+	At          string
+	Count       int
+	entry, list string
+	category    string
+	fromList    bool
+	Request     *pageRequestView
+	CanAsk      bool
+}
+
+type pageRequestView struct {
+	Status    string
+	Minutes   int
+	At        string
+	UntilText string
+}
+
+type pageTime struct {
+	Apps          string
+	Paused        bool
+	AlwaysBlocked bool
+	Left, Total   string
+	Percent       int
+	Reset         string
+	Request       *pageRequestView
+	CanAsk        bool
+}
+
+// recentBlocks returns the device's blocks within pageWindow, one per site
+// or app, newest first.
+func (s *Server) recentBlocks(d pageDevice) []pageBlock {
+	if s.cfg.BlockLog == "" {
+		return nil
+	}
+	now := s.cfg.Now()
+	es, err := readBlocks(s.cfg.BlockLog, now.Add(-pageWindow), "", maxBlocks)
+	if err != nil {
+		log.Printf("page: reading the block log: %v", err)
+		return nil
+	}
+	var out []pageBlock
+	index := map[string]int{}
+	for i := len(es) - 1; i >= 0; i-- {
+		e := es[i]
+		if !sameDevice(e.Client, e.MAC, d.IP.String(), d.MAC) {
+			continue
+		}
+		b := blockView(e)
+		key := b.Host
+		if b.fromList {
+			key = "site " + b.entry
+		}
+		if j, ok := index[key]; ok {
+			out[j].Count++
+			continue
+		}
+		if len(out) == 20 {
+			continue
+		}
+		index[key] = len(out)
+		b.Index, b.Count, b.At = len(out), 1, clock(e.Time)
+		out = append(out, b)
+	}
+	return out
+}
+
+func blockView(e blocklog.Entry) pageBlock {
+	if e.Reason == blocklog.ReasonBlocklist {
+		b := pageBlock{Host: e.Host, Why: e.Category, entry: e.Entry, list: e.List, category: e.Category, fromList: true}
+		if b.entry == "" {
+			b.entry = e.Host
+		}
+		if b.Why == "" {
+			b.Why = "Blocked site"
+		}
+		if e.List != "" {
+			b.Detail = "on the " + e.List + " list"
+		}
+		return b
+	}
+	app := e.Class
+	if i := strings.LastIndexByte(app, '.'); i >= 0 {
+		app = app[i+1:]
+	}
+	b := pageBlock{Host: app}
+	switch e.Reason {
+	case "allowance_exhausted":
+		b.Why = "Out of screen time"
+	case "paused":
+		b.Why = "Paused by a parent"
+	default:
+		b.Why = "Not allowed on this device"
+	}
+	if e.Host != "" {
+		b.Detail = e.Host
+	}
+	return b
+}
+
+func clock(t time.Time) string { return t.Local().Format("3:04 PM") }
+
+func requestView(r Request, now time.Time) *pageRequestView {
+	v := &pageRequestView{Status: r.Status, Minutes: r.Minutes, At: clock(r.Time)}
+	if r.Status == StatusAllowed && r.Until != nil {
+		if !now.Before(*r.Until) {
+			return nil // expired: may ask again
+		}
+		v.UntilText = clock(*r.Until)
+		if r.Until.Sub(now) > 20*time.Hour {
+			v.UntilText = r.Until.Local().Format("Mon 3:04 PM")
+		}
+	}
+	return v
+}
+
+// page is GET /.
+func (s *Server) page(w http.ResponseWriter, r *http.Request) {
+	now := s.cfg.Now()
+	d := s.pageVisitor(r)
+	data := struct {
+		Logo              template.HTML
+		Protected         bool
+		Starting          bool
+		ProtectionMessage string
+		Uptime            string
+		DevicesActive     int
+		Notice            string
+		DeviceTitle       string
+		Unnamed           bool
+		IP, MAC           string
+		User              string
+		Time              *pageTime
+		Blocks            []pageBlock
+		Token             string
+	}{
+		Logo:   pageLogo,
+		Uptime: friendlyDuration(now.Sub(s.cfg.Status().Started)),
+		Notice: pageNotices[r.URL.Query().Get("n")],
+		IP:     d.IP.String(), MAC: d.MAC, User: d.User,
+		Token: s.pageToken(d.IP),
+	}
+	data.Protected = true
+	if s.cfg.Protection != nil {
+		p, _ := s.cfg.Protection()
+		data.Protected = p.State == "steering" || p.State == "bridge" || p.State == "manual"
+		data.Starting = p.State == "starting"
+		data.ProtectionMessage = p.Message
+		data.DevicesActive = s.activeDevices(now)
+	}
+	set, err := settings.Load(s.cfg.SettingsPath)
+	if err == nil {
+		data.DeviceTitle = deviceName(set.Names, d.IP.String(), d.MAC)
+	}
+	if data.DeviceTitle == "" {
+		data.DeviceTitle, data.Unnamed = s.seenLabel(d), true
+	}
+
+	reqs := s.requests.forDevice(d.IP.String(), d.MAC, now.Add(-pageWindow))
+	if d.User != "" {
+		if u, ok, _ := s.user(d.User); ok {
+			data.Time = s.timeView(u, reqs, now)
+		}
+	}
+	data.Blocks = s.recentBlocks(d)
+	for i := range data.Blocks {
+		b := &data.Blocks[i]
+		if !b.fromList {
+			continue
+		}
+		b.CanAsk = true
+		for _, rq := range reqs {
+			if rq.Kind == RequestSite && rq.Domain == b.entry {
+				b.Request = requestView(rq, now)
+				b.CanAsk = b.Request == nil || rq.Status == StatusDenied
+				break
+			}
+		}
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := pageTmpl.Execute(w, data); err != nil {
+		log.Printf("page: %v", err)
+	}
+}
+
+// seenLabel is what to call a device without a name: the software FLTR
+// recognized on it, if any.
+func (s *Server) seenLabel(d pageDevice) string {
+	s.seenMu.Lock()
+	defer s.seenMu.Unlock()
+	for _, dev := range s.seen {
+		if sameDevice(dev.IP, dev.MAC, d.IP.String(), d.MAC) && dev.Label != "" {
+			return dev.Label
+		}
+	}
+	return "No name yet"
+}
+
+func (s *Server) timeView(u User, reqs []Request, now time.Time) *pageTime {
+	t := &pageTime{
+		Apps:          strings.Join(s.cfg.Status().Protocols, ", "),
+		Paused:        u.Paused,
+		AlwaysBlocked: u.AllowanceSeconds == 0,
+		Total:         friendlyDuration(time.Duration(u.AllowanceSeconds+u.ExtraSeconds) * time.Second),
+		Reset:         clock(s.cfg.Tracker.PeriodStart(now).AddDate(0, 0, 1)),
+		CanAsk:        true,
+	}
+	if u.RemainingSeconds > 0 {
+		t.Left = friendlyDuration(time.Duration(u.RemainingSeconds) * time.Second)
+	}
+	if total := u.AllowanceSeconds + u.ExtraSeconds; total > 0 {
+		t.Percent = int(100 * u.RemainingSeconds / total)
+	}
+	for _, rq := range reqs {
+		if rq.Kind == RequestTime {
+			t.Request = requestView(rq, now)
+			t.CanAsk = rq.Status != StatusPending
+			break
+		}
+	}
+	return t
+}
+
+// pageRequest is POST /request: ask a parent to unblock a site or for more
+// time.
+func (s *Server) pageRequest(w http.ResponseWriter, r *http.Request) {
+	back := func(notice string) { http.Redirect(w, r, "/?n="+notice, http.StatusSeeOther) }
+	if err := r.ParseForm(); err != nil {
+		back("bad")
+		return
+	}
+	d := s.pageVisitor(r)
+	if !hmac.Equal([]byte(r.PostForm.Get("token")), []byte(s.pageToken(d.IP))) {
+		back("token")
+		return
+	}
+	now := s.cfg.Now()
+	reqs := s.requests.forDevice(d.IP.String(), d.MAC, now.Add(-24*time.Hour))
+	if len(reqs) >= requestsPerDay {
+		back("limit")
+		return
+	}
+	req := Request{
+		ID: newRequestID(), Time: now, Status: StatusPending,
+		IP: d.IP.String(), MAC: d.MAC, User: d.User,
+		Message: cleanMessage(r.PostForm.Get("message")),
+	}
+	if set, err := settings.Load(s.cfg.SettingsPath); err == nil {
+		req.Name = deviceName(set.Names, req.IP, req.MAC)
+	}
+
+	switch r.PostForm.Get("kind") {
+	case RequestSite:
+		host := strings.ToLower(strings.TrimSpace(r.PostForm.Get("host")))
+		var found *pageBlock
+		blocks := s.recentBlocks(d)
+		for i := range blocks {
+			b := blocks[i]
+			if b.fromList && (host == b.Host || host == b.entry || strings.HasSuffix(host, "."+b.entry)) {
+				found = &blocks[i]
+				break
+			}
+		}
+		if found == nil {
+			back("unknown")
+			return
+		}
+		for _, rq := range reqs {
+			if rq.Kind == RequestSite && rq.Domain == found.entry && rq.Status == StatusPending {
+				back("already")
+				return
+			}
+		}
+		req.Kind, req.Host, req.Domain = RequestSite, found.Host, found.entry
+		req.List, req.Category, req.Blocked = found.list, found.category, found.Count
+	case RequestTime:
+		if d.User == "" {
+			back("nouser")
+			return
+		}
+		m, err := strconv.Atoi(r.PostForm.Get("minutes"))
+		if err != nil || (m != 15 && m != 30 && m != 60) {
+			back("bad")
+			return
+		}
+		for _, rq := range reqs {
+			if rq.Kind == RequestTime && rq.Status == StatusPending {
+				back("already")
+				return
+			}
+		}
+		req.Kind, req.Minutes = RequestTime, m
+	default:
+		back("bad")
+		return
+	}
+	if err := s.requests.add(req); err != nil {
+		log.Printf("page: saving request: %v", err)
+		back("bad")
+		return
+	}
+	log.Printf("page: %s request %s from %s", req.Kind, req.ID, req.IP)
+	if s.cfg.Notify != nil {
+		s.cfg.Notify(requestMessage(req), req.ID)
+	}
+	back("sent-" + req.Kind)
+}
+
+// requestMessage is the notification for a new request.
+func requestMessage(r Request) string {
+	who := r.User
+	if who != "" {
+		who = strings.ToUpper(who[:1]) + who[1:]
+	} else if r.Name != "" {
+		who = r.Name
+	} else {
+		who = "A device (" + r.IP + ")"
+	}
+	var msg string
+	if r.Kind == RequestSite {
+		msg = fmt.Sprintf("%s asks to unblock %s", who, r.Host)
+		if r.Category != "" {
+			msg += " (" + r.Category + ")"
+		}
+	} else {
+		msg = fmt.Sprintf("%s asks for %d more minutes", who, r.Minutes)
+	}
+	if r.Message != "" {
+		msg += ": “" + r.Message + "”"
+	}
+	return msg
+}
+
+// cleanMessage trims a visitor's message to maxMessage characters of
+// printable text on one line.
+func cleanMessage(m string) string {
+	var b strings.Builder
+	n := 0
+	for _, c := range strings.TrimSpace(m) {
+		if n == maxMessage {
+			break
+		}
+		switch {
+		case c == '\n' || c == '\r' || c == '\t':
+			c = ' '
+		case !unicode.IsPrint(c):
+			continue
+		}
+		b.WriteRune(c)
+		n++
+	}
+	return strings.Join(strings.Fields(b.String()), " ")
+}
+
+// friendlyDuration says d in words, e.g. "45 minutes", "2 hours 5 minutes"
+// or "3 days".
+func friendlyDuration(d time.Duration) string {
+	plural := func(n int, unit string) string {
+		if n == 1 {
+			return "1 " + unit
+		}
+		return fmt.Sprintf("%d %ss", n, unit)
+	}
+	switch {
+	case d < time.Minute:
+		return "less than a minute"
+	case d < time.Hour:
+		return plural(int(d/time.Minute), "minute")
+	case d < 24*time.Hour:
+		h, m := int(d/time.Hour), int(d%time.Hour/time.Minute)
+		if m == 0 {
+			return plural(h, "hour")
+		}
+		return plural(h, "hour") + " " + plural(m, "minute")
+	default:
+		return plural(int(d/(24*time.Hour)), "day")
+	}
+}
+
+func newPageSecret() []byte {
+	b := make([]byte, 32)
+	rand.Read(b)
+	return b
+}

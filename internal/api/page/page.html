@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="only light">
+<title>FLTR</title>
+<style>
+  :root { --sky: #95c4fc; --ink: #371a45; --soft: #5b4766; --card: #ffffff; --good: #1d7a46; --bad: #b3261e; --line: #d9cfe0; }
+  * { box-sizing: border-box; }
+  html { background: var(--sky); }
+  body { margin: 0; padding: 0 16px 40px; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); }
+  main { max-width: 480px; margin: 0 auto; }
+  .logo { display: block; width: 220px; max-width: 70%; margin: 8px auto 0; }
+  .logo svg { display: block; width: 100%; height: auto; }
+  .status { text-align: center; font-size: 15px; margin: -12px 0 20px; }
+  .status b { font-size: 17px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+  .on { background: var(--good); } .off { background: var(--bad); }
+  .muted { color: var(--soft); font-size: 14px; }
+  .card { background: var(--card); border: 2px solid var(--ink); border-radius: 18px; padding: 16px 18px; margin: 0 0 14px; }
+  h2 { font-size: 17px; margin: 0 0 8px; }
+  .row { border-top: 1px solid var(--line); padding: 10px 0; }
+  .row:first-of-type { border-top: 0; padding-top: 0; }
+  .host { font-weight: 600; overflow-wrap: anywhere; }
+  .notice { background: #fff6d6; border: 2px solid var(--ink); border-radius: 14px; padding: 10px 14px; margin: 0 0 14px; font-size: 15px; }
+  .pill { display: inline-block; font-size: 13px; border-radius: 99px; padding: 1px 9px; background: #efe8f3; margin-top: 4px; }
+  .pill.good { background: #dff3e6; color: var(--good); } .pill.bad { background: #fbe4e2; color: var(--bad); }
+  details { margin-top: 6px; }
+  summary { cursor: pointer; color: var(--ink); font-weight: 600; font-size: 15px; }
+  form { margin-top: 8px; }
+  textarea, select { width: 100%; font: inherit; font-size: 15px; border: 1.5px solid var(--soft); border-radius: 10px; padding: 8px 10px; background: #fff; color: var(--ink); }
+  textarea { min-height: 64px; resize: vertical; }
+  label { display: block; font-size: 14px; margin: 6px 0 4px; color: var(--soft); }
+  button { margin-top: 8px; font: inherit; font-weight: 600; color: #fff; background: var(--ink); border: 0; border-radius: 99px; padding: 9px 18px; cursor: pointer; }
+  .meter { height: 10px; border-radius: 99px; background: #efe8f3; overflow: hidden; margin: 6px 0 4px; }
+  .meter span { display: block; height: 100%; background: var(--ink); }
+  footer { text-align: center; margin-top: 18px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="logo">{{.Logo}}</div>
+
+  <p class="status">
+    {{if .Protected}}<span class="dot on"></span><b>Network protection: active</b>
+    {{else if .Starting}}<span class="dot" style="background:#8a7d93"></span><b>Network protection: starting up</b>
+    {{else}}<span class="dot off"></span><b>Network protection: not active</b>{{end}}
+    {{with .ProtectionMessage}}<br><span class="muted">{{.}}</span>{{end}}
+    <br><span class="muted">FLTR has been running for {{.Uptime}}{{if .DevicesActive}} · {{.DevicesActive}} device{{if ne .DevicesActive 1}}s{{end}} active{{end}}</span>
+  </p>
+
+  {{with .Notice}}<div class="notice">{{.}}</div>{{end}}
+
+  <section class="card">
+    <h2>This device</h2>
+    <div class="host">{{.DeviceTitle}}</div>
+    {{if .Unnamed}}<div class="muted">A parent can name it in the FLTR app.</div>{{end}}
+    <div class="muted">{{.IP}}{{with .MAC}} · {{.}}{{end}}</div>
+    {{if .User}}
+      <div class="pill">Belongs to {{.User}}</div>
+    {{else}}
+      <div class="muted">Not set up for anyone in FLTR, so the household's rules apply.</div>
+    {{end}}
+  </section>
+
+  {{if .Time}}{{with .Time}}
+  <section class="card">
+    <h2>Screen time today</h2>
+    <div class="muted">For {{.Apps}}</div>
+    {{if .Paused}}
+      <p>Paused by a parent until {{.Reset}}.</p>
+    {{else if .AlwaysBlocked}}
+      <p>Not allowed on this device{{if .Left}}, except for {{.Left}} given today{{end}}.</p>
+    {{else}}
+      <div class="meter"><span style="width: {{.Percent}}%"></span></div>
+      <p style="margin:0">{{if .Left}}<b>{{.Left}}</b> left of {{.Total}}{{else}}<b>No time left</b> of {{.Total}}{{end}} · resets at {{.Reset}}</p>
+    {{end}}
+    {{with .Request}}
+      <div class="row">
+        {{if eq .Status "pending"}}<span class="pill">Asked for {{.Minutes}} more minutes at {{.At}}: waiting for a parent</span>
+        {{else if eq .Status "allowed"}}<span class="pill good">A parent gave you {{.Minutes}} more minutes</span>
+        {{else}}<span class="pill bad">A parent said no to {{.Minutes}} more minutes</span>{{end}}
+      </div>
+    {{end}}
+    {{if .CanAsk}}
+      <details>
+        <summary>Ask for more time</summary>
+        <form method="post" action="/request">
+          <input type="hidden" name="token" value="{{$.Token}}">
+          <input type="hidden" name="kind" value="time">
+          <label for="minutes">How much?</label>
+          <select id="minutes" name="minutes">
+            <option value="15">15 minutes</option>
+            <option value="30" selected>30 minutes</option>
+            <option value="60">1 hour</option>
+          </select>
+          <label for="time-msg">Why? (optional)</label>
+          <textarea id="time-msg" name="message" maxlength="300" placeholder="e.g. I'm finishing a school video"></textarea>
+          <button type="submit">Ask a parent</button>
+        </form>
+      </details>
+    {{end}}
+  </section>
+  {{end}}{{end}}
+
+  <section class="card">
+    <h2>Blocked today</h2>
+    {{range .Blocks}}
+      <div class="row">
+        <div class="host">{{.Host}}</div>
+        <div class="muted">{{.Why}}{{with .Detail}} · {{.}}{{end}} · {{.At}}{{if gt .Count 1}} ({{.Count}} times){{end}}</div>
+        {{with .Request}}
+          {{if eq .Status "pending"}}<span class="pill">You asked to unblock it: waiting for a parent</span>
+          {{else if eq .Status "allowed"}}<span class="pill good">A parent allowed it{{with .UntilText}} until {{.}}{{end}}. Reload the page you wanted.</span>
+          {{else}}<span class="pill bad">A parent said no</span>{{end}}
+        {{end}}
+        {{if .CanAsk}}
+          <details>
+            <summary>Ask to unblock</summary>
+            <form method="post" action="/request">
+              <input type="hidden" name="token" value="{{$.Token}}">
+              <input type="hidden" name="kind" value="site">
+              <input type="hidden" name="host" value="{{.Host}}">
+              <label for="msg-{{.Index}}">Why do you need it? (optional)</label>
+              <textarea id="msg-{{.Index}}" name="message" maxlength="300" placeholder="e.g. It's for my history homework"></textarea>
+              <button type="submit">Ask a parent</button>
+            </form>
+          </details>
+        {{end}}
+      </div>
+    {{else}}
+      <p class="muted" style="margin:0">Nothing was blocked on this device today.</p>
+    {{end}}
+  </section>
+
+  <footer class="muted">
+    A parent sees requests in the FLTR app while their phone is on this Wi-Fi.
+  </footer>
+</main>
+</body>
+</html>

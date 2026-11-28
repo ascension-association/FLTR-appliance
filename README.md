@@ -362,6 +362,45 @@ of it, even though that network is private too. Without the token, nobody on
 the home network can use the API either. [docs/API.md](docs/API.md)
 describes pairing, certificate pinning and the endpoints.
 
+## FLTR's page
+
+Anyone on the home network can open **http://fltr.local** (or the box's
+address) to see what FLTR does for the device they're using:
+
+- whether network protection is active, how long FLTR has been running and
+  how many devices are active;
+- the device's name and who it belongs to, with that person's screen time
+  left today, or that it's paused;
+- what was blocked on the device in the last day, and why (the list and
+  category, or out of time).
+
+From there, they can **ask a parent** to unblock a site a domain list
+blocks, or for 15, 30 or 60 more minutes, with an optional message. The
+request becomes an event for the app (see [Network protection](#network-protection)),
+which notifies the parent and lets them allow the site for an hour, until
+the daily reset or until they take it back, or give the time, or say no.
+The page shows the answer. An allowed site is unblocked only for the device
+that asked: fltr writes it to `/data/api/allows.json`, network protection's
+resolver stops blocking it for that device's address, and the allow
+follows the device by its MAC address when its address changes. Allows
+cover DNS blocks only; app rules and IP blocks still apply. There's no
+cloud service, so the parent hears about requests when their phone is on
+the home Wi-Fi.
+
+The page is plain HTTP on port 80 (`-page`), part of the app API, so
+`-api=off` turns it off too. It's for the home network only, and shows each
+device only its own blocks and requests, nothing about other devices,
+people or pairing. Since another site could try to use it through a
+visitor's browser, it answers only to `fltr.local` or the address it was
+reached on (against DNS rebinding), requires a token in its forms and
+checks their origin, and sends a strict content security policy. A device
+can make 10 requests a day, one pending per site.
+
+FLTR announces `fltr.local` with multicast DNS (port 5353) on the home
+network's interface, which phones, tablets and computers use for `.local`
+names, and network protection's resolver answers the name too.
+`-page-name` changes the name.
+
 ## Network protection
 
 FLTR runs on a box with one network interface next to the existing router,
@@ -586,6 +625,8 @@ Pass flags through `FLTR_ARGS` (or the `%runscript` in `fltr.def`).
 | `-api-url` | | URL for the app in the pairing QR code (default: the device's first LAN address) |
 | `-unpair` | | Replace the API token, unpairing every app, once per distinct value |
 | `-auto-pair` | `true` | Until an app has paired, let the first app on the home network pair without the QR code |
+| `-page` | `:80` | Address of [FLTR's page](#fltrs-page) for everyone on the home network (with the app API); `""` for none |
+| `-page-name` | `fltr.local` | Name FLTR's page answers to, announced with multicast DNS |
 | `-log-pairing` | `new` (`always`*) | When to log the pairing QR code: `new` (when the token is created), `always` or `never` |
 | `-network` | `auto` | Run [network protection](#network-protection): `auto` (only on a one-interface box next to the router), `on` or `off` |
 | `-network-args` | | Options for network protection, separated by spaces |
@@ -686,6 +727,11 @@ netcat).
 `scripts/netns-allowance-test.sh` tests daily allowances the same way: a 4
 second allowance, measured every second, cuts off TCP and QUIC streams, and the
 use survives a restart.
+
+`scripts/netns-page-test.sh` tests [FLTR's page](#fltrs-page): after a
+block, the client must see it on the page, and the page must refuse other
+Host names, forms without a valid token and posts from other sites. It needs
+`curl`.
 
 ## Limitations
 

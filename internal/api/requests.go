@@ -1,0 +1,307 @@
+package api
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/ascension-association/FLTR-appliance/internal/filter"
+)
+
+// Request is something someone asked a parent for on FLTR's page: a site a
+// domain list blocks, or more time today.
+type Request struct {
+	ID     string    `json:"id"`
+	Time   time.Time `json:"time"`
+	Kind   string    `json:"kind"`   // RequestSite or RequestTime
+	Status string    `json:"status"` // StatusPending, StatusAllowed or StatusDenied
+	// The device that asked: its address, MAC address if known, name given
+	// in the app, and the user it belongs to.
+	IP   string `json:"ip"`
+	MAC  string `json:"mac,omitempty"`
+	Name string `json:"name,omitempty"`
+	User string `json:"user,omitempty"`
+	// For RequestSite: the name that was blocked, the listed domain that
+	// allowing unblocks (Host or a parent, with its subdomains), the list
+	// and category, and how often the device was blocked from it that day.
+	Host     string `json:"host,omitempty"`
+	Domain   string `json:"domain,omitempty"`
+	List     string `json:"list,omitempty"`
+	Category string `json:"category,omitempty"`
+	Blocked  int    `json:"blocked,omitempty"`
+	// For RequestTime: the minutes asked for.
+	Minutes int    `json:"minutes,omitempty"`
+	Message string `json:"message,omitempty"` // in the asker's words
+	// Set once decided. Until bounds an allowed site; nil means until the
+	// parent takes it back.
+	Decided  *time.Time `json:"decided,omitempty"`
+	Decision string     `json:"decision,omitempty"`
+	Until    *time.Time `json:"until,omitempty"`
+}
+
+const (
+	RequestSite = "site"
+	RequestTime = "time"
+
+	StatusPending = "pending"
+	StatusAllowed = "allowed"
+	StatusDenied  = "denied"
+
+	DecisionAllowHour   = "allow_hour"   // site, for an hour
+	DecisionAllowToday  = "allow_today"  // site, until the daily reset
+	DecisionAllowAlways = "allow_always" // site, until taken back
+	DecisionAllow       = "allow"        // time: the minutes asked for
+	DecisionDeny        = "deny"         // either; also takes back an allowed site
+)
+
+const (
+	maxRequests    = 200 // kept, newest; decided ones go first
+	maxMessage     = 300 // characters
+	requestsPerDay = 10  // per device, so no one floods the parent's phone
+)
+
+// requestStore keeps the requests in requests.json in the API directory.
+type requestStore struct {
+	path      string
+	allowPath string // filter.DeviceAllow file for network protection
+
+	mu        sync.Mutex
+	reqs      []Request // oldest first
+	lastAllow []byte    // last written allow file
+}
+
+func newRequestStore(path, allowPath string) *requestStore {
+	st := &requestStore{path: path, allowPath: allowPath}
+	if path == "" {
+		return st
+	}
+	if b, err := os.ReadFile(path); err == nil {
+		if err := json.Unmarshal(b, &st.reqs); err != nil {
+			log.Printf("api: %s: %v (starting over)", path, err)
+			st.reqs = nil
+		}
+	}
+	return st
+}
+
+// saveLocked writes the requests. The caller holds st.mu.
+func (st *requestStore) saveLocked() error {
+	if st.path == "" {
+		return nil
+	}
+	b, err := json.Marshal(st.reqs)
+	if err != nil {
+		return err
+	}
+	tmp := st.path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, st.path)
+}
+
+// add stores r, dropping the oldest decided requests (then the oldest) past
+// maxRequests.
+func (st *requestStore) add(r Request) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.reqs = append(st.reqs, r)
+	for len(st.reqs) > maxRequests {
+		i := slices.IndexFunc(st.reqs, func(r Request) bool { return r.Status != StatusPending })
+		if i < 0 {
+			i = 0
+		}
+		st.reqs = slices.Delete(st.reqs, i, i+1)
+	}
+	return st.saveLocked()
+}
+
+// list returns the requests, newest first.
+func (st *requestStore) list() []Request {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	rs := slices.Clone(st.reqs)
+	slices.Reverse(rs)
+	return rs
+}
+
+// forDevice returns the requests from the device with ip or mac since
+// since, newest first.
+func (st *requestStore) forDevice(ip, mac string, since time.Time) []Request {
+	var out []Request
+	for _, r := range st.list() {
+		if r.Time.After(since) && sameDevice(r.IP, r.MAC, ip, mac) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// sameDevice matches by MAC address when both have one, else by IP.
+func sameDevice(ip1, mac1, ip2, mac2 string) bool {
+	if mac1 != "" && mac2 != "" {
+		return mac1 == mac2
+	}
+	return ip1 == ip2
+}
+
+func newRequestID() string {
+	b := make([]byte, 8)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// decide applies decision to the request id and returns it.
+func (s *Server) decide(id, decision string) (Request, int, error) {
+	st := s.requests
+	now := s.cfg.Now()
+	st.mu.Lock()
+	i := slices.IndexFunc(st.reqs, func(r Request) bool { return r.ID == id })
+	if i < 0 {
+		st.mu.Unlock()
+		return Request{}, http.StatusNotFound, fmt.Errorf("no request %q", id)
+	}
+	r := st.reqs[i]
+	switch {
+	case decision == DecisionDeny && (r.Status == StatusPending || (r.Kind == RequestSite && r.Status == StatusAllowed)):
+		r.Status, r.Until = StatusDenied, nil
+	case r.Status != StatusPending:
+		st.mu.Unlock()
+		return r, http.StatusConflict, fmt.Errorf("request %s is already %s", id, r.Status)
+	case r.Kind == RequestSite && decision == DecisionAllowHour:
+		until := now.Add(time.Hour)
+		r.Status, r.Until = StatusAllowed, &until
+	case r.Kind == RequestSite && decision == DecisionAllowToday:
+		until := s.cfg.Tracker.PeriodStart(now).AddDate(0, 0, 1)
+		r.Status, r.Until = StatusAllowed, &until
+	case r.Kind == RequestSite && decision == DecisionAllowAlways:
+		r.Status, r.Until = StatusAllowed, nil
+	case r.Kind == RequestTime && decision == DecisionAllow:
+		if r.User == "" {
+			st.mu.Unlock()
+			return r, http.StatusConflict, errors.New("the device that asked doesn't belong to anyone, so there's no time to add")
+		}
+		r.Status = StatusAllowed
+	default:
+		st.mu.Unlock()
+		return r, http.StatusBadRequest, fmt.Errorf("decision %q doesn't fit a %s request", decision, r.Kind)
+	}
+	r.Decided, r.Decision = &now, decision
+	st.reqs[i] = r
+	err := st.saveLocked()
+	st.mu.Unlock()
+	if err != nil {
+		return r, http.StatusInternalServerError, err
+	}
+	if r.Kind == RequestTime && r.Status == StatusAllowed {
+		s.mu.Lock()
+		s.cfg.Tracker.AddExtra("user:"+r.User, time.Duration(r.Minutes)*time.Minute, now)
+		s.saveTracker()
+		s.mu.Unlock()
+	}
+	s.SyncAllows()
+	return r, http.StatusOK, nil
+}
+
+// SyncAllows writes the allowed sites for network protection, with each
+// device's current address (from the devices seen, by MAC address), if
+// that changed. fltr calls it now and then, since addresses change and
+// allows expire.
+func (s *Server) SyncAllows() {
+	st := s.requests
+	if st.allowPath == "" {
+		return
+	}
+	now := s.cfg.Now()
+	s.seenMu.Lock()
+	current := map[string]string{} // MAC -> IP
+	for _, d := range s.seen {
+		if d.MAC != "" {
+			current[d.MAC] = d.IP
+		}
+	}
+	s.seenMu.Unlock()
+
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	var allows []filter.DeviceAllow
+	for _, r := range st.reqs {
+		if r.Kind != RequestSite || r.Status != StatusAllowed || (r.Until != nil && !now.Before(*r.Until)) {
+			continue
+		}
+		ip := r.IP
+		if cur, ok := current[r.MAC]; ok && r.MAC != "" {
+			ip = cur
+		}
+		addr, err := netip.ParseAddr(ip)
+		if err != nil {
+			continue
+		}
+		allows = append(allows, filter.DeviceAllow{Domain: r.Domain, Clients: []netip.Addr{addr}, Until: r.Until})
+	}
+	b, _ := json.Marshal(allows)
+	if bytes.Equal(b, st.lastAllow) {
+		return
+	}
+	if err := filter.WriteDeviceAllows(st.allowPath, allows); err != nil {
+		log.Printf("api: writing %s: %v", st.allowPath, err)
+		return
+	}
+	st.lastAllow = b
+}
+
+// listRequests is GET /requests.
+func (s *Server) listRequests(w http.ResponseWriter, r *http.Request) {
+	rs := s.requests.list()
+	if rs == nil {
+		rs = []Request{}
+	}
+	writeJSON(w, http.StatusOK, rs)
+}
+
+// decideRequest is POST /requests/{id}.
+func (s *Server) decideRequest(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Decision string `json:"decision"`
+	}
+	if err := decode(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	req, code, err := s.decide(r.PathValue("id"), body.Decision)
+	if err != nil {
+		writeError(w, code, err.Error())
+		return
+	}
+	log.Printf("app API: %s request %s from %s: %s", req.Kind, req.ID, req.IP, req.Decision)
+	writeJSON(w, http.StatusOK, req)
+}
+
+// deviceMAC returns the MAC address for ip, from the devices seen or the
+// neighbor table.
+func (s *Server) deviceMAC(ip netip.Addr) net.HardwareAddr {
+	s.seenMu.Lock()
+	for _, d := range s.seen {
+		if d.IP == ip.String() && d.MAC != "" {
+			s.seenMu.Unlock()
+			mac, _ := net.ParseMAC(d.MAC)
+			return mac
+		}
+	}
+	s.seenMu.Unlock()
+	if s.cfg.LookupMAC != nil {
+		return s.cfg.LookupMAC(ip)
+	}
+	return nil
+}

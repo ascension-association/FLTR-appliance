@@ -26,6 +26,9 @@ type SafeSearch struct {
 	client    *dns.Client
 	blocklist *Blocklist // optional; nil disables domain blocking
 	onBlock   func(Block)
+	allowed   func(client netip.Addr, name string) bool
+	localName string // e.g. "fltr.local.", answered with localAddr
+	localAddr func() netip.Addr
 	blockIPv6 bool // when true, answer AAAA with empty NODATA
 	stripECH  bool // when true, remove the ech param from HTTPS/SVCB answers
 
@@ -48,6 +51,17 @@ type Block struct {
 // SetOnBlock sets a func called (on the query's goroutine, after the
 // answer is sent) for each sinkholed query.
 func (s *SafeSearch) SetOnBlock(f func(Block)) { s.onBlock = f }
+
+// SetAllowed sets a func reporting whether client may look up name although
+// a domain list blocks it (see DeviceAllows).
+func (s *SafeSearch) SetAllowed(f func(client netip.Addr, name string) bool) { s.allowed = f }
+
+// SetLocalName makes the resolver answer A queries for name (e.g.
+// "fltr.local") with addr's address, for devices that ask the resolver
+// instead of using multicast DNS.
+func (s *SafeSearch) SetLocalName(name string, addr func() netip.Addr) {
+	s.localName, s.localAddr = dns.Fqdn(strings.ToLower(name)), addr
+}
 
 // SetBlockIPv6 controls whether AAAA queries are answered with empty NODATA
 // (true) so clients fall back to the filtered IPv4 path, or resolved normally
@@ -165,9 +179,16 @@ func (s *SafeSearch) handler(w dns.ResponseWriter, r *dns.Msg) {
 	}
 	q := r.Question[0]
 
-	// Sinkhole blocked domains before anything else.
+	if s.localName != "" && strings.EqualFold(q.Name, s.localName) {
+		s.answerLocal(w, r, q)
+		return
+	}
+
+	// Sinkhole blocked domains before anything else, unless a parent allowed
+	// the name for this device.
 	if s.blocklist != nil {
-		if list, entry, blocked := s.blocklist.Source(q.Name); blocked {
+		if list, entry, blocked := s.blocklist.Source(q.Name); blocked &&
+			(s.allowed == nil || !s.allowed(remoteAddr(w.RemoteAddr()), q.Name)) {
 			resp := new(dns.Msg)
 			resp.SetRcode(r, dns.RcodeNameError) // NXDOMAIN
 			_ = w.WriteMsg(resp)
@@ -195,6 +216,21 @@ func (s *SafeSearch) handler(w dns.ResponseWriter, r *dns.Msg) {
 		return
 	}
 	s.forward(w, r)
+}
+
+// answerLocal answers the local name: its address for A, nothing (NODATA)
+// for other types.
+func (s *SafeSearch) answerLocal(w dns.ResponseWriter, r *dns.Msg, q dns.Question) {
+	resp := new(dns.Msg)
+	resp.SetReply(r)
+	resp.Authoritative = true
+	if addr := s.localAddr(); q.Qtype == dns.TypeA && addr.Is4() {
+		resp.Answer = append(resp.Answer, &dns.A{
+			Hdr: dns.RR_Header{Name: q.Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60},
+			A:   net.IP(addr.AsSlice()),
+		})
+	}
+	_ = w.WriteMsg(resp)
 }
 
 // answerSafe replies with a CNAME from the queried name to the safe endpoint,

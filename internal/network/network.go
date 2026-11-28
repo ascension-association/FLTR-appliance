@@ -68,6 +68,8 @@ func Main(args []string) {
 	blockVPN := flag.Bool("block-vpn", true, "block VPNs: WireGuard handshakes on any UDP port, default VPN/mesh protocol ports, VPN provider/tool domains, and commercial VPN server IP ranges (uses nftables)")
 	redirectDNS := flag.Bool("redirect-dns", true, "transparently redirect steered clients' port-53 DNS to this resolver (requires the resolver on :53; uses nftables)")
 	refresh := flag.Duration("refresh", 12*time.Hour, "how often to re-fetch domain and IP blocklists (0 disables)")
+	allowFile := flag.String("allow-file", "", "JSON file of domains a parent allowed for some devices (written by fltr's app API; reread when it changes)")
+	localName := flag.String("local-name", "", `answer this name (e.g. "fltr.local") with this host's address, for FLTR's page`)
 	checkCSV := flag.String("check", "", "comma-separated domains or IPs: report whether the configured lists block each one and which lists include it, then exit (no steering)")
 	flag.Parse(args)
 	var upstreams []string
@@ -364,6 +366,15 @@ func Main(args []string) {
 			log.Printf("dns: blocked %s for %s (%s, %s)", e.Host, e.Client, e.List, e.Category)
 		})
 		ss.SetOnBlock(reporter.report)
+		if *allowFile != "" {
+			allows := filter.NewDeviceAllows(*allowFile)
+			go allows.Watch(5*time.Second, make(chan struct{}))
+			ss.SetAllowed(allows.Allowed)
+		}
+		if *localName != "" {
+			ifname := *iface
+			ss.SetLocalName(*localName, func() netip.Addr { return ifaceIPv4(ifname) })
+		}
 
 		errc, err := ss.Start(*dnsAddr)
 		if err != nil {
@@ -654,4 +665,22 @@ func withDNSPort(addr string) string {
 		return addr
 	}
 	return net.JoinHostPort(addr, "53")
+}
+
+// ifaceIPv4 returns the first IPv4 address on the interface, or an invalid
+// address.
+func ifaceIPv4(name string) netip.Addr {
+	ifi, err := net.InterfaceByName(name)
+	if err != nil {
+		return netip.Addr{}
+	}
+	addrs, _ := ifi.Addrs()
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok {
+			if ip, ok := netip.AddrFromSlice(n.IP.To4()); ok && n.IP.To4() != nil {
+				return ip
+			}
+		}
+	}
+	return netip.Addr{}
 }

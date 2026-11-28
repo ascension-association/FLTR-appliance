@@ -28,6 +28,7 @@ const (
 const (
 	eventRouterSide = "router_side"
 	eventOffline    = "offline"
+	eventRequest    = "request"
 )
 
 var protMessages = map[string]string{
@@ -141,6 +142,13 @@ func (p *protection) routerSide(s bridgeState) {
 		Message: "Both of FLTR's ports are in use, but some devices are connected straight to your router (by cable or its Wi-Fi). " +
 			"FLTR keeps protecting all of them, including any on its second port.",
 	})
+}
+
+// request records a request from FLTR's page for the parent (api.Config.Notify).
+func (p *protection) request(message, requestID string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.addLocked(api.Event{Kind: eventRequest, Message: message, RequestID: requestID})
 }
 
 // heartbeat keeps the heartbeat file current, and on the first call after
