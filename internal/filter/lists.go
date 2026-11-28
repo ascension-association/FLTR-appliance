@@ -53,6 +53,7 @@ var listInfo = map[string]ListInfo{
 	hagezi + "native.xiaomi-onlydomains.txt":                                                    {"HaGeZi Xiaomi tracking", categoryTelemetry, true},
 	hagezi + "popupads-onlydomains.txt":                                                         {"HaGeZi Pop-Up Ads", "Pop-up ads", true},
 	hagezi + "fake-onlydomains.txt":                                                             {"HaGeZi Fake", "Scams & fake shops", false},
+	hagezi + "tif.medium-onlydomains.txt":                                                       {"HaGeZi Threat Intelligence", "Malware", false},
 	shadow + "Gambling":                                                                         {"ShadowWhisperer Gambling", "Gambling", false},
 	shadow + "Malware":                                                                          {"ShadowWhisperer Malware", "Malware", false},
 	shadow + "Remote":                                                                           {"ShadowWhisperer Remote", "Remote-control tools", false},

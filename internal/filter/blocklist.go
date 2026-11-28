@@ -21,7 +21,9 @@ import (
 // hosts file (see https://github.com/StevenBlack/hosts), HaGeZi's Native
 // Tracker lists (built-in telemetry from device vendors, apps, and OSes),
 // HaGeZi Pop-Up Ads (pop-up, pop-under, and malicious ad domains), HaGeZi
-// Fake (fake stores, scams, and fraud sites), and ShadowWhisperer's Gambling,
+// Fake (fake stores, scams, and fraud sites), HaGeZi Threat Intelligence
+// Feeds Medium (malware, phishing, scam, and command-and-control domains
+// from threat-intelligence feeds), and ShadowWhisperer's Gambling,
 // Malware, Remote (remote-control tools), Risk, Scam, Shock (gore), and Typo
 // (typosquatting) lists (see https://github.com/ShadowWhisperer/BlockLists).
 var DefaultBlocklists = []string{
@@ -44,6 +46,7 @@ var DefaultBlocklists = []string{
 	"https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.xiaomi-onlydomains.txt",
 	"https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/popupads-onlydomains.txt",
 	"https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/fake-onlydomains.txt",
+	"https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif.medium-onlydomains.txt",
 	"https://raw.githubusercontent.com/ShadowWhisperer/BlockLists/master/Lists/Gambling",
 	"https://raw.githubusercontent.com/ShadowWhisperer/BlockLists/master/Lists/Malware",
 	"https://raw.githubusercontent.com/ShadowWhisperer/BlockLists/master/Lists/Remote",
