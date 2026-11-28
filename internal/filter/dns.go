@@ -3,6 +3,8 @@ package filter
 import (
 	"fmt"
 	"log"
+	"net"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -23,8 +25,9 @@ type SafeSearch struct {
 	upstreams []string // tried in order; later entries are failover
 	client    *dns.Client
 	blocklist *Blocklist // optional; nil disables domain blocking
-	blockIPv6 bool       // when true, answer AAAA with empty NODATA
-	stripECH  bool       // when true, remove the ech param from HTTPS/SVCB answers
+	onBlock   func(Block)
+	blockIPv6 bool // when true, answer AAAA with empty NODATA
+	stripECH  bool // when true, remove the ech param from HTTPS/SVCB answers
 
 	mu    sync.RWMutex
 	cache map[string]cacheEntry // safe-host -> addresses, briefly cached
@@ -33,6 +36,18 @@ type SafeSearch struct {
 // SetBlocklist attaches a domain blocklist; matching names are sinkholed
 // (answered NXDOMAIN) before any rewrite or forward.
 func (s *SafeSearch) SetBlocklist(b *Blocklist) { s.blocklist = b }
+
+// Block is a query the resolver sinkholed.
+type Block struct {
+	Client netip.Addr // who asked
+	Name   string     // the name asked for, without the trailing dot
+	List   string     // the list that blocks it (see Blocklist.Source)
+	Entry  string     // the listed domain that matched: Name or a parent
+}
+
+// SetOnBlock sets a func called (on the query's goroutine, after the
+// answer is sent) for each sinkholed query.
+func (s *SafeSearch) SetOnBlock(f func(Block)) { s.onBlock = f }
 
 // SetBlockIPv6 controls whether AAAA queries are answered with empty NODATA
 // (true) so clients fall back to the filtered IPv4 path, or resolved normally
@@ -151,11 +166,16 @@ func (s *SafeSearch) handler(w dns.ResponseWriter, r *dns.Msg) {
 	q := r.Question[0]
 
 	// Sinkhole blocked domains before anything else.
-	if s.blocklist != nil && s.blocklist.Blocked(q.Name) {
-		resp := new(dns.Msg)
-		resp.SetRcode(r, dns.RcodeNameError) // NXDOMAIN
-		_ = w.WriteMsg(resp)
-		return
+	if s.blocklist != nil {
+		if list, entry, blocked := s.blocklist.Source(q.Name); blocked {
+			resp := new(dns.Msg)
+			resp.SetRcode(r, dns.RcodeNameError) // NXDOMAIN
+			_ = w.WriteMsg(resp)
+			if s.onBlock != nil {
+				s.onBlock(Block{Client: remoteAddr(w.RemoteAddr()), Name: strings.TrimSuffix(strings.ToLower(q.Name), "."), List: list, Entry: entry})
+			}
+			return
+		}
 	}
 
 	// With IPv6 disabled, hand back empty NODATA for AAAA so clients use IPv4
@@ -276,4 +296,11 @@ func (s *SafeSearch) Start(addr string) (<-chan error, error) {
 	}
 	log.Printf("dns: safe-search resolver listening on %s (upstreams %v)", addr, s.upstreams)
 	return errc, nil
+}
+
+func remoteAddr(a net.Addr) netip.Addr {
+	if ap, err := netip.ParseAddrPort(a.String()); err == nil {
+		return ap.Addr().Unmap()
+	}
+	return netip.Addr{}
 }

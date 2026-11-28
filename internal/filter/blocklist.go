@@ -176,31 +176,92 @@ var DefaultAllowIPs = []netip.Addr{
 // is listed, every name ending in it is blocked too. An allowlist of
 // exceptions takes precedence. The DNS resolver consults it and sinkholes
 // matches.
+//
+// Each blocked domain remembers the list it came from (see Source), as an
+// index into a table of list names, so the DNS resolver can say why it
+// blocked a name. When several lists have a domain, the first loaded one is
+// kept, except that a list people notice beats a quiet one (see ListInfo).
 type Blocklist struct {
-	mu      sync.RWMutex
-	blocked map[string]struct{}
-	allowed map[string]struct{}
-	forced  map[string]struct{} // blocked even when allowed; kept across Reload
+	mu         sync.RWMutex
+	blocked    map[string]uint8 // domain -> index into blockedSrc
+	blockedSrc sources
+	allowed    map[string]struct{}
+	forced     map[string]uint8 // blocked even when allowed; kept across Reload
+	forcedSrc  sources
+}
+
+// sources names the lists a Blocklist's domains came from. Index 0 is an
+// unnamed source; past maxSources, further lists share the last index.
+type sources struct {
+	names []string
+	quiet []bool
+}
+
+const maxSources = 255
+
+// index returns name's index, adding it if new. The caller holds the lock.
+func (s *sources) index(name string) uint8 {
+	if len(s.names) == 0 {
+		s.names, s.quiet = []string{""}, []bool{false}
+	}
+	if name == "" {
+		return 0
+	}
+	for i, n := range s.names {
+		if n == name {
+			return uint8(i)
+		}
+	}
+	if len(s.names) > maxSources {
+		return maxSources
+	}
+	s.names = append(s.names, name)
+	s.quiet = append(s.quiet, DescribeList(name).Quiet)
+	return uint8(len(s.names) - 1)
+}
+
+func (s *sources) name(i uint8) string {
+	if int(i) < len(s.names) {
+		return s.names[i]
+	}
+	return ""
+}
+
+// put records d in set from source i, replacing a quiet list's claim with a
+// noticeable one's. It reports whether d is new. The caller holds the lock.
+func (s *sources) put(set map[string]uint8, d string, i uint8) bool {
+	old, exists := set[d]
+	if !exists || (s.quiet[old] && !s.quiet[i]) {
+		set[d] = i
+	}
+	return !exists
 }
 
 // NewBlocklist returns an empty blocklist.
 func NewBlocklist() *Blocklist {
 	return &Blocklist{
-		blocked: make(map[string]struct{}),
+		blocked: make(map[string]uint8),
 		allowed: make(map[string]struct{}),
-		forced:  make(map[string]struct{}),
+		forced:  make(map[string]uint8),
 	}
+}
+
+func cleanDomain(domain string) string {
+	return strings.ToLower(strings.TrimSuffix(strings.TrimSpace(domain), "."))
 }
 
 // ForceBlock adds a domain (and all its subdomains) that is blocked even when
 // the allowlist covers it.
-func (b *Blocklist) ForceBlock(domain string) {
-	d := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(domain), "."))
+func (b *Blocklist) ForceBlock(domain string) { b.ForceBlockFrom("", domain) }
+
+// ForceBlockFrom is ForceBlock, recording source as the list it came from.
+func (b *Blocklist) ForceBlockFrom(source, domain string) {
+	d := cleanDomain(domain)
 	if d == "" {
 		return
 	}
 	b.mu.Lock()
-	b.forced[d] = struct{}{}
+	b.forcedSrc.put(b.forced, d, b.forcedSrc.index(source))
 	b.mu.Unlock()
 }
 
@@ -218,14 +279,14 @@ func (b *Blocklist) Allow(domain string) {
 
 // matches reports whether name, or any parent domain of it, is a key in set.
 // The caller holds at least a read lock.
-func matches(set map[string]struct{}, name string) bool {
+func matches[V any](set map[string]V, name string) bool {
 	_, ok := matchKey(set, name)
 	return ok
 }
 
 // matchKey returns the key in set that covers name: name itself or its
 // nearest listed parent domain. The caller holds at least a read lock.
-func matchKey(set map[string]struct{}, name string) (string, bool) {
+func matchKey[V any](set map[string]V, name string) (string, bool) {
 	n := name
 	for {
 		if _, ok := set[n]; ok {
@@ -240,13 +301,16 @@ func matchKey(set map[string]struct{}, name string) (string, bool) {
 }
 
 // Add inserts a single domain (and thereby all its subdomains) into the list.
-func (b *Blocklist) Add(domain string) {
-	d := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(domain), "."))
+func (b *Blocklist) Add(domain string) { b.AddFrom("", domain) }
+
+// AddFrom is Add, recording source as the list the domain came from.
+func (b *Blocklist) AddFrom(source, domain string) {
+	d := cleanDomain(domain)
 	if d == "" {
 		return
 	}
 	b.mu.Lock()
-	b.blocked[d] = struct{}{}
+	b.blockedSrc.put(b.blocked, d, b.blockedSrc.index(source))
 	b.mu.Unlock()
 }
 
@@ -260,19 +324,30 @@ func (b *Blocklist) Len() int {
 // Blocked reports whether qname (a DNS name, trailing dot optional) is covered
 // by the list, either exactly or as a subdomain of a listed domain.
 func (b *Blocklist) Blocked(qname string) bool {
+	_, _, ok := b.Source(qname)
+	return ok
+}
+
+// Source reports whether qname is blocked, like Blocked, and if so the list
+// that blocks it (a URL or source name, "" if added without one) and the
+// listed domain that matched (qname itself or a parent).
+func (b *Blocklist) Source(qname string) (source, entry string, ok bool) {
 	n := strings.ToLower(strings.TrimSuffix(qname, "."))
 	if n == "" {
-		return false
+		return "", "", false
 	}
 	b.mu.RLock()
 	defer b.mu.RUnlock()
-	if matches(b.forced, n) {
-		return true
+	if k, ok := matchKey(b.forced, n); ok {
+		return b.forcedSrc.name(b.forced[k]), k, true
 	}
 	if matches(b.allowed, n) {
-		return false // allowlist takes precedence over the loaded lists
+		return "", "", false // allowlist takes precedence over the loaded lists
 	}
-	return matches(b.blocked, n)
+	if k, ok := matchKey(b.blocked, n); ok {
+		return b.blockedSrc.name(b.blocked[k]), k, true
+	}
+	return "", "", false
 }
 
 // Match returns the listed domain covering qname (qname itself or a parent),
@@ -321,36 +396,54 @@ func (b *Blocklist) loadURL(url string, allow bool) (int, error) {
 		return 0, fmt.Errorf("fetch %s: status %s", url, resp.Status)
 	}
 	if allow {
-		return b.loadReader(resp.Body, b.allowed), nil
+		return b.loadAllowReader(resp.Body), nil
 	}
-	return b.LoadReader(resp.Body), nil
+	return b.LoadReaderFrom(url, resp.Body), nil
 }
 
 // LoadReader parses one domain per line in ABP (`||domain^`), hosts
 // (`0.0.0.0 domain`), or plain-domain form, ignoring comments and rules that
 // are not simple domain matches. It returns the number of domains added.
-func (b *Blocklist) LoadReader(r io.Reader) int {
-	return b.loadReader(r, b.blocked)
+func (b *Blocklist) LoadReader(r io.Reader) int { return b.LoadReaderFrom("", r) }
+
+// LoadReaderFrom is LoadReader, recording source as the list the domains
+// came from.
+func (b *Blocklist) LoadReaderFrom(source string, r io.Reader) int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	i := b.blockedSrc.index(source)
+	added := 0
+	scanDomains(r, func(d string) {
+		if b.blockedSrc.put(b.blocked, d, i) {
+			added++
+		}
+	})
+	return added
 }
 
-// loadReader parses r into set (b.blocked or b.allowed).
-func (b *Blocklist) loadReader(r io.Reader, set map[string]struct{}) int {
+// loadAllowReader parses r like LoadReader into the allowlist.
+func (b *Blocklist) loadAllowReader(r io.Reader) int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	added := 0
+	scanDomains(r, func(d string) {
+		if _, exists := b.allowed[d]; !exists {
+			b.allowed[d] = struct{}{}
+			added++
+		}
+	})
+	return added
+}
+
+// scanDomains calls add with each domain parsed from r.
+func scanDomains(r io.Reader, add func(string)) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for sc.Scan() {
-		d := parseBlocklistLine(sc.Text())
-		if d == "" {
-			continue
-		}
-		if _, exists := set[d]; !exists {
-			set[d] = struct{}{}
-			added++
+		if d := parseBlocklistLine(sc.Text()); d != "" {
+			add(d)
 		}
 	}
-	return added
 }
 
 // parseBlocklistLine extracts a bare domain from one blocklist line, or "" if
@@ -395,25 +488,31 @@ func parseBlocklistLine(line string) string {
 }
 
 // Reload fetches urls (or DefaultBlocklists if empty) and allowURLs into fresh
-// sets, adds the extra blocked and allow domains, then atomically swaps the
+// sets, adds the domains of extra (skipping Force sources, which ForceBlock
+// keeps across reloads) and the allow domains, then atomically swaps the
 // contents in. Readers calling Blocked concurrently see either the old or the
 // new sets, never a partial one.
-func (b *Blocklist) Reload(urls, allowURLs, extra, allow []string) {
+func (b *Blocklist) Reload(urls, allowURLs []string, extra []DomainSource, allow []string) {
 	tmp := NewBlocklist()
 	for _, d := range allow {
 		tmp.Allow(d)
 	}
 	tmp.LoadAllowlists(allowURLs)
 	tmp.LoadDefaults(urls)
-	for _, d := range extra {
-		tmp.Add(d)
+	for _, src := range extra {
+		if src.Force {
+			continue
+		}
+		for _, d := range src.Domains {
+			tmp.AddFrom(src.Name, d)
+		}
 	}
 	tmp.mu.RLock()
-	m, a := tmp.blocked, tmp.allowed
+	m, ms, a := tmp.blocked, tmp.blockedSrc, tmp.allowed
 	tmp.mu.RUnlock()
 
 	b.mu.Lock()
-	b.blocked, b.allowed = m, a
+	b.blocked, b.blockedSrc, b.allowed = m, ms, a
 	b.mu.Unlock()
 	log.Printf("blocklist: reloaded, %d domains (%d allowlisted)", len(m), len(a))
 }

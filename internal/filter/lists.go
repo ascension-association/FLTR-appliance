@@ -1,0 +1,85 @@
+package filter
+
+import (
+	"net/url"
+	"strings"
+)
+
+// ListInfo describes a blocklist for people: a name and the kind of thing it
+// blocks.
+type ListInfo struct {
+	Name     string // e.g. "HaGeZi Gambling"
+	Category string // e.g. "Gambling"; "" if unknown
+	// Quiet lists (ads, trackers, device telemetry) block constantly in the
+	// background, mostly without anyone noticing, so their blocks aren't
+	// reported one by one.
+	Quiet bool
+}
+
+const (
+	hagezi = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/"
+	shadow = "https://raw.githubusercontent.com/ShadowWhisperer/BlockLists/master/Lists/"
+)
+
+// Names of the individually listed domain sources (DomainSource.Name).
+const (
+	SourceBuiltinBlock   = "built-in block domains"
+	SourceUserBlock      = "-block"
+	SourceBypass         = "built-in bypass domains (-block-encrypted-dns)"
+	SourceVPNDomains     = "VPN tool domains (-block-vpn)"
+	SourceForceBlock     = "built-in force-block domains"
+	categoryVPN          = "VPNs & proxies"
+	categoryTelemetry    = "Device tracking"
+	categoryAdultContent = "Adult content"
+)
+
+var listInfo = map[string]ListInfo{
+	"https://small.oisd.nl/":               {"OISD", "Ads, trackers & malware", true},
+	"https://nsfw.oisd.nl/":                {"OISD NSFW", categoryAdultContent, false},
+	hagezi + "anti.piracy-onlydomains.txt": {"HaGeZi Anti-Piracy", "Piracy", false},
+	hagezi + "gambling-onlydomains.txt":    {"HaGeZi Gambling", "Gambling", false},
+	hagezi + "nsfw-onlydomains.txt":        {"HaGeZi NSFW", categoryAdultContent, false},
+	"https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/fakenews-only/hosts": {"StevenBlack Fake News", "Fake news", false},
+	hagezi + "native.amazon-onlydomains.txt":                                                    {"HaGeZi Amazon tracking", categoryTelemetry, true},
+	hagezi + "native.apple-onlydomains.txt":                                                     {"HaGeZi Apple tracking", categoryTelemetry, true},
+	hagezi + "native.huawei-onlydomains.txt":                                                    {"HaGeZi Huawei tracking", categoryTelemetry, true},
+	hagezi + "native.winoffice-onlydomains.txt":                                                 {"HaGeZi Windows & Office tracking", categoryTelemetry, true},
+	hagezi + "native.samsung-onlydomains.txt":                                                   {"HaGeZi Samsung tracking", categoryTelemetry, true},
+	hagezi + "native.tiktok-onlydomains.txt":                                                    {"HaGeZi TikTok tracking", categoryTelemetry, true},
+	hagezi + "native.lgwebos-onlydomains.txt":                                                   {"HaGeZi LG TV tracking", categoryTelemetry, true},
+	hagezi + "native.roku-onlydomains.txt":                                                      {"HaGeZi Roku tracking", categoryTelemetry, true},
+	hagezi + "native.vivo-onlydomains.txt":                                                      {"HaGeZi Vivo tracking", categoryTelemetry, true},
+	hagezi + "native.oppo-realme-onlydomains.txt":                                               {"HaGeZi Oppo & Realme tracking", categoryTelemetry, true},
+	hagezi + "native.xiaomi-onlydomains.txt":                                                    {"HaGeZi Xiaomi tracking", categoryTelemetry, true},
+	hagezi + "popupads-onlydomains.txt":                                                         {"HaGeZi Pop-Up Ads", "Pop-up ads", true},
+	hagezi + "fake-onlydomains.txt":                                                             {"HaGeZi Fake", "Scams & fake shops", false},
+	shadow + "Gambling":                                                                         {"ShadowWhisperer Gambling", "Gambling", false},
+	shadow + "Malware":                                                                          {"ShadowWhisperer Malware", "Malware", false},
+	shadow + "Remote":                                                                           {"ShadowWhisperer Remote", "Remote-control tools", false},
+	shadow + "Risk":                                                                             {"ShadowWhisperer Risk", "Risky sites", false},
+	shadow + "Scam":                                                                             {"ShadowWhisperer Scam", "Scams & fake shops", false},
+	shadow + "Shock":                                                                            {"ShadowWhisperer Shock", "Shock & gore", false},
+	shadow + "Typo":                                                                             {"ShadowWhisperer Typo", "Look-alike sites", false},
+	hagezi + "doh-vpn-proxy-bypass-onlydomains.txt":                                             {"HaGeZi VPN & Proxy Bypass", categoryVPN, false},
+	shadow + "Tunnels":                                                                          {"ShadowWhisperer Tunnels", categoryVPN, false},
+	shadow + "Wild_Tunnel":                                                                      {"ShadowWhisperer Wild Tunnel", categoryVPN, false},
+
+	SourceBuiltinBlock: {"FLTR's own list", "Gambling", false},
+	SourceUserBlock:    {"Your blocked sites", "Blocked by you", false},
+	SourceBypass:       {"FLTR's own list", "Filter bypass", false},
+	SourceVPNDomains:   {"FLTR's own list", categoryVPN, false},
+	SourceForceBlock:   {"FLTR's own list", categoryVPN, false},
+}
+
+// DescribeList describes a blocklist by its URL or source name. A list FLTR
+// doesn't know is named after its URL, without a category.
+func DescribeList(source string) ListInfo {
+	if li, ok := listInfo[source]; ok {
+		return li
+	}
+	name := source
+	if u, err := url.Parse(source); err == nil && u.Host != "" {
+		name = strings.TrimSuffix(u.Host+u.Path, "/")
+	}
+	return ListInfo{Name: name}
+}

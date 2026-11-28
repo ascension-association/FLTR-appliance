@@ -146,18 +146,18 @@ func Main(args []string) {
 	}
 	// Individually blocked domains (built-in defaults plus -block entries),
 	// kept across refreshes.
-	domainSources := []filter.DomainSource{{Name: "built-in block domains", Domains: filter.DefaultBlockDomains}}
+	domainSources := []filter.DomainSource{{Name: filter.SourceBuiltinBlock, Domains: filter.DefaultBlockDomains}}
 	var userBlock []string
 	for _, d := range strings.Split(*blockCSV, ",") {
 		if d = strings.TrimSpace(d); d != "" {
 			userBlock = append(userBlock, d)
 		}
 	}
-	domainSources = append(domainSources, filter.DomainSource{Name: "-block", Domains: userBlock})
+	domainSources = append(domainSources, filter.DomainSource{Name: filter.SourceUserBlock, Domains: userBlock})
 	if *blockEncDNS {
 		// Sinkhole bypass bootstrap domains (Firefox DoH canary, Brave Tor,
 		// Oblivious DoH, Tor Project).
-		domainSources = append(domainSources, filter.DomainSource{Name: "built-in bypass domains (-block-encrypted-dns)", Domains: filter.DefaultBypassDomains})
+		domainSources = append(domainSources, filter.DomainSource{Name: filter.SourceBypass, Domains: filter.DefaultBypassDomains})
 	}
 	if *blockVPN {
 		// VPN provider/tool domains: the bypass list on top of the configured
@@ -166,17 +166,11 @@ func Main(args []string) {
 			dnsURLs = append(dnsURLs, filter.DefaultBlocklists...)
 		}
 		dnsURLs = append(dnsURLs, filter.VPNDomainBlocklists...)
-		domainSources = append(domainSources, filter.DomainSource{Name: "VPN tool domains (-block-vpn)", Domains: filter.VPNDomains})
+		domainSources = append(domainSources, filter.DomainSource{Name: filter.SourceVPNDomains, Domains: filter.VPNDomains})
 	}
-	// Force-blocked domains win over the allowlists; they are not part of
-	// extra, since Blocklist keeps them across reloads itself.
-	domainSources = append(domainSources, filter.DomainSource{Name: "built-in force-block domains", Domains: filter.DefaultForceBlockDomains, Force: true})
-	var extra []string
-	for _, src := range domainSources {
-		if !src.Force {
-			extra = append(extra, src.Domains...)
-		}
-	}
+	// Force-blocked domains win over the allowlists; Blocklist keeps them
+	// across reloads itself.
+	domainSources = append(domainSources, filter.DomainSource{Name: filter.SourceForceBlock, Domains: filter.DefaultForceBlockDomains, Force: true})
 	// Allowlist (never sinkholed): -allowlists (the defaults when empty,
 	// nothing when "none"), plus the built-in defaults and -allow entries.
 	var allowURLs []string
@@ -350,12 +344,26 @@ func Main(args []string) {
 			bl.Allow(d)
 		}
 		for _, d := range filter.DefaultForceBlockDomains {
-			bl.ForceBlock(d)
+			bl.ForceBlockFrom(filter.SourceForceBlock, d)
 		}
-		for _, d := range extra {
-			bl.Add(d)
+		for _, src := range domainSources {
+			if !src.Force {
+				for _, d := range src.Domains {
+					bl.AddFrom(src.Name, d)
+				}
+			}
 		}
 		ss.SetBlocklist(bl)
+		// Tell fltr about blocked lookups, for its block log; unsupervised,
+		// log them.
+		reporter := newBlockReporter(func(e BlockEvent) {
+			if *supervised {
+				writeBlockEvent(ctl, e)
+				return
+			}
+			log.Printf("dns: blocked %s for %s (%s, %s)", e.Host, e.Client, e.List, e.Category)
+		})
+		ss.SetOnBlock(reporter.report)
 
 		errc, err := ss.Start(*dnsAddr)
 		if err != nil {
@@ -376,7 +384,7 @@ func Main(args []string) {
 	go func() {
 		defer close(listsLoaded)
 		if bl != nil {
-			bl.Reload(dnsURLs, allowURLs, extra, allow) // uses defaults when dnsURLs is empty
+			bl.Reload(dnsURLs, allowURLs, domainSources, allow) // uses defaults when dnsURLs is empty
 		}
 		if blocker != nil && ipBlockEnabled {
 			if prefixes := filter.LoadIPBlocklists(ipURLs); len(prefixes) > 0 {
@@ -401,7 +409,7 @@ func Main(args []string) {
 			defer t.Stop()
 			for range t.C {
 				if bl != nil {
-					bl.Reload(dnsURLs, allowURLs, extra, allow)
+					bl.Reload(dnsURLs, allowURLs, domainSources, allow)
 				}
 				if blocker != nil && ipBlockEnabled {
 					if prefixes := filter.LoadIPBlocklists(ipURLs); len(prefixes) > 0 {

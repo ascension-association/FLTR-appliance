@@ -373,6 +373,40 @@ Each entry's `reason` is one of:
 - `rule`: blocked outright.
 - `allowance_exhausted`: the user's time ran out.
 - `paused`: the user was paused.
+- `blocklist`: network protection's DNS resolver blocked the lookup of
+  `host` because a domain list has it. `list` names the list for people
+  (e.g. `HaGeZi Gambling`, or `Your blocked sites` for `-block`), `category`
+  says what kind of thing it blocks (e.g. `Gambling`, `Adult content`,
+  `VPNs & proxies`; missing for a list FLTR doesn't know), and `entry` is
+  the listed domain that matched (`host` or a parent). These entries have
+  `proto` `dns`, no `rule` and no `mode`, and `user` when the device
+  belongs to someone.
+
+```json
+{
+  "time": "2026-10-12T14:20:05Z",
+  "proto": "dns",
+  "client": "192.168.1.10",
+  "client_port": 0,
+  "server": "",
+  "server_port": 53,
+  "mac": "aa:bb:cc:dd:ee:01",
+  "class": "DNS",
+  "host": "www.bet365.com",
+  "user": "alice",
+  "reason": "blocklist",
+  "list": "HaGeZi Gambling",
+  "category": "Gambling",
+  "entry": "bet365.com"
+}
+```
+
+A device's blocks for the same listed domain are logged once every 10
+minutes: devices retry blocked names and look each one up several times.
+Lists that block all day in the background, without anyone noticing, aren't
+logged: ads and trackers (OISD), device and app tracking (HaGeZi's native
+tracker lists) and pop-up ads. `fltr network -check=<domain>` still shows
+every list that has a domain.
 
 ## Polling
 

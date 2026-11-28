@@ -41,6 +41,10 @@ func fakeNetwork(name string) {
 	log.SetFlags(0)
 	log.SetOutput(ctl)
 	log.Printf("hello %d", strings.Count(string(b), "\n"))
+	if host := os.Getenv("GKN_BLOCK"); host != "" {
+		writeBlockEvent(ctl, BlockEvent{Client: "192.168.1.10", Host: host, List: "HaGeZi Gambling", Category: "Gambling"})
+		log.Print("after block")
+	}
 	if os.Getenv("GKN_CRASH_FIRST") != "" && strings.Count(string(b), "\n") == 1 {
 		time.Sleep(200 * time.Millisecond)
 		os.Exit(1)
@@ -56,9 +60,10 @@ type harness struct {
 	starts string
 	env    []string
 
-	mu    sync.Mutex
-	lines []string
-	seen  chan struct{}
+	mu     sync.Mutex
+	lines  []string
+	blocks []BlockEvent
+	seen   chan struct{}
 }
 
 var socketSeq int
@@ -116,7 +121,12 @@ func (h *harness) startCount() int {
 
 // run starts a Supervisor and returns a function that stops it and waits.
 func (h *harness) run() (stop func()) {
-	s := &Supervisor{Socket: h.socket, Command: h.command, Logf: h.logf, Backoff: 50 * time.Millisecond}
+	s := &Supervisor{Socket: h.socket, Command: h.command, Logf: h.logf, Backoff: 50 * time.Millisecond,
+		Blocks: func(e BlockEvent) {
+			h.mu.Lock()
+			h.blocks = append(h.blocks, e)
+			h.mu.Unlock()
+		}}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -243,5 +253,22 @@ func TestControl(t *testing.T) {
 	case <-c.Stopping():
 	case <-time.After(5 * time.Second):
 		t.Error("Stopping not closed")
+	}
+}
+
+func TestSuperviseTakesOutBlockEvents(t *testing.T) {
+	h := newHarness(t, "GKN_BLOCK=bet.example")
+	stop := h.run()
+	h.waitLog("after block")
+	stop()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.blocks) != 1 || h.blocks[0].Host != "bet.example" || h.blocks[0].Category != "Gambling" {
+		t.Errorf("blocks = %+v", h.blocks)
+	}
+	for _, l := range h.lines {
+		if strings.Contains(l, blockPrefix) || strings.Contains(l, "bet.example") {
+			t.Errorf("block event was logged: %q", l)
+		}
 	}
 }

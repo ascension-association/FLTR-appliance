@@ -256,7 +256,21 @@ object per line (JSON Lines), which the companion app reads through the API:
 `time` is in UTC. `mac`, `host` and `ja4` are left out when unknown, and so is
 `client_label` when [no label](#naming-fingerprints) matches. `rule`
 is the rule that matched. `reason` is `rule` (blocked outright),
-`allowance_exhausted` or `paused` (from the app). When the file would exceed
+`allowance_exhausted` or `paused` (from the app).
+
+[Network protection](#network-protection)'s DNS blocks go there too, with
+`reason` `blocklist` and the list that has the domain, by name and category,
+so the app can say why a site didn't load:
+
+```json
+{"time":"2026-10-12T22:20:05Z","proto":"dns","client":"192.168.1.10","client_port":0,"server":"","server_port":53,"mac":"02:00:00:00:00:10","class":"DNS","host":"www.bet365.com","user":"alice","reason":"blocklist","list":"HaGeZi Gambling","category":"Gambling","entry":"bet365.com"}
+```
+
+A device's blocks for one listed domain are logged once every 10 minutes,
+and lists that block all day in the background (ads, trackers, device
+telemetry, pop-up ads) aren't logged. See [the API](docs/API.md#get-apiv1blocks).
+
+When the file would exceed
 `-block-log-max-size` (10 MiB by default), it is renamed to
 `blocks.jsonl.1`, replacing any older one, and a new file is started. This
 bounds the space it uses to about twice that size. Only blocks are logged;

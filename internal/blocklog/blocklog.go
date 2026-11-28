@@ -24,14 +24,24 @@ type Entry struct {
 	Host       string    `json:"host,omitempty"`
 	JA4        string    `json:"ja4,omitempty"`
 	Label      string    `json:"client_label,omitempty"` // client software, from the labels file
-	Rule       Rule      `json:"rule"`
+	Rule       Rule      `json:"rule,omitzero"`          // missing for reason "blocklist"
 	User       string    `json:"user,omitempty"`
 	// Reason is "rule" for a rule without allowance, "allowance_exhausted"
-	// when the source's daily allowance was used up.
+	// when the source's daily allowance was used up, "paused" while it is
+	// paused, or "blocklist" for a DNS lookup a domain list blocks.
 	Reason    string `json:"reason"`
 	Allowance string `json:"allowance,omitempty"` // daily allowance, e.g. "2h"
-	Mode      string `json:"mode"`                // "queue" or "log"
+	Mode      string `json:"mode,omitempty"`      // "queue" or "log"; missing for "blocklist"
+	// For reason "blocklist": the list's name and what kind of thing it
+	// blocks, e.g. "HaGeZi Gambling" and "Gambling", and the listed domain
+	// that matched (Host itself or a parent).
+	List     string `json:"list,omitempty"`
+	Category string `json:"category,omitempty"`
+	Entry    string `json:"entry,omitempty"`
 }
+
+// ReasonBlocklist is Entry.Reason for a DNS lookup a domain list blocks.
+const ReasonBlocklist = "blocklist"
 
 // Rule is the policy rule that matched.
 type Rule struct {

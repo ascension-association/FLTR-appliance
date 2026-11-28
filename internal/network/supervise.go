@@ -25,6 +25,9 @@ type Supervisor struct {
 	// Backoff is the first wait before restarting network protection after it
 	// exits; it doubles, up to five minutes, while it keeps exiting quickly.
 	Backoff time.Duration
+	// Blocks, if set, receives the DNS lookups network protection blocked,
+	// which are then left out of the log.
+	Blocks func(BlockEvent)
 }
 
 const (
@@ -60,7 +63,14 @@ func (s *Supervisor) Run(ctx context.Context) {
 			defer close(ended)
 			sc := bufio.NewScanner(conn)
 			for sc.Scan() {
-				s.Logf("network: %s", sc.Text())
+				line := sc.Text()
+				if e, ok := parseBlockEvent(line); ok {
+					if s.Blocks != nil {
+						s.Blocks(e)
+					}
+					continue
+				}
+				s.Logf("network: %s", line)
 			}
 		}()
 		select {
