@@ -164,6 +164,7 @@ Android 9 and later, HTTPS needs no network security config change.
   "fail_closed": true,
   "protocols": ["YouTube", "YouTubeUpload", "YouTubeKids"],
   "started": "2026-10-12T08:00:00Z",
+  "last_reset": "2026-10-01T17:12:40Z",
   "time": "2026-10-12T15:00:00Z",
   "uptime_seconds": 25200,
   "next_reset": "2026-10-13T06:00:00Z",
@@ -193,6 +194,12 @@ Android 9 and later, HTTPS needs no network security config change.
   ]
 }
 ```
+
+`last_reset` is when the box was last reset to factory settings with its
+RST button (see [Factory reset](../README.md#factory-reset)). It is
+missing if it never was, and for the first moments after a reset, until
+the box has set its clock. An app that pairs with a box that was set up
+before can use it to tell the parent the box was reset, and when.
 
 `protection` is what network protection covers now:
 

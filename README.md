@@ -199,6 +199,45 @@ Log mode only sees copies of packets, so it always fails open. FLTR warns
 about this when started with `-mode=log`, and without `-fail-open`,
 `-mode=auto` refuses to start rather than fall back to it.
 
+### Factory reset
+
+On the NanoPi R76S, the RST button resets FLTR to factory settings:
+
+1. Unplug the box's power.
+2. Hold down **RST** with a paperclip, and plug the power back in.
+3. Keep holding. Once FLTR starts, about 10 seconds later, the power LED
+   flashes quickly. Keep holding for 5 more seconds, until it stays on
+   (about 15 seconds in all).
+4. Let go. FLTR forgets every paired app, its people, rules, names and
+   allowed sites (`/data/api`), the allowance use (`/data/state.json`) and
+   the block log, then starts as a new box. The first app to tap **Find my
+   FLTR box** pairs with it.
+
+Letting go before the LED stays on cancels the reset, and pressing RST
+while the box is running does nothing. FLTR only checks the button as it
+starts, so a long press can't be an accident. The reset leaves alone the
+box's Ramekin identity and updates, and the settings given with `ramekin
+device set` (`FLTR_ARGS`, `FLTR_RULES`, `TZ`); `ramekin device release`
+resets those. `GET /api/v1/status` reports the last reset as `last_reset`.
+`-reset-button=false` turns the button off.
+
+FLTR logs `reset: RST button held at start` when it sees the button. The
+reset happens before the box has set its clock after the power cut, so
+`last_reset` appears once the clock is set, with the time of the reset.
+
+The power LED needs one setting per box. Ramekin mounts `/sys` read-only
+in the app's container, so give FLTR write access to the board's LEDs:
+
+```sh
+ramekin device set fltr \
+  --bind /sys/devices/platform/gpio-leds/leds:/sys/devices/platform/gpio-leds/leds \
+  --apply
+```
+
+Only set this on R76S boxes. Ramekin won't start the app if the path
+doesn't exist on the board. Without it, the reset still works, just
+without the flashing LED.
+
 ### Health check
 
 `fltr health` exits 0 once FLTR has installed its table and is filtering,
@@ -652,6 +691,7 @@ Pass flags through `FLTR_ARGS` (or the `%runscript` in `fltr.def`).
 | `-auto-pair` | `true` | Until an app has paired, let the first app on the home network pair without the QR code |
 | `-page` | `:80` | Address of [FLTR's page](#fltrs-page) for everyone on the home network (with the app API); `""` for none |
 | `-page-name` | `fltr.local` | Name FLTR's page answers to, announced with multicast DNS |
+| `-reset-button` | `true` | [Factory reset](#factory-reset) when the RST button is held while the box powers on |
 | `-device-info` | `true` | [Learn what devices are](#what-fltr-learns-about-devices) from their DHCP, mDNS and SSDP/UPnP announcements |
 | `-log-pairing` | `new` (`always`*) | When to log the pairing QR code: `new` (when the token is created), `always` or `never` |
 | `-network` | `auto` | Run [network protection](#network-protection): `auto` (only on a one-interface box next to the router), `on` or `off` |

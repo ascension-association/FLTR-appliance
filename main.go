@@ -52,6 +52,7 @@ import (
 	"github.com/ascension-association/FLTR-appliance/internal/network"
 	"github.com/ascension-association/FLTR-appliance/internal/policy"
 	"github.com/ascension-association/FLTR-appliance/internal/quota"
+	"github.com/ascension-association/FLTR-appliance/internal/reset"
 	"github.com/ascension-association/FLTR-appliance/internal/settings"
 )
 
@@ -299,6 +300,7 @@ func run(args []string) error {
 		pageName     = fs.String("page-name", "fltr.local", "name FLTR's page answers to; announced with multicast DNS, and answered by network protection's resolver")
 		autoPair     = fs.Bool("auto-pair", true, "until an app has paired, let the first app on the home network pair without the QR code")
 		logPairing   = fs.String("log-pairing", "new", "when to log the app pairing QR code: new (when the token is created), always (at every start) or never")
+		resetButton  = fs.Bool("reset-button", true, "factory reset (forget paired apps, settings, allowance use and the block log) when the box's RST button is held while it powers on, and stays held 5s after fltr starts")
 		deviceInfo   = fs.Bool("device-info", true, "learn what devices are (manufacturer, model, name) from their DHCP requests, mDNS and SSDP/UPnP announcements on the home network, for the app")
 	)
 	fs.Var(&apiAddrs, "api", "address for the app API (HTTPS), or off; connections from outside the home network are refused (repeatable; default :8443)")
@@ -340,6 +342,26 @@ func run(args []string) error {
 	if *networkMode != "auto" && *networkMode != "on" && *networkMode != "off" {
 		return fmt.Errorf("invalid -network %q (want auto, on or off)", *networkMode)
 	}
+
+	var resetMono time.Time // when this start reset the box, if it did
+	if *resetButton {
+		files := []string{*statePath}
+		if *blockLog != "" {
+			files = append(files, *blockLog, *blockLog+".1")
+		}
+		resetMono = factoryReset(*apiDir, files)
+	}
+	// lastReset is when the RST button last reset the box, once known.
+	var lastReset atomic.Pointer[time.Time]
+	settleReset := func() {
+		var ago time.Duration
+		if !resetMono.IsZero() {
+			ago = time.Since(resetMono) // monotonic: unaffected by the clock being set
+		}
+		t := reset.Settle(*apiDir, time.Now(), ago)
+		lastReset.Store(&t)
+	}
+	settleReset()
 
 	var creds *api.Credentials
 	home := &api.HomeNet{}
@@ -551,6 +573,7 @@ func run(args []string) error {
 					FailClosed: !*failOpen && fw.Mode() == firewall.ModeQueue,
 					Protocols:  strings.Split(c.protos, ","),
 					Started:    started,
+					LastReset:  *lastReset.Load(),
 				}
 			},
 			Protection: prot.report,
@@ -779,6 +802,9 @@ func run(args []string) error {
 				return err
 			}
 			prot.heartbeat()
+			if lastReset.Load().IsZero() {
+				settleReset()
+			}
 			if apiSrv != nil {
 				apiSrv.SyncAllows() // devices' addresses change, and allows expire
 			}

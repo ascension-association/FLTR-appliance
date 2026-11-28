@@ -48,6 +48,9 @@ type Status struct {
 	FailClosed bool      `json:"fail_closed"`
 	Protocols  []string  `json:"protocols"`
 	Started    time.Time `json:"started"`
+	// LastReset is when the box was last reset to factory settings with
+	// its RST button; left out if never.
+	LastReset time.Time `json:"last_reset,omitzero"`
 }
 
 // Protection is what network protection covers now, for GET /status.

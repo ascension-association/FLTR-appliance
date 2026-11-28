@@ -1,0 +1,220 @@
+// Package reset is FLTR's factory reset by button: hold the box's RST
+// button while powering it on, and keep holding it until the power LED
+// flashes fast and then stays on. FLTR then forgets its paired apps,
+// settings, allowance use and block log, and starts as a new box.
+//
+// The button counts only if it is already held when FLTR starts, so a
+// press while the box is running does nothing. Letting go before the LED
+// stays on cancels.
+package reset
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// Button is the reset button.
+type Button interface {
+	Held() (bool, error)
+	Close() error
+}
+
+// LED is the light that shows the reset's progress. Its methods may fail
+// silently: the reset works without a light.
+type LED interface {
+	Flash(on bool) // light it (on) or not, while flashing
+	On()           // the reset is happening
+	Restore()      // back to what it showed before
+}
+
+// Config says how long to hold, and what to do.
+type Config struct {
+	Button Button
+	// FindLED returns the LED to show progress on, or nil. It is called
+	// only once the button is seen held (finding it may change it).
+	FindLED func() LED
+	// Hold is how long the button must stay held after FLTR sees it.
+	Hold time.Duration
+	// Poll is how often the button is read, and half the LED's flash period.
+	Poll time.Duration
+	// Wipe does the reset.
+	Wipe func() error
+	// Show is how long the LED stays on after the wipe, to be seen.
+	Show  time.Duration
+	Sleep func(context.Context, time.Duration) bool
+	Logf  func(format string, args ...any)
+}
+
+// Run resets FLTR if the button was held when it started and stays held
+// for c.Hold, flashing the LED meanwhile. It returns at once, with false,
+// if the button isn't held.
+func Run(ctx context.Context, c Config) (bool, error) {
+	if held, err := c.Button.Held(); err != nil || !held {
+		return false, nil
+	}
+	if c.Poll <= 0 {
+		c.Poll = 100 * time.Millisecond
+	}
+	if c.Sleep == nil {
+		c.Sleep = sleep
+	}
+	var led LED = noLED{}
+	if c.FindLED != nil {
+		if l := c.FindLED(); l != nil {
+			led = l
+		}
+	}
+	defer led.Restore()
+	logf(c, "reset: RST button held at start; keep holding %s to reset FLTR to factory settings", c.Hold)
+	on := false
+	for waited := time.Duration(0); waited < c.Hold; waited += c.Poll {
+		on = !on
+		led.Flash(on)
+		if !c.Sleep(ctx, c.Poll) {
+			return false, ctx.Err()
+		}
+		if held, err := c.Button.Held(); err != nil || !held {
+			logf(c, "reset: RST button released early; not resetting")
+			return false, nil
+		}
+	}
+	led.On()
+	logf(c, "reset: resetting FLTR to factory settings")
+	if err := c.Wipe(); err != nil {
+		return false, err
+	}
+	c.Sleep(ctx, c.Show)
+	return true, nil
+}
+
+// MarkerFile, in the app API's directory, records when the last button
+// reset happened.
+const MarkerFile = "reset.json"
+
+// Marker is MarkerFile's content. A reset happens as the box starts, often
+// before its clock is set after a power cut, so Time may be unknown at
+// first: it is filled in (see Settle) once the clock is past After, the
+// last time the clock was known to be right before the reset.
+type Marker struct {
+	Time  time.Time `json:"time,omitzero"`
+	After time.Time `json:"after,omitzero"`
+}
+
+// Wipe removes what FLTR keeps: everything in apiDir (the app token, TLS
+// certificate, settings and allowed sites) except the -unpair marker, and
+// the files in files (allowance state, block log and its rotation), then
+// writes MarkerFile in apiDir. The clock is trusted only past after: now
+// is recorded as the reset's time only then.
+func Wipe(apiDir string, files []string, now, after time.Time) error {
+	var errs []error
+	ents, err := os.ReadDir(apiDir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		errs = append(errs, err)
+	}
+	for _, e := range ents {
+		if e.Name() == "unpaired" {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(apiDir, e.Name())); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	for _, f := range files {
+		if f == "" {
+			continue
+		}
+		if err := os.Remove(f); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	if apiDir != "" {
+		m := Marker{After: after.UTC()}
+		if now.After(after) {
+			m.Time = now.UTC()
+		}
+		if err := os.MkdirAll(apiDir, 0o700); err != nil {
+			errs = append(errs, err)
+		} else if err := writeMarker(apiDir, m); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	syncDir(apiDir)
+	return errors.Join(errs...)
+}
+
+func readMarker(apiDir string) (Marker, bool) {
+	b, err := os.ReadFile(filepath.Join(apiDir, MarkerFile))
+	var m Marker
+	if err != nil || json.Unmarshal(b, &m) != nil {
+		return Marker{}, false
+	}
+	return m, true
+}
+
+func writeMarker(apiDir string, m Marker) error {
+	b, _ := json.Marshal(m)
+	return os.WriteFile(filepath.Join(apiDir, MarkerFile), append(b, '\n'), 0o600)
+}
+
+// LastReset returns when the last button reset happened, from apiDir, or
+// the zero time if there was none or its time isn't known yet.
+func LastReset(apiDir string) time.Time {
+	m, _ := readMarker(apiDir)
+	return m.Time
+}
+
+// Settle fills in the time of a reset whose time isn't known yet, once the
+// clock (now) is past the marker's After: the reset happened ago before
+// now. It returns the reset's time, or the zero time while it is still
+// unknown (or there was no reset).
+func Settle(apiDir string, now time.Time, ago time.Duration) time.Time {
+	m, ok := readMarker(apiDir)
+	if !ok || !m.Time.IsZero() {
+		return m.Time
+	}
+	if !now.After(m.After) {
+		return time.Time{}
+	}
+	m.Time = now.Add(-ago).UTC()
+	if m.Time.Before(m.After) {
+		m.Time = m.After
+	}
+	if err := writeMarker(apiDir, m); err != nil {
+		return time.Time{}
+	}
+	return m.Time
+}
+
+func syncDir(dir string) {
+	if d, err := os.Open(dir); err == nil {
+		d.Sync()
+		d.Close()
+	}
+}
+
+func logf(c Config, format string, args ...any) {
+	if c.Logf != nil {
+		c.Logf(format, args...)
+	}
+}
+
+type noLED struct{}
+
+func (noLED) Flash(bool) {}
+func (noLED) On()        {}
+func (noLED) Restore()   {}
+
+func sleep(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
