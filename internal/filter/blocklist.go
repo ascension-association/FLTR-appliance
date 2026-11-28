@@ -75,6 +75,12 @@ var DefaultBlockDomains = []string{
 	"badexample.com",
 	"malware.wicar.org", // WICAR's harmless exploit samples, for testing malware blocking
 
+	// Cisco Umbrella (OpenDNS) test domains, for testing DNS filtering.
+	"examplemalwaredomain.com",
+	"examplebotnetdomain.com",
+	"exampleadultsite.com",
+	"internetbadguys.com", // phishing
+
 	// Prediction markets and betting exchanges the gambling lists miss.
 	"polymarket.us", // Polymarket's US site; polymarket.com is in the gambling lists
 	"limitless.exchange",
