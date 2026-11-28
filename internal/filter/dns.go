@@ -22,15 +22,15 @@ import (
 // school or a parental-control box hands out. It does not inspect, log, or
 // alter any other traffic.
 type SafeSearch struct {
-	upstreams []string // tried in order; later entries are failover
-	client    *dns.Client
-	blocklist *Blocklist // optional; nil disables domain blocking
-	onBlock   func(Block)
-	allowed   func(client netip.Addr, name string) bool
-	localName string // e.g. "fltr.local.", answered with localAddr
-	localAddr func() netip.Addr
-	blockIPv6 bool // when true, answer AAAA with empty NODATA
-	stripECH  bool // when true, remove the ech param from HTTPS/SVCB answers
+	upstreams  []string // tried in order; later entries are failover
+	client     *dns.Client
+	blocklist  *Blocklist // optional; nil disables domain blocking
+	onBlock    func(Block)
+	allowed    func(client netip.Addr, name string) bool
+	localNames map[string]bool // e.g. "fltr.home.", answered with localAddr
+	localAddr  func() netip.Addr
+	blockIPv6  bool // when true, answer AAAA with empty NODATA
+	stripECH   bool // when true, remove the ech param from HTTPS/SVCB answers
 
 	mu    sync.RWMutex
 	cache map[string]cacheEntry // safe-host -> addresses, briefly cached
@@ -56,11 +56,17 @@ func (s *SafeSearch) SetOnBlock(f func(Block)) { s.onBlock = f }
 // a domain list blocks it (see DeviceAllows).
 func (s *SafeSearch) SetAllowed(f func(client netip.Addr, name string) bool) { s.allowed = f }
 
-// SetLocalName makes the resolver answer A queries for name (e.g.
-// "fltr.local") with addr's address, for devices that ask the resolver
-// instead of using multicast DNS.
-func (s *SafeSearch) SetLocalName(name string, addr func() netip.Addr) {
-	s.localName, s.localAddr = dns.Fqdn(strings.ToLower(name)), addr
+// SetLocalNames makes the resolver answer A queries for each of names
+// (e.g. "fltr.home", "fltr.internal", "fltr.local") with addr's address,
+// for FLTR's page.
+func (s *SafeSearch) SetLocalNames(names []string, addr func() netip.Addr) {
+	s.localNames = map[string]bool{}
+	for _, n := range names {
+		if n = strings.TrimSpace(n); n != "" {
+			s.localNames[dns.Fqdn(strings.ToLower(n))] = true
+		}
+	}
+	s.localAddr = addr
 }
 
 // SetBlockIPv6 controls whether AAAA queries are answered with empty NODATA
@@ -179,7 +185,7 @@ func (s *SafeSearch) handler(w dns.ResponseWriter, r *dns.Msg) {
 	}
 	q := r.Question[0]
 
-	if s.localName != "" && strings.EqualFold(q.Name, s.localName) {
+	if s.localNames[strings.ToLower(q.Name)] {
 		s.answerLocal(w, r, q)
 		return
 	}

@@ -1,5 +1,5 @@
 #!/bin/sh
-# End-to-end test of FLTR's page (http://fltr.local) in unprivileged network
+# End-to-end test of FLTR's page (http://fltr.home) in unprivileged network
 # namespaces; see scripts/netns-lib.sh for the topology.
 #
 # The client gets a YouTube connection blocked, then opens the page on the
@@ -22,8 +22,11 @@ expect() { # NAME WANT GOT
   if [ "$3" = "$2" ]; then echo "PASS $1 ($3)"; else echo "FAIL $1: want $2, got $3"; fail=1; fi
 }
 
-got=$(page -H 'Host: fltr.local' http://192.168.1.1/)
-expect "page for fltr.local" "200 " "$got"
+for name in fltr.internal fltr.local; do
+  expect "page for $name" "200 " "$(page -H "Host: $name" http://192.168.1.1/)"
+done
+got=$(page -H 'Host: fltr.home' http://192.168.1.1/)
+expect "page for fltr.home" "200 " "$got"
 for want in 'Network protection' 'This device' 'YouTube' 'Not allowed on this device' 'www.youtube.com'; do
   if grep -q "$want" page.out; then echo "PASS page shows $want"; else echo "FAIL page lacks $want"; fail=1; fi
 done

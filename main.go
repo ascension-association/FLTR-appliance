@@ -32,6 +32,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -297,7 +298,7 @@ func run(args []string) error {
 		readyFile    = fs.String("ready-file", defaultReadyFile, "file written once filtering has started, which fltr health checks")
 		unpair       = fs.String("unpair", "", "unpair every app once per distinct value (e.g. a date) by replacing the API token; later starts with the same value keep the token")
 		pageAddr     = fs.String("page", ":80", `address for FLTR's page for everyone on the home network (with the app API), or "" for none`)
-		pageName     = fs.String("page-name", "fltr.local", "name FLTR's page answers to; announced with multicast DNS, and answered by network protection's resolver")
+		pageName     = fs.String("page-name", strings.Join(api.DefaultPageNames, ","), "comma-separated names FLTR's page answers to, the first being the one to tell people; network protection's resolver answers them, and .local names are announced with multicast DNS")
 		autoPair     = fs.Bool("auto-pair", true, "until an app has paired, let the first app on the home network pair without the QR code")
 		logPairing   = fs.String("log-pairing", "new", "when to log the app pairing QR code: new (when the token is created), always (at every start) or never")
 		resetButton  = fs.Bool("reset-button", true, "factory reset (forget paired apps, settings, allowance use and the block log) when the box's RST button is held while it powers on, and stays held 5s after fltr starts")
@@ -318,6 +319,7 @@ func run(args []string) error {
 	if fs.NArg() > 0 {
 		return fmt.Errorf("unexpected arguments: %q", fs.Args())
 	}
+	pageNames := splitNames(*pageName)
 	c.inlineRules = inlineRules(os.Getenv(rulesEnv))
 	if *mode != "auto" && *mode != "queue" && *mode != "log" {
 		return fmt.Errorf("invalid -mode %q (want auto, queue or log)", *mode)
@@ -578,7 +580,7 @@ func run(args []string) error {
 			},
 			Protection: prot.report,
 			Gateway:    defaultGateway,
-			PageName:   *pageName,
+			PageNames:  pageNames,
 			LookupMAC:  lookupARP,
 			Notify:     prot.request,
 			AllowFile:  filepath.Join(*apiDir, "allows.json"),
@@ -659,12 +661,17 @@ func run(args []string) error {
 			if err := apiSrv.ListenPage(*pageAddr); err != nil {
 				return err
 			}
-			log.Printf("FLTR's page: http://%s/ (on %s)", *pageName, *pageAddr)
-			if *pageName != "" && strings.HasSuffix(strings.ToLower(*pageName), ".local") {
-				md := &mdns.Responder{Name: *pageName, Addr: func() netip.Addr { return firstIPv4(home.Addrs()) }, Interface: uplinkIface, Logf: log.Printf}
+			if len(pageNames) > 0 {
+				log.Printf("FLTR's page: http://%s/ (on %s; also %s)", pageNames[0], *pageAddr, strings.Join(pageNames[1:], ", "))
+			}
+			for _, name := range pageNames {
+				if !strings.HasSuffix(name, ".local") {
+					continue
+				}
+				md := &mdns.Responder{Name: name, Addr: func() netip.Addr { return firstIPv4(home.Addrs()) }, Interface: uplinkIface, Logf: log.Printf}
 				go func() {
 					if err := md.Run(ctx); err != nil {
-						log.Printf("mdns: %v (http://%s/ won't resolve; the box's address still works)", err, *pageName)
+						log.Printf("mdns: %v (http://%s/ won't resolve by multicast DNS; http://%s/ and the box's address still work)", err, name, pageNames[0])
 					}
 				}()
 			}
@@ -684,8 +691,8 @@ func run(args []string) error {
 	if apiSrv != nil && !hasFlag(netArgs, "allow-file") {
 		netArgs = append([]string{"-allow-file=" + filepath.Join(*apiDir, "allows.json")}, netArgs...)
 	}
-	if apiSrv != nil && *pageAddr != "" && *pageName != "" && !hasFlag(netArgs, "local-name") {
-		netArgs = append([]string{"-local-name=" + *pageName}, netArgs...)
+	if apiSrv != nil && *pageAddr != "" && len(pageNames) > 0 && !hasFlag(netArgs, "local-name") {
+		netArgs = append([]string{"-local-name=" + strings.Join(pageNames, ",")}, netArgs...)
 	}
 	if *networkMode != "off" {
 		netDone := make(chan struct{})
@@ -870,4 +877,17 @@ func modTime(path string) time.Time {
 		return time.Time{}
 	}
 	return fi.ModTime()
+}
+
+// splitNames splits a comma-separated list of host names, lowercased and
+// without a trailing dot, dropping empty and repeated ones.
+func splitNames(list string) []string {
+	var names []string
+	for _, n := range strings.Split(list, ",") {
+		n = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(n), "."))
+		if n != "" && !slices.Contains(names, n) {
+			names = append(names, n)
+		}
+	}
+	return names
 }

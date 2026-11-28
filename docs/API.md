@@ -445,7 +445,7 @@ every list that has a domain.
 
 ### `GET /api/v1/requests` and `POST /api/v1/requests/{id}`
 
-Requests made on [FLTR's page](../README.md#fltrs-page) (http://fltr.local),
+Requests made on [FLTR's page](../README.md#fltrs-page) (http://fltr.home),
 newest first, at most 200. Each new one is also an event of kind `request`
 with its `request_id` (see `GET /status`), so the app can notify the parent.
 

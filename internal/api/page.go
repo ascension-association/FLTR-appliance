@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -23,7 +24,7 @@ import (
 	"github.com/ascension-association/FLTR-appliance/internal/settings"
 )
 
-// FLTR's page (http://fltr.local) is for anyone on the home network: it
+// FLTR's page (http://fltr.home) is for anyone on the home network: it
 // shows the device it's opened on what FLTR does for it (protection, screen
 // time, what was blocked today), and lets it ask a parent to unblock a site
 // or for more time. A device sees only its own blocks and requests; nothing
@@ -119,12 +120,26 @@ func (s *Server) pageGuard(next http.Handler) http.Handler {
 	})
 }
 
-func (s *Server) pageName() string {
-	if s.cfg.PageName != "" {
-		return strings.ToLower(s.cfg.PageName)
+// DefaultPageNames are the names FLTR's page answers to by default:
+// fltr.home is the one to tell people; fltr.internal (reserved by ICANN for
+// private networks) and fltr.local (multicast DNS) work too.
+var DefaultPageNames = []string{"fltr.home", "fltr.internal", "fltr.local"}
+
+func (s *Server) pageNames() []string {
+	var names []string
+	for _, n := range s.cfg.PageNames {
+		if n = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(n), ".")); n != "" {
+			names = append(names, n)
+		}
 	}
-	return "fltr.local"
+	if len(names) == 0 {
+		return DefaultPageNames
+	}
+	return names
 }
+
+// pageName is the name to tell people: the first of pageNames.
+func (s *Server) pageName() string { return s.pageNames()[0] }
 
 // ownHost reports whether host (a Host header or Origin host) names the
 // page: its name, or the address the connection came in on.
@@ -134,7 +149,7 @@ func (s *Server) ownHost(r *http.Request, host string) bool {
 		h = hh
 	}
 	h = strings.TrimSuffix(strings.Trim(h, "[]"), ".")
-	if h == s.pageName() {
+	if slices.Contains(s.pageNames(), h) {
 		return true
 	}
 	if la, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {

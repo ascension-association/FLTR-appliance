@@ -69,7 +69,7 @@ func Main(args []string) {
 	redirectDNS := flag.Bool("redirect-dns", true, "transparently redirect steered clients' port-53 DNS to this resolver (requires the resolver on :53; uses nftables)")
 	refresh := flag.Duration("refresh", 12*time.Hour, "how often to re-fetch domain and IP blocklists (0 disables)")
 	allowFile := flag.String("allow-file", "", "JSON file of domains a parent allowed for some devices (written by fltr's app API; reread when it changes)")
-	localName := flag.String("local-name", "", `answer this name (e.g. "fltr.local") with this host's address, for FLTR's page`)
+	localName := flag.String("local-name", "", `answer these comma-separated names (e.g. "fltr.home,fltr.internal") with this host's address, for FLTR's page`)
 	checkCSV := flag.String("check", "", "comma-separated domains or IPs: report whether the configured lists block each one and which lists include it, then exit (no steering)")
 	flag.Parse(args)
 	var upstreams []string
@@ -373,7 +373,7 @@ func Main(args []string) {
 		}
 		if *localName != "" {
 			ifname := *iface
-			ss.SetLocalName(*localName, func() netip.Addr { return ifaceIPv4(ifname) })
+			ss.SetLocalNames(strings.Split(*localName, ","), func() netip.Addr { return ifaceIPv4(ifname) })
 		}
 
 		errc, err := ss.Start(*dnsAddr)

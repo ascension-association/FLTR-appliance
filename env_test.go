@@ -58,3 +58,14 @@ func TestInlineRules(t *testing.T) {
 		t.Errorf("bad rule: err = %v, want one naming %s", err, rulesEnv)
 	}
 }
+
+func TestSplitNames(t *testing.T) {
+	got := splitNames(" FLTR.home., fltr.internal,,fltr.home,fltr.local ")
+	want := []string{"fltr.home", "fltr.internal", "fltr.local"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("splitNames = %q, want %q", got, want)
+	}
+	if got := splitNames(""); got != nil {
+		t.Errorf("splitNames(\"\") = %q, want none", got)
+	}
+}

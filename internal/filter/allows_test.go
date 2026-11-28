@@ -67,7 +67,7 @@ func TestResolverAllowsAndLocalName(t *testing.T) {
 	var blocks int
 	s.SetOnBlock(func(Block) { blocks++ })
 	s.SetAllowed(func(c netip.Addr, name string) bool { return c.String() == "192.168.1.10" })
-	s.SetLocalName("fltr.local", func() netip.Addr { return netip.MustParseAddr("192.168.1.2") })
+	s.SetLocalNames([]string{"fltr.home", "fltr.local"}, func() netip.Addr { return netip.MustParseAddr("192.168.1.2") })
 
 	ask := func(from, name string, qtype uint16) *dns.Msg {
 		w := &fakeWriter{remote: &net.UDPAddr{IP: net.ParseIP(from), Port: 5353}}
@@ -82,9 +82,11 @@ func TestResolverAllowsAndLocalName(t *testing.T) {
 	if m := ask("192.168.1.10", "bet365.com.", dns.TypeA); m == nil || m.Rcode == dns.RcodeNameError || blocks != 1 {
 		t.Errorf("allowed device was blocked: %v", m)
 	}
-	m := ask("192.168.1.20", "FLTR.local.", dns.TypeA)
-	if len(m.Answer) != 1 || m.Answer[0].(*dns.A).A.String() != "192.168.1.2" || !m.Authoritative {
-		t.Errorf("fltr.local = %v", m)
+	for _, name := range []string{"fltr.home.", "FLTR.local."} {
+		m := ask("192.168.1.20", name, dns.TypeA)
+		if len(m.Answer) != 1 || m.Answer[0].(*dns.A).A.String() != "192.168.1.2" || !m.Authoritative {
+			t.Errorf("%s = %v", name, m)
+		}
 	}
 	if m := ask("192.168.1.20", "fltr.local.", dns.TypeAAAA); m.Rcode != dns.RcodeSuccess || len(m.Answer) != 0 {
 		t.Errorf("fltr.local AAAA = %v, want NODATA", m)

@@ -104,8 +104,12 @@ func (f *pageFixture) token(ip string) string {
 func TestPageGuards(t *testing.T) {
 	f := newPageFixture(t)
 	for host, want := range map[string]int{
+		"fltr.home":          http.StatusOK,
+		"FLTR.Home.":         http.StatusOK,
+		"fltr.internal":      http.StatusOK,
 		"fltr.local":         http.StatusOK,
 		"FLTR.local.":        http.StatusOK,
+		"fltr.home.evil.io":  http.StatusMisdirectedRequest,
 		"192.168.1.1":        http.StatusOK, // the address it was reached on
 		"192.168.1.1:80":     http.StatusOK,
 		"evil.example":       http.StatusMisdirectedRequest, // DNS rebinding
@@ -115,6 +119,9 @@ func TestPageGuards(t *testing.T) {
 		if code, _ := f.get(alicePhoneIP, host, ""); code != want {
 			t.Errorf("Host %q: %d, want %d", host, code, want)
 		}
+	}
+	if _, body := f.get(alicePhoneIP, "evil.example", ""); !strings.Contains(body, "http://fltr.home/") {
+		t.Errorf("wrong host should point to http://fltr.home/: %q", body)
 	}
 	form := url.Values{"token": {f.token(alicePhoneIP)}, "kind": {"site"}, "host": {"www.bet365.com"}}
 	if code, _ := f.post(alicePhoneIP, form, map[string]string{"Origin": "http://evil.example"}); code != http.StatusForbidden {
