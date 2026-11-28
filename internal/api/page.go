@@ -24,7 +24,7 @@ import (
 	"github.com/ascension-association/FLTR-appliance/internal/settings"
 )
 
-// FLTR's page (http://fltr.home) is for anyone on the home network: it
+// FLTR's page (http://my.fltr.us) is for anyone on the home network: it
 // shows the device it's opened on what FLTR does for it (protection, screen
 // time, what was blocked today), and lets it ask a parent to unblock a site
 // or for more time. A device sees only its own blocks and requests; nothing
@@ -120,10 +120,13 @@ func (s *Server) pageGuard(next http.Handler) http.Handler {
 	})
 }
 
-// DefaultPageNames are the names FLTR's page answers to by default:
-// fltr.home is the one to tell people; fltr.internal (reserved by ICANN for
-// private networks) and fltr.local (multicast DNS) work too.
-var DefaultPageNames = []string{"fltr.home", "fltr.internal", "fltr.local"}
+// DefaultPageNames are the names FLTR's page answers to by default.
+// my.fltr.us is the one to tell people: it's under a real top-level domain,
+// so browsers open it when it's typed bare instead of searching for it.
+// Off a FLTR network it reaches a page on fltr.us saying the network isn't
+// protected. fltr.home, fltr.internal (reserved by ICANN for private
+// networks) and fltr.local (multicast DNS) work too.
+var DefaultPageNames = []string{"my.fltr.us", "fltr.home", "fltr.internal", "fltr.local"}
 
 func (s *Server) pageNames() []string {
 	var names []string

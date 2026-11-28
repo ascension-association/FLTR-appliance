@@ -60,8 +60,8 @@ func TestInlineRules(t *testing.T) {
 }
 
 func TestSplitNames(t *testing.T) {
-	got := splitNames(" FLTR.home., fltr.internal,,fltr.home,fltr.local ")
-	want := []string{"fltr.home", "fltr.internal", "fltr.local"}
+	got := splitNames(" MY.fltr.us., fltr.home,,my.fltr.us,fltr.local ")
+	want := []string{"my.fltr.us", "fltr.home", "fltr.local"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("splitNames = %q, want %q", got, want)
 	}

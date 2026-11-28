@@ -98,8 +98,7 @@ type Config struct {
 	Apply  func(s *settings.Settings) error
 	Status func() Status
 	// PageNames are the names FLTR's page answers to. The first is the one
-	// it tells people to use (default "fltr.home", "fltr.internal" and
-	// "fltr.local").
+	// it tells people to use (default: DefaultPageNames).
 	PageNames []string
 	// LookupMAC finds a device's MAC address from its IP address when the
 	// devices seen don't have it (e.g. the neighbor table).

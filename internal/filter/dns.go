@@ -57,7 +57,7 @@ func (s *SafeSearch) SetOnBlock(f func(Block)) { s.onBlock = f }
 func (s *SafeSearch) SetAllowed(f func(client netip.Addr, name string) bool) { s.allowed = f }
 
 // SetLocalNames makes the resolver answer A queries for each of names
-// (e.g. "fltr.home", "fltr.internal", "fltr.local") with addr's address,
+// (e.g. "my.fltr.us", "fltr.home", "fltr.local") with addr's address,
 // for FLTR's page.
 func (s *SafeSearch) SetLocalNames(names []string, addr func() netip.Addr) {
 	s.localNames = map[string]bool{}

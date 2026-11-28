@@ -436,7 +436,7 @@ a device's own name for a device that hasn't been given one.
 
 ## FLTR's page
 
-Anyone on the home network can open **http://fltr.home** (or the box's
+Anyone on the home network can open **http://my.fltr.us** (or the box's
 address) to see what FLTR does for the device they're using:
 
 - whether network protection is active, how long FLTR has been running and
@@ -468,18 +468,31 @@ reached on (against DNS rebinding), requires a token in its forms and
 checks their origin, and sends a strict content security policy. A device
 can make 10 requests a day, one pending per site.
 
-`fltr.home` is the name to give people. Network protection's resolver
-answers it for every device whose DNS goes through FLTR, which includes
-every steered or bridged device, whatever DNS server it's set to use.
-`.home` isn't a real top-level domain: ICANN has put it on hold
-indefinitely because home routers already use it. The page also answers to
-`fltr.internal` (ICANN reserved `.internal` for private networks) and to
-`fltr.local`, which FLTR also announces with multicast DNS (port 5353) on
-the home network's interface. Some devices, and some computers whose
-firewall drops multicast DNS, can't resolve `fltr.local`, which is why
-`fltr.home` is the one to use. Browsers may treat a bare `fltr.home` typed
-into the address bar as a search; `fltr.home/` or `http://fltr.home`
-always opens the page.
+`my.fltr.us` is the name to give people. Network protection's resolver
+answers it with the box's address for every device whose DNS goes through
+FLTR, which includes every steered or bridged device, whatever DNS server
+it's set to use. Because `.us` is a real top-level domain, browsers open
+`my.fltr.us` typed on its own instead of searching for it. They try HTTPS
+first; the box refuses port 443 at once, so they fall back to the page
+over HTTP without waiting.
+
+A device whose DNS doesn't go through FLTR (another network, mobile data,
+a VPN, Private DNS or a browser's secure DNS, or a box that's off) gets
+the public `my.fltr.us` instead: a page saying the network isn't
+protected by FLTR, and what to check. Its source is
+[`subdomain/my/index.html`](https://github.com/ascension-association/FLTR-website/blob/main/subdomain/my/index.html)
+in the FLTR-website repository. That site must
+stay reachable over plain HTTP: no redirect from HTTP to HTTPS and no HSTS
+on `my.fltr.us`, nor HSTS with `includeSubDomains` on `fltr.us`. Browsers
+remember both, and would then insist on HTTPS for `my.fltr.us` at home,
+where the box serves only HTTP.
+
+The page also answers to `fltr.home`, `fltr.internal` (ICANN reserved
+`.internal` for private networks) and `fltr.local`, which FLTR also
+announces with multicast DNS (port 5353) on the home network's interface.
+Browsers treat these as searches when they're typed on their own, so type
+`fltr.home/` or `http://fltr.home`; and some devices, or computers whose
+firewall drops multicast DNS, can't resolve `fltr.local` at all.
 
 `-page-name` sets the names, comma-separated, the first being the one FLTR
 tells people to use (in its log and when the page is opened under another
@@ -710,7 +723,7 @@ Pass flags through `FLTR_ARGS` (or the `%runscript` in `fltr.def`).
 | `-unpair` | | Replace the API token, unpairing every app, once per distinct value |
 | `-auto-pair` | `true` | Until an app has paired, let the first app on the home network pair without the QR code |
 | `-page` | `:80` | Address of [FLTR's page](#fltrs-page) for everyone on the home network (with the app API); `""` for none |
-| `-page-name` | `fltr.home,fltr.internal,fltr.local` | Names FLTR's page answers to, comma-separated, the first being the one to tell people; `.local` names are announced with multicast DNS |
+| `-page-name` | `my.fltr.us,fltr.home,fltr.internal,fltr.local` | Names FLTR's page answers to, comma-separated, the first being the one to tell people; `.local` names are announced with multicast DNS |
 | `-reset-button` | `true` | [Factory reset](#factory-reset) when the RST button is held while the box powers on |
 | `-device-info` | `true` | [Learn what devices are](#what-fltr-learns-about-devices) from their DHCP, mDNS and SSDP/UPnP announcements |
 | `-log-pairing` | `new` (`always`*) | When to log the pairing QR code: `new` (when the token is created), `always` or `never` |
