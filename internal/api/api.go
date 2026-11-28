@@ -48,6 +48,36 @@ type Status struct {
 	Started    time.Time `json:"started"`
 }
 
+// Protection is what network protection covers now, for GET /status.
+type Protection struct {
+	// State is "steering" (one cable: FLTR steers every device's traffic
+	// through itself), "bridge" (in the wire between the router and the
+	// devices), "waiting" (not protecting: the box doesn't look like it's
+	// next to the router), "starting", "off" (turned off) or "manual"
+	// (running with settings given to it).
+	State   string    `json:"state"`
+	Since   time.Time `json:"since"`
+	Message string    `json:"message"` // for the parent, in plain words
+	// DevicesActive counts devices FLTR saw traffic from within the last
+	// activeWindow: a sudden drop means devices stopped going through it.
+	DevicesActive int `json:"devices_active"`
+}
+
+// Event is a change to the box's protection the parent should hear about.
+type Event struct {
+	ID      int64     `json:"id"` // increases with each event, across restarts
+	Time    time.Time `json:"time"`
+	Kind    string    `json:"kind"`
+	Message string    `json:"message"`
+	// From and To bound a time without protection, for kind "offline".
+	From *time.Time `json:"from,omitempty"`
+	To   *time.Time `json:"to,omitempty"`
+}
+
+// activeWindow is how recent a device's traffic must be to count in
+// Protection.DevicesActive.
+const activeWindow = 15 * time.Minute
+
 // Config configures a Server.
 type Config struct {
 	Credentials  *Credentials
@@ -57,9 +87,15 @@ type Config struct {
 	Policy func() *policy.Policy
 	// Apply builds the policy with s in place of the settings file and puts
 	// it into effect, or returns why it can't.
-	Apply    func(s *settings.Settings) error
-	Status   func() Status
-	BlockLog string // block log path, if any
+	Apply  func(s *settings.Settings) error
+	Status func() Status
+	// Gateway, if set, returns the router's IPv4 address and, if known,
+	// its MAC address, to mark it in GET /devices.
+	Gateway func() (netip.Addr, net.HardwareAddr)
+	// Protection, if set, reports what network protection covers and its
+	// recent events, newest first.
+	Protection func() (Protection, []Event)
+	BlockLog   string // block log path, if any
 	// Home reports whether a client address is on the home network
 	// (default: a HomeNet).
 	Home func(netip.Addr) bool
@@ -318,6 +354,16 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	now := s.cfg.Now()
 	st := s.cfg.Status()
 	p := s.cfg.Policy()
+	var prot *Protection
+	events := []Event{}
+	if s.cfg.Protection != nil {
+		pr, evs := s.cfg.Protection()
+		pr.DevicesActive = s.activeDevices(now)
+		prot = &pr
+		if evs != nil {
+			events = evs
+		}
+	}
 	writeJSON(w, http.StatusOK, struct {
 		Status
 		Time          time.Time      `json:"time"`
@@ -325,6 +371,8 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		NextReset     time.Time      `json:"next_reset"`
 		Rules         map[string]int `json:"rules"`
 		Users         int            `json:"users"`
+		Protection    *Protection    `json:"protection,omitempty"`
+		Events        []Event        `json:"events"`
 	}{
 		Status:        st,
 		Time:          now,
@@ -332,7 +380,22 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		NextReset:     s.cfg.Tracker.PeriodStart(now).AddDate(0, 0, 1),
 		Rules:         p.Counts(),
 		Users:         len(p.Users()),
+		Protection:    prot,
+		Events:        events,
 	})
+}
+
+// activeDevices counts the devices seen within activeWindow of now.
+func (s *Server) activeDevices(now time.Time) int {
+	s.seenMu.Lock()
+	defer s.seenMu.Unlock()
+	n := 0
+	for _, d := range s.seen {
+		if now.Sub(d.LastSeen) < activeWindow {
+			n++
+		}
+	}
+	return n
 }
 
 // User is a user as the API reports it.
@@ -574,6 +637,9 @@ type Device struct {
 	User     string    `json:"user,omitempty"` // user it currently belongs to
 	Rule     string    `json:"rule,omitempty"` // rule it currently matches
 	Name     string    `json:"name,omitempty"` // given in the app, by MAC or else IP
+	// Router is true for the home network's router (this host's default
+	// gateway), which the app shows but doesn't offer to manage.
+	Router bool `json:"router,omitempty"`
 }
 
 // Seen records a flow from a client, for GET /devices.
@@ -622,8 +688,16 @@ func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	var gwIP netip.Addr
+	var gwMAC net.HardwareAddr
+	if s.cfg.Gateway != nil {
+		gwIP, gwMAC = s.cfg.Gateway()
+	}
 	for i := range ds {
 		ds[i].Name = deviceName(set.Names, ds[i].IP, ds[i].MAC)
+		ip, _ := netip.ParseAddr(ds[i].IP)
+		mac, _ := net.ParseMAC(ds[i].MAC)
+		ds[i].Router = (gwIP.IsValid() && ip == gwIP) || (len(gwMAC) > 0 && bytes.Equal(mac, gwMAC))
 	}
 	sort.Slice(ds, func(i, j int) bool { return ds[i].LastSeen.After(ds[j].LastSeen) })
 	writeJSON(w, http.StatusOK, ds)

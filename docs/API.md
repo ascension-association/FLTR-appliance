@@ -168,9 +168,61 @@ Android 9 and later, HTTPS needs no network security config change.
   "uptime_seconds": 25200,
   "next_reset": "2026-10-13T06:00:00Z",
   "rules": {"ip": 1, "mac": 3, "ja4": 0},
-  "users": 2
+  "users": 2,
+  "protection": {
+    "state": "steering",
+    "since": "2026-10-12T08:00:30Z",
+    "message": "FLTR is protecting the devices on your home network.",
+    "devices_active": 9
+  },
+  "events": [
+    {
+      "id": 7,
+      "time": "2026-10-12T14:31:02Z",
+      "kind": "router_side",
+      "message": "Both of FLTR's ports are in use, but some devices are connected straight to your router (by cable or its Wi-Fi). FLTR keeps protecting all of them, including any on its second port."
+    },
+    {
+      "id": 6,
+      "time": "2026-10-12T08:00:00Z",
+      "kind": "offline",
+      "message": "FLTR was off or unplugged for about 2 hours, so your devices weren't protected during that time.",
+      "from": "2026-10-12T06:01:00Z",
+      "to": "2026-10-12T08:00:00Z"
+    }
+  ]
 }
 ```
+
+`protection` is what network protection covers now:
+
+- `state` is one of:
+  - `steering`: FLTR steers every device's traffic through itself (one
+    cable, or two while devices are on the router's side).
+  - `bridge`: FLTR sits between the router and the devices.
+  - `waiting`: not protecting, because the box doesn't look like it's next
+    to the router (for example, its cable goes somewhere else).
+  - `starting`, `off` (network protection is turned off) or `manual`
+    (running with the settings FLTR was given).
+- `message` says the same in plain words for the parent.
+- `devices_active` counts devices FLTR saw traffic from in the last 15
+  minutes. A sudden drop while the household is home means devices
+  stopped going through FLTR.
+
+`events` are changes the parent should hear about, newest first, at most
+50. They survive restarts, and `id` keeps increasing, so the app can
+remember the last `id` it showed and notify about newer ones. `kind` is a
+`state` the box changed to (`steering`, `bridge`, `waiting`),
+`router_side` (both ports are in use while devices are connected straight
+to the router, so FLTR keeps steering all of them; the next one comes only
+after the box has been in bridge mode again), or `offline` (the box was
+off or unplugged for 5 minutes or more between `from` and `to`; it's
+reported once the box is back and its clock is set). `message` is for the
+parent, in plain words.
+
+The box can't report while it's off or unplugged. When the app can't
+reach it on the home network, it should say so too: unplugging it is the
+simplest way around it.
 
 ### `GET /api/v1/users`
 
@@ -276,6 +328,9 @@ This helps the app pick devices for a user.
 - `host` is from the device's most recent connection and may be any site.
 - `name` comes from `PUT /names`, by the device's MAC address if it has a
   name, or else by its IP address. It is missing if neither has a name.
+- `router` is `true` for the home network's router: FLTR's default
+  gateway, matched by IP address or MAC address. The app shows it but
+  doesn't offer to give it to a person. It is missing for other devices.
 
 ### `GET /api/v1/names` and `PUT /api/v1/names`
 
@@ -323,4 +378,6 @@ Each entry's `reason` is one of:
 
 The API doesn't push updates. While the app is open, poll `GET /users` every
 30 to 60 seconds; use is measured once per usage interval, so faster polling
-shows nothing new.
+shows nothing new. To notify the parent about `events` while the app is
+closed, poll `GET /status` in the background (every 15 minutes is enough)
+while the phone is on the home network.

@@ -1,0 +1,235 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/ascension-association/FLTR-appliance/internal/api"
+)
+
+// Protection states, as GET /status reports them (see api.Protection).
+const (
+	protStarting = "starting"
+	protSteering = "steering"
+	protBridge   = "bridge"
+	protWaiting  = "waiting"
+	protOff      = "off"
+	protManual   = "manual"
+)
+
+// Event kinds besides the states above.
+const (
+	eventRouterSide = "router_side"
+	eventOffline    = "offline"
+)
+
+var protMessages = map[string]string{
+	protStarting: "FLTR is starting up.",
+	protSteering: "FLTR is protecting the devices on your home network.",
+	protBridge:   "FLTR sits between your router and your devices, and protects every device connected through it.",
+	protWaiting:  "FLTR isn't protecting your home network. Check that its cable goes to your router.",
+	protOff:      "Network protection is turned off in FLTR's settings.",
+	protManual:   "Network protection is running with the settings FLTR was given.",
+}
+
+const (
+	maxEvents = 50
+	// aliveEvery is how often the heartbeat file is rewritten, and
+	// offlineMin how long a gap in it must be to report the box was off:
+	// longer than a restart for an update takes.
+	aliveEvery = time.Minute
+	offlineMin = 5 * time.Minute
+)
+
+// protection keeps what network protection covers, and the events worth
+// telling the parent about, for the app API. With a directory, events
+// survive restarts, and a heartbeat file there shows how long the box was
+// off or unplugged.
+type protection struct {
+	dir string // "" keeps everything in memory
+	now func() time.Time
+
+	mu        sync.Mutex
+	cur       api.Protection
+	events    []api.Event // oldest first
+	nextID    int64
+	placed    bool      // network protection has run somewhere since start
+	aliveAt   time.Time // when the heartbeat was last written
+	offSince  time.Time // the heartbeat from before this start, until checked
+	routerMsg bool      // a router_side event was sent and the box hasn't been in bridge mode since
+}
+
+func newProtection(dir string, now func() time.Time) *protection {
+	p := &protection{dir: dir, now: now, nextID: 1}
+	p.cur = api.Protection{State: protStarting, Since: now(), Message: protMessages[protStarting]}
+	if dir == "" {
+		return p
+	}
+	if b, err := os.ReadFile(p.eventsPath()); err == nil {
+		if err := json.Unmarshal(b, &p.events); err != nil {
+			log.Printf("protection events: %v (starting over)", err)
+			p.events = nil
+		}
+	}
+	for _, e := range p.events {
+		p.nextID = max(p.nextID, e.ID+1)
+	}
+	if b, err := os.ReadFile(p.alivePath()); err == nil {
+		if t, err := time.Parse(time.RFC3339, strings.TrimSpace(string(b))); err == nil {
+			p.offSince = t
+		}
+	}
+	return p
+}
+
+func (p *protection) eventsPath() string { return filepath.Join(p.dir, "events.json") }
+func (p *protection) alivePath() string  { return filepath.Join(p.dir, "alive") }
+
+// set records the state network protection is in. A change after it first
+// ran somewhere is an event.
+func (p *protection) set(state string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if state == p.cur.State {
+		return
+	}
+	prev, wasPlaced := p.cur.State, p.placed
+	p.cur = api.Protection{State: state, Since: p.now(), Message: protMessages[state]}
+	switch state {
+	case protSteering, protBridge:
+		p.placed = true
+	}
+	if state == protBridge {
+		p.routerMsg = false
+	}
+	if !wasPlaced && state != protWaiting {
+		return // starting up: nothing changed for the parent
+	}
+	msg := protMessages[state]
+	switch {
+	case state == protSteering && prev == protBridge:
+		msg = "One of FLTR's cables was unplugged or devices were connected straight to your router, so FLTR now steers your devices' traffic through itself. They're still protected."
+	case state == protSteering && prev == protWaiting:
+		msg = "FLTR is protecting your home network again."
+	case state == protBridge:
+		msg = "FLTR now sits between your router and your devices, and protects every device connected through it."
+	case state == protWaiting && wasPlaced:
+		msg = "FLTR stopped protecting your home network. Check that its cable goes to your router."
+	}
+	p.addLocked(api.Event{Kind: state, Message: msg})
+}
+
+// routerSide records that both ports are in use while devices are
+// connected straight to the router, once until the box is next in bridge
+// mode.
+func (p *protection) routerSide(s bridgeState) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.routerMsg {
+		return
+	}
+	p.routerMsg = true
+	p.addLocked(api.Event{
+		Kind: eventRouterSide,
+		Message: "Both of FLTR's ports are in use, but some devices are connected straight to your router (by cable or its Wi-Fi). " +
+			"FLTR keeps protecting all of them, including any on its second port.",
+	})
+}
+
+// heartbeat keeps the heartbeat file current, and on the first call after
+// a start, reports how long the box was off. A clock behind the last
+// heartbeat (not yet set after boot) defers both until it catches up.
+func (p *protection) heartbeat() {
+	if p.dir == "" {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	now := p.now()
+	if !p.offSince.IsZero() {
+		if !now.After(p.offSince) {
+			return
+		}
+		if gap := now.Sub(p.offSince); gap >= offlineMin {
+			from, to := p.offSince, now
+			p.addLocked(api.Event{
+				Kind:    eventOffline,
+				Message: fmt.Sprintf("FLTR was off or unplugged for %s, so your devices weren't protected during that time.", roughly(gap)),
+				From:    &from,
+				To:      &to,
+			})
+		}
+		p.offSince = time.Time{}
+	}
+	if now.Sub(p.aliveAt) < aliveEvery {
+		return
+	}
+	if err := writeFileAtomic(p.alivePath(), []byte(now.UTC().Format(time.RFC3339)+"\n")); err != nil {
+		log.Printf("protection heartbeat: %v", err)
+		return
+	}
+	p.aliveAt = now
+}
+
+// addLocked appends e, keeping the last maxEvents, and saves them.
+func (p *protection) addLocked(e api.Event) {
+	e.ID, e.Time = p.nextID, p.now()
+	p.nextID++
+	p.events = append(p.events, e)
+	if len(p.events) > maxEvents {
+		p.events = slices.Clone(p.events[len(p.events)-maxEvents:])
+	}
+	log.Printf("protection event: %s: %s", e.Kind, e.Message)
+	if p.dir == "" {
+		return
+	}
+	b, err := json.Marshal(p.events)
+	if err == nil {
+		err = writeFileAtomic(p.eventsPath(), b)
+	}
+	if err != nil {
+		log.Printf("saving protection events: %v", err)
+	}
+}
+
+// report is api.Config.Protection: the state, and the events newest first.
+func (p *protection) report() (api.Protection, []api.Event) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	evs := slices.Clone(p.events)
+	slices.Reverse(evs)
+	return p.cur, evs
+}
+
+// roughly says how long d is, for the parent.
+func roughly(d time.Duration) string {
+	plural := func(n int, unit string) string {
+		if n == 1 {
+			return "about 1 " + unit
+		}
+		return fmt.Sprintf("about %d %ss", n, unit)
+	}
+	switch {
+	case d < time.Hour:
+		return plural(max(1, int(d.Round(time.Minute)/time.Minute)), "minute")
+	case d < 48*time.Hour:
+		return plural(int(d.Round(time.Hour)/time.Hour), "hour")
+	default:
+		return plural(int(d.Round(24*time.Hour)/(24*time.Hour)), "day")
+	}
+}
+
+func writeFileAtomic(path string, b []byte) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}

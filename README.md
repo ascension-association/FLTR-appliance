@@ -391,6 +391,13 @@ Filtering and network protection work together:
   default route, that interface's subnet counts as the home network.
 - **Only steered devices are filtered.** Traffic that doesn't pass through
   the box never reaches FLTR.
+- **The app hears about changes.** `GET /status` reports whether network
+  protection is steering, in bridge mode or not protecting, how many devices
+  FLTR saw traffic from in the last 15 minutes, and events such as a mode
+  change, both ports in use while devices are on the router's side, or the
+  box having been off or unplugged (from a heartbeat file in `-api-dir`,
+  rewritten every minute; gaps under 5 minutes, such as a restart for an
+  update, aren't reported). See [the API](docs/API.md#get-apiv1status).
 - **Failing closed covers the whole LAN.** Every steered device's traffic
   passes through FLTR's queue. If FLTR is down, new connections stall
   for all of them until it restarts, not just for restricted users.
@@ -408,11 +415,25 @@ doesn't create a loop.
 - **Two cables**: connect one port to a LAN port on the router, and the other
   to the switch or access point the household's devices use. All of their
   traffic then crosses the box, with no ARP steering. FLTR logs
-  `bridge mode: br0 bridges eth0 and eth1`, and network protection restarts
-  with `-steer=false`. It still answers DNS with safe search and blocklists,
-  and keeps the IP, VPN and encrypted-DNS blocking, since those rules see
-  bridged traffic too. Unplugging a cable switches back to ARP steering
-  within about 30 seconds.
+  `bridge mode: br0 bridges eth0 and eth1, with the router alone on eth0`,
+  and network protection restarts with `-steer=false`. It still answers DNS
+  with safe search and blocklists, and keeps the IP, VPN and encrypted-DNS
+  blocking, since those rules see bridged traffic too. Unplugging a cable
+  switches back to ARP steering within about 30 seconds.
+- **Two cables, but devices on the router's side**: a second cable alone
+  doesn't mean the box sits in the wire. A laptop plugged into the spare
+  port while the household stays on the router would otherwise end steering
+  and leave everyone but that laptop unfiltered. So FLTR uses bridge mode
+  only while the bridge's forwarding table shows nothing but the router on
+  the router's port. If it sees any other device there (wired to the router,
+  or on the router's Wi-Fi), it keeps steering every device, on both ports,
+  and logs `br0 bridges eth0 and eth1, but devices are connected on the
+  router's side (eth0)`. A device seen there keeps the box steering for a
+  day after it was last seen, since a quiet device ages out of the table in
+  minutes but could still talk to the router directly when it wakes. A
+  device that shows up behind the box (on the other port) stops counting
+  at once. If the box can't tell which port the router is on, it asks the
+  router (one ARP request), and steers until it knows.
 - **Changing modes**: network protection's resolver answers DNS again
   within seconds of the restart. Its blocklists take a minute or more to
   download, and until then it blocks only its built-in domains and
@@ -422,19 +443,19 @@ doesn't create a loop.
 Don't connect the box to the ISP's modem. The box needs its own address,
 and devices behind the router all reach the modem from one address, so
 per-device rules would stop working. Devices that connect to the router
-directly, including over the router's own Wi-Fi, don't cross the box and
-aren't filtered. Turn the router's Wi-Fi off, or put an access point behind
-the box.
+directly, including over the router's own Wi-Fi, keep the box steering (see
+above), which protects them but gives up bridge mode. Turn the router's
+Wi-Fi off, or put an access point behind the box, to keep bridge mode.
 
 Bridged traffic reaches FLTR's rules only through the kernel's bridge
-netfilter (`CONFIG_BRIDGE_NETFILTER`). While two ports are bridged, FLTR
+netfilter (`CONFIG_BRIDGE_NETFILTER`). In bridge mode, FLTR
 turns on `net.bridge.bridge-nf-call-iptables` and `-ip6tables`, and
 checks that they took effect. If it can't, FLTR refuses to run, and its
 health check fails, because the box would otherwise pass that traffic
 unfiltered while looking healthy. Unlike FLTR being down in queue mode,
 that would not fail closed.
 
-With one cable, FLTR turns them off. Nothing is bridged then, and network
+Otherwise (one cable, or two while it steers), FLTR turns them off. Network
 protection routes steered traffic into and back out of `br0`. With bridge
 netfilter on, the R76S's kernel loses most of those routed packets, so
 steered devices lose their internet connection.

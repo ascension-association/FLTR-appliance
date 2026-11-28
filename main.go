@@ -508,6 +508,15 @@ func run(args []string) error {
 	}
 
 	started := time.Now()
+	protDir := ""
+	if creds != nil {
+		protDir = *apiDir
+	}
+	prot := newProtection(protDir, time.Now)
+	if *networkMode == "off" {
+		prot.set(protOff)
+	}
+	topo := newTopology()
 	if creds != nil {
 		name, _ := os.Hostname()
 		apiSrv = api.New(api.Config{
@@ -532,15 +541,19 @@ func run(args []string) error {
 					Started:    started,
 				}
 			},
-			BlockLog: *blockLog,
-			Home:     home.Contains,
+			Protection: prot.report,
+			Gateway:    defaultGateway,
+			BlockLog:   *blockLog,
+			Home:       home.Contains,
 		})
 	}
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 
-	bridge := newBridgeWatch()
+	bridge := newBridgeWatch(topo)
+	bridge.routerSide = prot.routerSide
+	prot.heartbeat()
 	if err := bridge.check(); err != nil {
 		return err
 	}
@@ -613,7 +626,7 @@ func run(args []string) error {
 		netDone := make(chan struct{})
 		go func() {
 			defer close(netDone)
-			superviseNetwork(ctx, *networkMode == "auto", strings.Fields(*networkArgs))
+			superviseNetwork(ctx, *networkMode == "auto", strings.Fields(*networkArgs), topo, prot.set)
 		}()
 		defer func() {
 			cancel()
@@ -723,6 +736,7 @@ func run(args []string) error {
 			if err := bridge.check(); err != nil {
 				return err
 			}
+			prot.heartbeat()
 			eng.Expire(now)
 			rmt, smt := modTime(c.rulesFile), modTime(c.settingsFile)
 			if !rmt.Equal(rulesMtime) || !smt.Equal(settingsMtime) {

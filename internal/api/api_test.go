@@ -156,6 +156,53 @@ func TestStatus(t *testing.T) {
 	}
 }
 
+func TestDevicesRouter(t *testing.T) {
+	f := newFixture(t)
+	gwMAC, _ := net.ParseMAC("02:00:00:00:00:fe")
+	f.srv.cfg.Gateway = func() (netip.Addr, net.HardwareAddr) { return netip.MustParseAddr("192.168.1.1"), gwMAC }
+	other, _ := net.ParseMAC("02:00:00:00:00:01")
+	f.srv.Seen(netip.MustParseAddr("192.168.1.1"), nil, "", "", "", f.now)
+	f.srv.Seen(netip.MustParseAddr("192.168.1.254"), gwMAC, "", "", "", f.now.Add(time.Second)) // the router's other address
+	f.srv.Seen(netip.MustParseAddr("192.168.1.10"), other, "", "", "", f.now.Add(2*time.Second))
+	var ds []Device
+	f.do("GET", "/api/v1/devices", "", &ds)
+	got := map[string]bool{}
+	for _, d := range ds {
+		got[d.IP] = d.Router
+	}
+	if len(ds) != 3 || !got["192.168.1.1"] || !got["192.168.1.254"] || got["192.168.1.10"] {
+		t.Errorf("router flags = %v", got)
+	}
+}
+
+func TestStatusProtection(t *testing.T) {
+	f := newFixture(t)
+	var st struct {
+		Protection *Protection `json:"protection"`
+		Events     []Event     `json:"events"`
+	}
+	f.do("GET", "/api/v1/status", "", &st)
+	if st.Protection != nil || st.Events == nil || len(st.Events) != 0 {
+		t.Errorf("without Config.Protection: %+v", st)
+	}
+
+	from := f.now.Add(-3 * time.Hour)
+	f.srv.cfg.Protection = func() (Protection, []Event) {
+		return Protection{State: "steering", Since: f.now.Add(-time.Hour), Message: "ok"},
+			[]Event{{ID: 2, Kind: "offline", From: &from, To: &f.now}, {ID: 1, Kind: "router_side"}}
+	}
+	mac, _ := net.ParseMAC("02:00:00:00:00:01")
+	f.srv.Seen(netip.MustParseAddr("192.168.1.10"), mac, "", "", "", f.now.Add(-time.Minute))
+	f.srv.Seen(netip.MustParseAddr("192.168.1.11"), nil, "", "", "", f.now.Add(-activeWindow))
+	f.do("GET", "/api/v1/status", "", &st)
+	if st.Protection == nil || st.Protection.State != "steering" || st.Protection.DevicesActive != 1 {
+		t.Errorf("protection = %+v", st.Protection)
+	}
+	if len(st.Events) != 2 || st.Events[0].ID != 2 || st.Events[0].From == nil || !st.Events[0].From.Equal(from) || st.Events[1].From != nil {
+		t.Errorf("events = %+v", st.Events)
+	}
+}
+
 func TestUsers(t *testing.T) {
 	f := newFixture(t)
 

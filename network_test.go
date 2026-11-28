@@ -25,7 +25,7 @@ func TestWaitPlaceAndMove(t *testing.T) {
 	bridged := place{iface: "br0"}
 
 	// Two agreeing checks in a row are needed.
-	if p, ok := waitPlace(ctx, seq(place{}, one, bridged, bridged)); !ok || p != bridged {
+	if p, ok := waitPlace(ctx, seq(place{}, one, bridged, bridged), nil); !ok || p != bridged {
 		t.Errorf("waitPlace = %v, %v; want %v", p, ok, bridged)
 	}
 	// A blip to nowhere or one odd check isn't a move; two checks elsewhere are.

@@ -1,36 +1,23 @@
 package main
 
 import (
-	"bufio"
 	"net"
 	"net/netip"
-	"os"
-	"strings"
+
+	"github.com/ascension-association/FLTR-appliance/internal/netinfo"
 )
 
 // lookupARP finds the MAC address of an IPv4 neighbor in /proc/net/arp.
 // It is a fallback for packets that arrived without a link-layer address.
-func lookupARP(ip netip.Addr) net.HardwareAddr {
-	if !ip.Is4() {
-		return nil
-	}
-	f, err := os.Open("/proc/net/arp")
-	if err != nil {
-		return nil
-	}
-	defer f.Close()
-	want := ip.String()
-	sc := bufio.NewScanner(f)
-	sc.Scan() // header
-	for sc.Scan() {
-		// IP address  HW type  Flags  HW address  Mask  Device
-		fields := strings.Fields(sc.Text())
-		if len(fields) < 4 || fields[0] != want || fields[2] == "0x0" {
-			continue
-		}
-		if hw, err := net.ParseMAC(fields[3]); err == nil {
-			return hw
+func lookupARP(ip netip.Addr) net.HardwareAddr { return netinfo.NeighborMAC(ip, "") }
+
+// defaultGateway returns the router (the IPv4 default gateway) and its MAC
+// address, if the neighbor table has it.
+func defaultGateway() (netip.Addr, net.HardwareAddr) {
+	for _, r := range netinfo.DefaultRoutes() {
+		if r.Gateway.Is4() {
+			return r.Gateway, netinfo.NeighborMAC(r.Gateway, r.Iface)
 		}
 	}
-	return nil
+	return netip.Addr{}, nil
 }

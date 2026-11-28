@@ -19,6 +19,10 @@ import (
 // would steer the uplink's network.
 var oneArmedCheck = 15 * time.Second
 
+// stuckChecks is how many checks in a row must find nowhere network
+// protection belongs before it's reported as waiting.
+const stuckChecks = 4
+
 // place is where network protection runs: on which interface, and whether
 // it steers the LAN's traffic there with ARP (a one-interface box) or finds
 // it already crossing the box (bridge mode).
@@ -34,34 +38,44 @@ func (p place) String() string {
 	return "bridge mode on " + p.iface
 }
 
-// currentPlace reports where network protection belongs right now.
-func currentPlace() (place, bool) {
-	if b, ok := netinfo.Bridging(); ok {
-		return place{iface: b.Name}, true
+// currentPlace returns a func reporting where network protection belongs
+// right now, according to t.
+func currentPlace(t *topology) func() (place, bool) {
+	return func() (place, bool) {
+		if s := t.state(); s.InWire {
+			return place{iface: s.Name}, true
+		}
+		if iface, ok := netinfo.OneArmed(); ok {
+			return place{iface: iface, steer: true}, true
+		}
+		return place{}, false
 	}
-	if iface, ok := netinfo.OneArmed(); ok {
-		return place{iface: iface, steer: true}, true
-	}
-	return place{}, false
 }
 
 // superviseNetwork runs network protection until ctx ends. With auto, it
 // first waits until this box is a one-interface box next to the router or a
-// bridge in the wire, runs it there (on that interface unless args name one,
-// without ARP steering when bridging), and restarts it when the box moves
-// from one to the other: a second cable plugged in, or one pulled.
-func superviseNetwork(ctx context.Context, auto bool, args []string) {
+// bridge in the wire (according to t), runs it there (on that interface
+// unless args name one, without ARP steering when bridging), and restarts it
+// when the box moves from one to the other: a second cable plugged in, or
+// one pulled. report, if set, is told what runs: protSteering, protBridge,
+// protWaiting while it can't start, or protManual without auto.
+func superviseNetwork(ctx context.Context, auto bool, args []string, t *topology, report func(state string)) {
+	if report == nil {
+		report = func(string) {}
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		log.Printf("network: %v", err)
 		return
 	}
 	if !auto {
+		report(protManual)
 		runNetwork(ctx, exe, args)
 		return
 	}
+	cur := currentPlace(t)
 	for {
-		p, ok := waitPlace(ctx, currentPlace)
+		p, ok := waitPlace(ctx, cur, func() { report(protWaiting) })
 		if !ok {
 			return
 		}
@@ -72,10 +86,15 @@ func superviseNetwork(ctx context.Context, auto bool, args []string) {
 		if !hasFlag(a, "i") {
 			a = append([]string{"-i", p.iface}, a...)
 		}
+		if p.steer {
+			report(protSteering)
+		} else {
+			report(protBridge)
+		}
 		runCtx, stop := context.WithCancel(ctx)
 		moved := make(chan place, 1)
 		go func() {
-			if np, ok := waitMove(runCtx, p, currentPlace); ok {
+			if np, ok := waitMove(runCtx, p, cur); ok {
 				moved <- np
 				stop()
 			}
@@ -107,9 +126,12 @@ func runNetwork(ctx context.Context, exe string, args []string) {
 }
 
 // waitPlace returns where network protection belongs once two checks
-// oneArmedCheck apart agree, or false if ctx ends first.
-func waitPlace(ctx context.Context, cur func() (place, bool)) (place, bool) {
+// oneArmedCheck apart agree, or false if ctx ends first. It calls stuck, if
+// set, once stuckChecks checks in a row have found nowhere it belongs:
+// longer than a box takes to get its address at boot.
+func waitPlace(ctx context.Context, cur func() (place, bool), stuck func()) (place, bool) {
 	logged := false
+	misses := 0
 	var prev place
 	for {
 		p, ok := cur()
@@ -117,9 +139,12 @@ func waitPlace(ctx context.Context, cur func() (place, bool)) (place, bool) {
 		case ok && p == prev:
 			return p, true
 		case ok:
-			prev = p
+			prev, misses = p, 0
 		default:
 			prev = place{}
+			if misses++; misses == stuckChecks && stuck != nil {
+				stuck()
+			}
 			if !logged {
 				log.Printf("network protection not started: this box doesn't look like a one-interface box next to the router, or a bridge between the router and the LAN (-network=on starts it anyway)")
 				logged = true
