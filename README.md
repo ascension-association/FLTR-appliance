@@ -206,18 +206,20 @@ On the NanoPi R76S, the RST button resets FLTR to factory settings:
 1. Unplug the power.
 2. Press and hold the **RST** button.
 3. Keep holding it while you plug the power back in.
-4. Let go when the red **SYS** light goes out (about 15 seconds).
+4. Let go when the red **SYS** light goes out for 4 seconds (about 15
+   seconds after plugging in).
 
 FLTR then forgets every paired app, its people, rules, names and allowed
 sites (`/data/api`), the allowance use (`/data/state.json`) and the block
 log, and starts as a new box. The first app to tap **Find my FLTR box**
 pairs with it.
 
-Before it goes out, SYS is on steadily for a moment at power-on, blinks
-slowly while the box starts, then blinks quickly for 5 seconds once FLTR
-sees the button: quick blinking means "keep holding". It stays out for 4
-seconds while FLTR resets, then blinks slowly again. Letting go before SYS
-goes out cancels the reset, and pressing RST
+Before that, SYS is on steadily for a moment at power-on, blinks slowly
+while the box starts, then blinks quickly for 5 seconds once FLTR sees the
+button: quick blinking means "keep holding". It is off for 4 seconds while
+FLTR resets, then blinks slowly again. The reset happens as soon as the
+4 seconds start, so letting go any time after SYS goes dark is fine.
+Letting go while it is still blinking cancels the reset, and pressing RST
 while the box is running does nothing. FLTR only checks the button as it
 starts, so a long press can't be an accident. The reset leaves alone the
 box's Ramekin identity and updates, and the settings given with `ramekin
