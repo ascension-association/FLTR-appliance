@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/ascension-association/FLTR-appliance/internal/blocklog"
+	"github.com/ascension-association/FLTR-appliance/internal/devinfo"
 	"github.com/ascension-association/FLTR-appliance/internal/policy"
 	"github.com/ascension-association/FLTR-appliance/internal/quota"
 	"github.com/ascension-association/FLTR-appliance/internal/settings"
@@ -319,6 +320,32 @@ func TestDevices(t *testing.T) {
 	}
 	if d := ds[1]; d.MAC != "02:00:00:00:00:01" || d.Label != "Chrome" || d.Host != "dns.google" || d.User != "alice" {
 		t.Errorf("alice's phone = %+v", d)
+	}
+}
+
+func TestDevicesInfo(t *testing.T) {
+	f := newFixture(t)
+	f.srv.cfg.DeviceInfo = func(mac net.HardwareAddr, ip netip.Addr) devinfo.Info {
+		if mac.String() != "f0:18:98:00:00:01" || ip != netip.MustParseAddr("192.168.1.12") {
+			return devinfo.Info{}
+		}
+		return devinfo.Info{Manufacturer: "Apple", Model: "iPhone15,2", Hostname: "Bens-iPhone", Name: "Ben's iPhone", OS: "Apple", DHCPParams: "1,121,3"}
+	}
+	mac, _ := net.ParseMAC("f0:18:98:00:00:01")
+	f.srv.Seen(netip.MustParseAddr("192.168.1.12"), mac, "", "", "", f.now)
+	var ds []map[string]any
+	f.do("GET", "/api/v1/devices", "", &ds)
+	if len(ds) != 1 {
+		t.Fatalf("devices = %+v", ds)
+	}
+	for k, want := range map[string]any{"manufacturer": "Apple", "model": "iPhone15,2", "hostname": "Bens-iPhone",
+		"device_name": "Ben's iPhone", "os": "Apple", "dhcp_fingerprint": "1,121,3"} {
+		if ds[0][k] != want {
+			t.Errorf("%s = %v, want %v", k, ds[0][k], want)
+		}
+	}
+	if _, ok := ds[0]["private_mac"]; ok {
+		t.Error("private_mac present for a vendor address")
 	}
 }
 

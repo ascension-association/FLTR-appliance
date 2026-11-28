@@ -363,9 +363,18 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// seenLabel is what to call a device without a name: the software FLTR
+// seenLabel is what to call a device without a name: the name it gives
+// itself on the home network, or its host name, or the software FLTR
 // recognized on it, if any.
 func (s *Server) seenLabel(d pageDevice) string {
+	if s.cfg.DeviceInfo != nil {
+		mac, _ := net.ParseMAC(d.MAC)
+		if info := s.cfg.DeviceInfo(mac, d.IP); info.Name != "" {
+			return info.Name
+		} else if info.Hostname != "" {
+			return info.Hostname
+		}
+	}
 	s.seenMu.Lock()
 	defer s.seenMu.Unlock()
 	for _, dev := range s.seen {

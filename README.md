@@ -362,6 +362,31 @@ of it, even though that network is private too. Without the token, nobody on
 the home network can use the API either. [docs/API.md](docs/API.md)
 describes pairing, certificate pinning and the endpoints.
 
+### What FLTR learns about devices
+
+To help the app tell devices apart, FLTR records what each device says about
+itself on the home network:
+
+- **Manufacturer** of its MAC address, from the IEEE registries built into
+  FLTR. Phones and laptops often use a random "private" MAC address per
+  Wi-Fi network, which has no manufacturer.
+- **DHCP requests** the device broadcasts when it joins or renews: its host
+  name, vendor class (e.g. `android-dhcp-14`, `MSFT 5.0`) and parameter list,
+  from which FLTR guesses the operating system. FLTR never answers them; the
+  router stays the DHCP server.
+- **Multicast DNS (Bonjour)**: names and models from AirPlay, Google Cast,
+  HomeKit, printers and Apple devices. FLTR asks for these every 10 minutes.
+- **SSDP/UPnP**: TVs, streaming sticks, consoles and printers point to a
+  description with their manufacturer, model and friendly name. FLTR reads
+  it over plain HTTP from the device that announced it, and from no other
+  address.
+
+All of this stays on the box; FLTR contacts nothing outside the home network
+for it. It is kept in memory only, and `-device-info=false` turns off
+everything but the MAC address manufacturer. `GET /api/v1/devices` returns
+it (see [docs/API.md](docs/API.md#get-apiv1devices)), and FLTR's page uses
+a device's own name for a device that hasn't been given one.
+
 ## FLTR's page
 
 Anyone on the home network can open **http://fltr.local** (or the box's
@@ -627,6 +652,7 @@ Pass flags through `FLTR_ARGS` (or the `%runscript` in `fltr.def`).
 | `-auto-pair` | `true` | Until an app has paired, let the first app on the home network pair without the QR code |
 | `-page` | `:80` | Address of [FLTR's page](#fltrs-page) for everyone on the home network (with the app API); `""` for none |
 | `-page-name` | `fltr.local` | Name FLTR's page answers to, announced with multicast DNS |
+| `-device-info` | `true` | [Learn what devices are](#what-fltr-learns-about-devices) from their DHCP, mDNS and SSDP/UPnP announcements |
 | `-log-pairing` | `new` (`always`*) | When to log the pairing QR code: `new` (when the token is created), `always` or `never` |
 | `-network` | `auto` | Run [network protection](#network-protection): `auto` (only on a one-interface box next to the router), `on` or `off` |
 | `-network-args` | | Options for network protection, separated by spaces |
@@ -751,6 +777,10 @@ Host names, forms without a valid token and posts from other sites. It needs
   its container, and a container ends with its first process, so if FLTR
   crashes, network protection stops too (without restoring ARP caches). The
   restarted container starts it again, and it steers the clients again.
+- **Device details depend on what devices announce.** DHCP requests are
+  heard when a device joins or renews by broadcast; a device that renews
+  straight with the router is named from mDNS or UPnP only. A device on a
+  different subnet (behind another router) isn't heard at all.
 - **No files on the device to edit.** Ramekin devices have no shell, so the
   rules and labels files ship in the image. Per-device rules go in the app or
   `FLTR_RULES`.

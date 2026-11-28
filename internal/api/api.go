@@ -36,6 +36,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ascension-association/FLTR-appliance/internal/blocklog"
+	"github.com/ascension-association/FLTR-appliance/internal/devinfo"
 	"github.com/ascension-association/FLTR-appliance/internal/policy"
 	"github.com/ascension-association/FLTR-appliance/internal/quota"
 	"github.com/ascension-association/FLTR-appliance/internal/settings"
@@ -120,6 +121,9 @@ type Config struct {
 	AutoPair bool
 	// Name is shown to apps looking for a box to pair with.
 	Name string
+	// DeviceInfo, if set, returns what a device said about itself on the
+	// home network (see devinfo), for GET /devices and FLTR's page.
+	DeviceInfo func(mac net.HardwareAddr, ip netip.Addr) devinfo.Info
 }
 
 // Server is the API server.
@@ -662,6 +666,16 @@ type Device struct {
 	User     string    `json:"user,omitempty"` // user it currently belongs to
 	Rule     string    `json:"rule,omitempty"` // rule it currently matches
 	Name     string    `json:"name,omitempty"` // given in the app, by MAC or else IP
+	// What the device says about itself on the home network, and its MAC
+	// address's manufacturer (see devinfo.Info).
+	Manufacturer    string `json:"manufacturer,omitempty"`
+	Model           string `json:"model,omitempty"`
+	Hostname        string `json:"hostname,omitempty"`
+	DeviceName      string `json:"device_name,omitempty"`
+	OS              string `json:"os,omitempty"`
+	PrivateMAC      bool   `json:"private_mac,omitempty"`
+	DHCPVendorClass string `json:"dhcp_vendor_class,omitempty"`
+	DHCPFingerprint string `json:"dhcp_fingerprint,omitempty"`
 	// Router is true for the home network's router (this host's default
 	// gateway), which the app shows but doesn't offer to manage.
 	Router bool `json:"router,omitempty"`
@@ -723,9 +737,17 @@ func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
 		ip, _ := netip.ParseAddr(ds[i].IP)
 		mac, _ := net.ParseMAC(ds[i].MAC)
 		ds[i].Router = (gwIP.IsValid() && ip == gwIP) || (len(gwMAC) > 0 && bytes.Equal(mac, gwMAC))
+		if s.cfg.DeviceInfo != nil {
+			ds[i].setInfo(s.cfg.DeviceInfo(mac, ip))
+		}
 	}
 	sort.Slice(ds, func(i, j int) bool { return ds[i].LastSeen.After(ds[j].LastSeen) })
 	writeJSON(w, http.StatusOK, ds)
+}
+
+func (d *Device) setInfo(info devinfo.Info) {
+	d.Manufacturer, d.Model, d.Hostname, d.DeviceName, d.OS = info.Manufacturer, info.Model, info.Hostname, info.Name, info.OS
+	d.PrivateMAC, d.DHCPVendorClass, d.DHCPFingerprint = info.PrivateMAC, info.DHCPVendor, info.DHCPParams
 }
 
 // deviceName is the name given to the device with this IP and MAC: by MAC,

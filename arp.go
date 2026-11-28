@@ -1,9 +1,14 @@
 package main
 
 import (
+	"context"
+	"log"
 	"net"
 	"net/netip"
+	"slices"
 
+	"github.com/ascension-association/FLTR-appliance/internal/api"
+	"github.com/ascension-association/FLTR-appliance/internal/devinfo"
 	"github.com/ascension-association/FLTR-appliance/internal/netinfo"
 )
 
@@ -41,4 +46,22 @@ func uplinkIface() string {
 		}
 	}
 	return ""
+}
+
+// startDeviceInfo starts learning what devices are, into store: from their
+// DHCP requests and their mDNS and SSDP announcements on the home network.
+func startDeviceInfo(ctx context.Context, store *devinfo.Store, home *api.HomeNet) {
+	go func() {
+		if err := store.ListenDHCP(ctx); err != nil {
+			log.Printf("devinfo: DHCP: %v (device host names come from mDNS only)", err)
+		}
+	}()
+	l := &devinfo.Listener{
+		Store:     store,
+		Interface: uplinkIface,
+		LookupMAC: lookupARP,
+		Self:      func(ip netip.Addr) bool { return slices.Contains(home.Addrs(), ip) },
+		Logf:      log.Printf,
+	}
+	go l.Run(ctx)
 }

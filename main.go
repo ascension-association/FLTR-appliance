@@ -42,6 +42,7 @@ import (
 
 	"github.com/ascension-association/FLTR-appliance/internal/api"
 	"github.com/ascension-association/FLTR-appliance/internal/blocklog"
+	"github.com/ascension-association/FLTR-appliance/internal/devinfo"
 	"github.com/ascension-association/FLTR-appliance/internal/engine"
 	"github.com/ascension-association/FLTR-appliance/internal/firewall"
 	"github.com/ascension-association/FLTR-appliance/internal/labels"
@@ -298,6 +299,7 @@ func run(args []string) error {
 		pageName     = fs.String("page-name", "fltr.local", "name FLTR's page answers to; announced with multicast DNS, and answered by network protection's resolver")
 		autoPair     = fs.Bool("auto-pair", true, "until an app has paired, let the first app on the home network pair without the QR code")
 		logPairing   = fs.String("log-pairing", "new", "when to log the app pairing QR code: new (when the token is created), always (at every start) or never")
+		deviceInfo   = fs.Bool("device-info", true, "learn what devices are (manufacturer, model, name) from their DHCP requests, mDNS and SSDP/UPnP announcements on the home network, for the app")
 	)
 	fs.Var(&apiAddrs, "api", "address for the app API (HTTPS), or off; connections from outside the home network are refused (repeatable; default :8443)")
 	fs.Usage = func() {
@@ -521,6 +523,12 @@ func run(args []string) error {
 		prot.set(protOff)
 	}
 	topo := newTopology()
+	// devices holds what devices say about themselves; nil (MAC address
+	// vendors only) with -device-info=false.
+	var devices *devinfo.Store
+	if *deviceInfo {
+		devices = devinfo.NewStore()
+	}
 	if creds != nil {
 		name, _ := os.Hostname()
 		apiSrv = api.New(api.Config{
@@ -553,6 +561,7 @@ func run(args []string) error {
 			AllowFile:  filepath.Join(*apiDir, "allows.json"),
 			BlockLog:   *blockLog,
 			Home:       home.Contains,
+			DeviceInfo: devices.Lookup,
 		})
 	}
 
@@ -636,6 +645,9 @@ func run(args []string) error {
 					}
 				}()
 			}
+		}
+		if devices != nil {
+			startDeviceInfo(ctx, devices, home)
 		}
 		apiSrv.SyncAllows()
 		if apiSrv.PairOpen() {

@@ -319,7 +319,13 @@ This helps the app pick devices for a user.
     "last_seen": "2026-10-12T14:59:31Z",
     "user": "alice",
     "rule": "mac aa:bb:cc:dd:ee:01",
-    "name": "Alice's phone"
+    "name": "Alice's phone",
+    "manufacturer": "Apple",
+    "model": "iPhone15,2",
+    "hostname": "Alices-iPhone",
+    "device_name": "Alice's iPhone",
+    "os": "Apple",
+    "dhcp_fingerprint": "1,121,3,6,15,108,114,119,252,95,44,46"
   }
 ]
 ```
@@ -330,6 +336,26 @@ This helps the app pick devices for a user.
 - `host` is from the device's most recent connection and may be any site.
 - `name` comes from `PUT /names`, by the device's MAC address if it has a
   name, or else by its IP address. It is missing if neither has a name.
+- `manufacturer`, `model`, `hostname`, `device_name` and `os` are what
+  the device says about itself on the home network (see
+  [What FLTR learns about devices](../README.md#what-fltr-learns-about-devices)),
+  each missing when unknown:
+  - `manufacturer` comes from the device's UPnP description or mDNS
+    announcements, or else from its MAC address (IEEE registry).
+  - `model` is the device's own model name or identifier, e.g.
+    `Roku Ultra 4800X`, `Chromecast`, `MacBookPro18,3`.
+  - `hostname` is the host name it sent with DHCP, or else its mDNS
+    host name.
+  - `device_name` is the name it announces for itself, e.g.
+    `Living Room TV`. It is not `name`, which people give it in the app.
+  - `os` is `Windows`, `Android`, `Apple` or `Linux`, a guess from DHCP
+    or mDNS.
+- `private_mac` is `true` when the MAC address is a random, locally
+  administered one, as phones and laptops use for privacy. It has no
+  manufacturer, and may change.
+- `dhcp_vendor_class` (DHCP option 60) and `dhcp_fingerprint` (option 55,
+  the parameter request list, as comma-separated numbers) are as the device
+  sent them, for apps that recognize more devices than FLTR does.
 - `router` is `true` for the home network's router: FLTR's default
   gateway, matched by IP address or MAC address. The app shows it but
   doesn't offer to give it to a person. It is missing for other devices.
