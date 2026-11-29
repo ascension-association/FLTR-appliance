@@ -46,6 +46,7 @@ import (
 	"github.com/ascension-association/FLTR-appliance/internal/devinfo"
 	"github.com/ascension-association/FLTR-appliance/internal/engine"
 	"github.com/ascension-association/FLTR-appliance/internal/firewall"
+	"github.com/ascension-association/FLTR-appliance/internal/history"
 	"github.com/ascension-association/FLTR-appliance/internal/labels"
 	"github.com/ascension-association/FLTR-appliance/internal/mdns"
 	"github.com/ascension-association/FLTR-appliance/internal/ndpi"
@@ -476,6 +477,31 @@ func run(args []string) error {
 		}
 		defer blocks.Close()
 	}
+	// The long-term history (history/ in the API directory): every change a
+	// parent made, and hourly block and use metrics. It never ages out.
+	sink := &blockSink{log: blocks}
+	if creds != nil {
+		h, err := history.Open(filepath.Join(*apiDir, "history"))
+		if err != nil {
+			return fmt.Errorf("opening history: %w", err)
+		}
+		sink.hist, sink.hourly = h, history.NewHourly(h)
+		defer sink.close()
+	}
+	// Bandwidth per device and site, for the history (nil without it).
+	var bw *bandwidth
+	var bwErr string
+	if sink.hourly != nil {
+		bw = newBandwidth(sink.hourly, home.Contains, func(ip netip.Addr) (string, string) {
+			device := "ip " + ip.String()
+			mac := lookupARP(ip)
+			if mac != nil {
+				device = "mac " + mac.String()
+			}
+			m, _ := curPol.Load().Match(ip, mac, "")
+			return m.User, device
+		})
+	}
 
 	var inj *firewall.Injector
 	if !*noReset {
@@ -500,6 +526,7 @@ func run(args []string) error {
 			return tracker.Remaining(m.Group, m.Allowance, time.Now()) > 0
 		},
 		OnDecision: func(d engine.Decision) {
+			bw.note(d, time.Now())
 			if apiSrv != nil {
 				apiSrv.Seen(d.Client.Addr(), d.MAC, d.Label, d.JA4, d.Host, time.Now())
 			}
@@ -541,8 +568,8 @@ func run(args []string) error {
 				}
 			}
 			log.Print(formatDecision(d))
-			if blocks != nil {
-				if err := blocks.Write(blockEntry(d, fw.Mode(), time.Now())); err != nil {
+			if sink.enabled() {
+				if err := sink.Write(blockEntry(d, fw.Mode(), time.Now())); err != nil {
 					log.Printf("writing block log: %v", err)
 				}
 			}
@@ -627,14 +654,12 @@ func run(args []string) error {
 			Home:       home.Contains,
 			DeviceInfo: devices.Lookup,
 			Audit: func(e blocklog.Entry) {
-				if blocks == nil {
-					return
-				}
-				if err := blocks.Write(e); err != nil {
+				if err := sink.Write(e); err != nil {
 					log.Printf("writing block log: %v", err)
 				}
 			},
-			Catalog: protocolCatalog(mod),
+			Catalog:  protocolCatalog(mod),
+			History:  sink.hist,
 			Location: tracker.Location,
 			SetTimeZone: func(name string) error {
 				l, src := boxLoc, boxTZSource
@@ -779,7 +804,7 @@ func run(args []string) error {
 		netDone := make(chan struct{})
 		go func() {
 			defer close(netDone)
-			superviseNetwork(ctx, *networkMode == "auto", netArgs, topo, prot.set, dnsBlockLogger(blocks, curPol.Load))
+			superviseNetwork(ctx, *networkMode == "auto", netArgs, topo, prot.set, dnsBlockLogger(sink, curPol.Load))
 		}()
 		defer func() {
 			cancel()
@@ -869,17 +894,25 @@ func run(args []string) error {
 				d.Label = curLabels.Load().Lookup(d.JA4)
 				d.Allowance, _ = curPol.Load().Allowance(cut.Group)
 				log.Print(formatDecision(d))
-				if blocks != nil {
+				if sink.enabled() {
 					e := blockEntry(d, fw.Mode(), now)
 					e.Reason = "allowance_exhausted"
 					if cut.Paused {
 						e.Reason = "paused"
 					}
-					if err := blocks.Write(e); err != nil {
+					if err := sink.Write(e); err != nil {
 						log.Printf("writing block log: %v", err)
 					}
 				}
 			}
+			// Logged once per kind of failure, not every tick.
+			if err := bw.tick(now); err != nil && err.Error() != bwErr {
+				bwErr = err.Error()
+				log.Printf("reading bandwidth: %v", err)
+			} else if err == nil {
+				bwErr = ""
+			}
+			sink.tick(res, now)
 			if res.Reset || len(res.Charged) > 0 || len(res.Cut) > 0 || trackerDirty.Swap(false) {
 				if err := tracker.Save(); err != nil {
 					log.Printf("saving allowance state: %v", err)

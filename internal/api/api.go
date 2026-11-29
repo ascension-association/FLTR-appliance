@@ -37,6 +37,7 @@ import (
 
 	"github.com/ascension-association/FLTR-appliance/internal/blocklog"
 	"github.com/ascension-association/FLTR-appliance/internal/devinfo"
+	"github.com/ascension-association/FLTR-appliance/internal/history"
 	"github.com/ascension-association/FLTR-appliance/internal/policy"
 	"github.com/ascension-association/FLTR-appliance/internal/quota"
 	"github.com/ascension-association/FLTR-appliance/internal/settings"
@@ -144,6 +145,8 @@ type Config struct {
 	// Audit, if set, records a change a parent made to what FLTR blocks
 	// (reason "change"), in the block log.
 	Audit func(blocklog.Entry)
+	// History, if set, is the long-term history, for GET /history.
+	History *history.Log
 	// Location returns the box's timezone, for FLTR's page (default: UTC).
 	Location func() *time.Location
 	// SetTimeZone puts a timezone into effect (an IANA name; "" goes back to
@@ -218,6 +221,7 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("GET /api/v1/protocols", s.getProtocols)
 	mux.HandleFunc("PUT /api/v1/protocols", s.putProtocols)
 	mux.HandleFunc("PUT /api/v1/timezone", s.putTimeZone)
+	mux.HandleFunc("GET /api/v1/history", s.getHistory)
 	mux.HandleFunc("GET /api/v1/allowlist", s.getAllowlist)
 	mux.HandleFunc("PUT /api/v1/allowlist/{domain}", s.putAllowed)
 	mux.HandleFunc("DELETE /api/v1/allowlist/{domain}", s.deleteAllowed)

@@ -17,12 +17,25 @@ type ListInfo struct {
 }
 
 // Locked reports whether no parent can allow the list's domains: adult
-// content stays blocked whatever is allowed from the app or FLTR's page.
+// content, malware, phishing, spyware, filter bypasses and VPNs stay
+// blocked whatever is allowed from the app or FLTR's page.
 func (li ListInfo) Locked() bool { return LockedCategory(li.Category) }
+
+// lockedCategories are the list categories no allow covers: there's no good
+// reason to unblock them for a child, and allowing a bypass or VPN would
+// undo FLTR altogether.
+var lockedCategories = map[string]bool{
+	categoryAdultContent: true,
+	"Malware":            true,
+	"Phishing":           true,
+	"Spyware":            true,
+	"Filter bypass":      true,
+	categoryVPN:          true,
+}
 
 // LockedCategory reports whether a list category is locked (see
 // ListInfo.Locked).
-func LockedCategory(category string) bool { return category == categoryAdultContent }
+func LockedCategory(category string) bool { return lockedCategories[category] }
 
 const (
 	hagezi      = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/"

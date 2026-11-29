@@ -1,0 +1,57 @@
+package main
+
+import (
+	"net/netip"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/ascension-association/FLTR-appliance/internal/conntrack"
+	"github.com/ascension-association/FLTR-appliance/internal/engine"
+	"github.com/ascension-association/FLTR-appliance/internal/history"
+)
+
+func TestBandwidth(t *testing.T) {
+	l, _ := history.Open(filepath.Join(t.TempDir(), "h"))
+	h := history.NewHourly(l)
+	home := netip.MustParsePrefix("192.168.1.0/24")
+	b := newBandwidth(h, home.Contains, func(a netip.Addr) (string, string) {
+		if a.String() == "192.168.1.10" {
+			return "alice", "mac aa:bb:cc:dd:ee:01"
+		}
+		return "", "ip " + a.String()
+	})
+	video := conntrack.Conn{ID: 1, Proto: 6, Client: netip.MustParseAddrPort("192.168.1.10:5000"), Server: netip.MustParseAddrPort("142.250.1.1:443")}
+	local := conntrack.Conn{ID: 2, Proto: 6, Client: netip.MustParseAddrPort("192.168.1.10:5001"), Server: netip.MustParseAddrPort("192.168.1.20:80")}
+	tv := conntrack.Conn{ID: 3, Proto: 17, Client: netip.MustParseAddrPort("192.168.1.31:6000"), Server: netip.MustParseAddrPort("8.8.8.8:443")}
+	var conns []conntrack.Conn
+	b.dump = func() ([]conntrack.Conn, error) { return conns, nil }
+
+	at := time.Date(2026, 11, 28, 20, 0, 0, 0, time.UTC)
+	b.note(engine.Decision{Tuple: engine.Tuple{Proto: 6, Client: video.Client, Server: video.Server}, Host: "rr3---sn-abc.googlevideo.com"}, at)
+
+	// The first tick only takes stock.
+	video.BytesIn = 5000
+	conns = []conntrack.Conn{video, local}
+	b.tick(at)
+	// Then: the video moves 1 MB more, a new connection 300 bytes.
+	video.BytesIn, video.BytesOut = 1_005_000, 1000
+	local.BytesIn = 999_999
+	tv.BytesOut = 300
+	conns = []conntrack.Conn{video, local, tv}
+	b.tick(at.Add(time.Minute))
+	h.Flush(at.Add(time.Hour))
+
+	es, _ := l.Read(time.Time{}, at.Add(2*time.Hour), "", 10)
+	got := map[string]history.Entry{}
+	for _, e := range es {
+		got[e.Device] = e
+	}
+	if a := got["mac aa:bb:cc:dd:ee:01"]; a.User != "alice" || a.Bytes != 1_001_000 ||
+		len(a.TopDomains) != 1 || a.TopDomains[0].Domain != "googlevideo.com" {
+		t.Errorf("alice's phone = %+v (want 1,001,000 bytes, all googlevideo.com; home traffic left out)", a)
+	}
+	if tvE := got["ip 192.168.1.31"]; tvE.Bytes != 300 || tvE.TopDomains[0].Domain != "8.8.8.8" {
+		t.Errorf("the TV = %+v (want 300 bytes to 8.8.8.8)", tvE)
+	}
+}

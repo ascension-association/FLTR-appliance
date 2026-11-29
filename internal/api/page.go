@@ -367,7 +367,7 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 		if !b.fromList {
 			continue
 		}
-		// Adult content can't be allowed, so there's nothing to ask for.
+		// Locked categories (adult content, malware, VPNs ...) can't be allowed: nothing to ask for.
 		b.CanAsk = !filter.LockedCategory(b.category)
 		for _, rq := range reqs {
 			if rq.Kind == RequestSite && rq.Domain == b.entry {

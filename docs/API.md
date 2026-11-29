@@ -471,14 +471,62 @@ subdomains.
   trailing dot is dropped, so `https://www.Example.com/x` allows
   `www.example.com`. An IP address or a name without a dot answers 400. At
   most 500 sites.
-- Adult content can't be allowed: names on a list of category
-  `Adult content` stay blocked, whatever this list or a site request
+- Some categories can't be allowed: names on a list of category
+  `Adult content`, `Malware`, `Phishing`, `Spyware`, `Filter bypass` or
+  `VPNs & proxies` stay blocked, whatever this list or a site request
   allows, and FLTR's page doesn't offer to ask for them.
 - This only affects network protection's domain lists (DNS). It doesn't
   unblock the protocols FLTR manages (`GET /protocols`), app rules or IP
   lists.
 - Lookups this lets through are logged with reason `allowed`
   (`GET /blocks`).
+
+### `GET /api/v1/history`
+
+FLTR's long-term record, for audits and charts. Unlike the block log it
+never rotates or ages out: it's kept in `history/` in the API directory, a
+file per month. Entries come oldest first.
+
+| Query | Meaning |
+|---|---|
+| `since`, `until` | Only entries in this time range (RFC 3339; `until` defaults to now) |
+| `type` | `change` or `hour` |
+| `limit` | The oldest this many, 1 to 10000 (default 1000). Page by passing the last entry's `time` as the next `since` |
+
+`change` entries are every change a parent made, as in the block log
+(`client`, `change`, `host`, `detail`).
+
+`hour` entries sum up one hour (UTC, `time` is its start) for one device,
+and for a user's managed time:
+
+```json
+{
+  "type": "hour",
+  "time": "2026-11-28T20:00:00Z",
+  "user": "alice",
+  "device": "mac aa:bb:cc:dd:ee:01",
+  "blocks": {"allowance_exhausted": 2, "blocklist": 1},
+  "categories": {"Gambling": 1},
+  "apps": {"YouTube": 2},
+  "allowed": 1,
+  "bytes": 1001000,
+  "top_domains": [{"domain": "googlevideo.com", "bytes": 1000000}, {"domain": "roblox.com", "bytes": 1000}]
+}
+```
+
+- `blocks` counts blocks by `reason`, `categories` the domain-list blocks
+  by kind of site, `apps` the other blocks by app, and `allowed` the
+  lookups a parent's allow let through.
+- `bytes` is all the device's traffic to the internet in the hour, both
+  directions, from the kernel's connection counters; `top_domains` the ten
+  sites that moved the most (by registrable domain, or the server's address
+  when FLTR saw no name), the rest summed as `other`. Traffic between
+  devices at home isn't counted.
+- An entry with `user` and no `device` has the user's managed time:
+  `used_seconds` in the hour and `used_today_seconds` by its end.
+- `device` is `mac ...` when FLTR knows the device's MAC address, else
+  `ip ...`; `user` is missing for devices that aren't anyone's.
+- The hour in progress is written when it ends (or when FLTR stops).
 
 ### `GET /api/v1/blocks`
 

@@ -14,8 +14,8 @@ import (
 // protection blocks to the block log, with the user whose device it was, so
 // the app can show who was blocked from what, and by which list. It returns
 // nil without a block log.
-func dnsBlockLogger(blocks *blocklog.Writer, pol func() *policy.Policy) func(network.BlockEvent) {
-	if blocks == nil {
+func dnsBlockLogger(blocks *blockSink, pol func() *policy.Policy) func(network.BlockEvent) {
+	if !blocks.enabled() {
 		return nil
 	}
 	return func(ev network.BlockEvent) {

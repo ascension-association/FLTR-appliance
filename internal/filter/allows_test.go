@@ -103,7 +103,7 @@ func TestResolverAllowsAndLocalName(t *testing.T) {
 	}
 }
 
-func TestAdultContentCantBeAllowed(t *testing.T) {
+func TestLockedListsCantBeAllowed(t *testing.T) {
 	s := NewSafeSearch()
 	bl := NewBlocklist()
 	nsfw := hagezi + "nsfw-onlydomains.txt"
@@ -113,6 +113,9 @@ func TestAdultContentCantBeAllowed(t *testing.T) {
 	bl.AddFrom(gambling, "both.example")
 	bl.LoadReaderFrom(nsfw, strings.NewReader("both.example\nadult.example\n"))
 	bl.AddFrom(gambling, "bet.example")
+	bl.AddFrom(hagezi+"doh-vpn-proxy-bypass-onlydomains.txt", "vpn.example")
+	bl.AddFrom(shadow+"Malware", "malware.example")
+	bl.AddFrom(NoSafeSearchBlocklist, "search.example")
 	s.SetBlocklist(bl)
 	var allowedReports int
 	s.SetOnBlock(func(b Block) {
@@ -129,7 +132,7 @@ func TestAdultContentCantBeAllowed(t *testing.T) {
 		s.handler(w, q)
 		return w.msg.Rcode
 	}
-	for _, name := range []string{"adult.example.", "www.adult.example.", "both.example."} {
+	for _, name := range []string{"adult.example.", "www.adult.example.", "both.example.", "vpn.example.", "malware.example.", "search.example."} {
 		if rc := ask(name); rc != dns.RcodeNameError {
 			t.Errorf("%s: rcode %d, want NXDOMAIN although allowed", name, rc)
 		}
