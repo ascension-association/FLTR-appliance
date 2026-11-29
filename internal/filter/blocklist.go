@@ -137,7 +137,10 @@ var DefaultForceBlockTracking = []string{
 // captive.apple.com are connectivity / captive-portal checks that devices rely
 // on to detect a working connection. life360.com (the family location app)
 // is in ShadowWhisperer's Risk list, which breaks it on the home Wi-Fi; its
-// analytics stay blocked (DefaultForceBlockTracking).
+// analytics stay blocked (DefaultForceBlockTracking). Bark (bark.us and its
+// Android media bucket), Find My Kids (findmykids.org) and Screen Time
+// (screentimelabs.appspot.com) are parental apps in Echap's stalkerware
+// indicators, which list them because they can be installed secretly too.
 var DefaultAllowDomains = []string{
 	"zzztest.oisd.nl",
 	"azure-devices.net",
@@ -154,6 +157,10 @@ var DefaultAllowDomains = []string{
 	"msftconnecttest.com",
 	"captive.apple.com",
 	"life360.com",
+	"bark.us",
+	"bark-android-media.s3.amazonaws.com",
+	"findmykids.org",
+	"screentimelabs.appspot.com",
 }
 
 // DefaultAllowlists are allowlist URLs loaded when none are specified:
