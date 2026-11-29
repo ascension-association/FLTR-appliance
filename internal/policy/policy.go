@@ -56,6 +56,7 @@ type Policy struct {
 	// allowances holds each user's allowance after defaults are applied.
 	allowances map[string]time.Duration
 	def        time.Duration
+	bedtimes   map[string]Bedtime
 }
 
 // Builder accumulates rules. The zero value is ready to use.
@@ -64,6 +65,7 @@ type Builder struct {
 	allowances map[string]time.Duration
 	overrides  map[string]time.Duration
 	def        time.Duration
+	bedtimes   map[string]Bedtime
 }
 
 // SetDefaultAllowance sets the allowance for rules and users that don't
@@ -235,6 +237,10 @@ func (b *Builder) Policy() *Policy {
 		rules:      append([]*Rule(nil), b.rules...),
 		allowances: make(map[string]time.Duration),
 		def:        b.def,
+		bedtimes:   make(map[string]Bedtime, len(b.bedtimes)),
+	}
+	for u, bt := range b.bedtimes {
+		p.bedtimes[u] = bt
 	}
 	for _, r := range p.rules {
 		if r.user != "" {

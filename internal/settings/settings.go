@@ -49,6 +49,16 @@ type User struct {
 	// file and -allowance, 0 means always blocked.
 	AllowanceSeconds *int64   `json:"allowance_seconds"`
 	Devices          []Device `json:"devices"`
+	// Bedtime, if set, is when the user's devices get no internet at all,
+	// in the box's timezone.
+	Bedtime *Bedtime `json:"bedtime,omitempty"`
+}
+
+// Bedtime is a daily time without internet, "HH:MM" to "HH:MM"; To before
+// From spans midnight.
+type Bedtime struct {
+	From string `json:"from"`
+	To   string `json:"to"`
 }
 
 // Device identifies one of a user's devices.
@@ -107,6 +117,10 @@ func (s *Settings) Clone() *Settings {
 			u.AllowanceSeconds = &a
 		}
 		u.Devices = slices.Clone(u.Devices)
+		if u.Bedtime != nil {
+			bt := *u.Bedtime
+			u.Bedtime = &bt
+		}
 		c.Users[name] = u
 	}
 	return c
@@ -135,6 +149,15 @@ func (s *Settings) Apply(b *policy.Builder) error {
 		}
 		if u.AllowanceSeconds != nil {
 			if err := b.SetAllowance(name, time.Duration(*u.AllowanceSeconds)*time.Second); err != nil {
+				return err
+			}
+		}
+		if u.Bedtime != nil {
+			bt, err := policy.ParseBedtime(u.Bedtime.From, u.Bedtime.To)
+			if err != nil {
+				return fmt.Errorf("user %s: %w", name, err)
+			}
+			if err := b.SetBedtime(name, bt); err != nil {
 				return err
 			}
 		}

@@ -211,6 +211,8 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("DELETE /api/v1/users/{name}", s.deleteUser)
 	mux.HandleFunc("POST /api/v1/users/{name}/extra", s.addExtra)
 	mux.HandleFunc("PUT /api/v1/users/{name}/pause", s.pause)
+	mux.HandleFunc("PUT /api/v1/users/{name}/bedtime", s.putBedtime)
+	mux.HandleFunc("DELETE /api/v1/users/{name}/bedtime", s.deleteBedtime)
 	mux.HandleFunc("DELETE /api/v1/users/{name}/pause", s.pause)
 	mux.HandleFunc("GET /api/v1/devices", s.devices)
 	mux.HandleFunc("GET /api/v1/blocks", s.blocks)
@@ -472,6 +474,12 @@ type User struct {
 	Paused           bool         `json:"paused"`
 	Managed          bool         `json:"managed"` // has an entry in the settings file
 	Devices          []UserDevice `json:"devices"`
+	// Bedtime is when the user's devices get no internet at all (box time),
+	// if set; BedtimeNow whether it's bedtime now, and BedtimeEnds when it
+	// ends.
+	Bedtime     *settings.Bedtime `json:"bedtime,omitempty"`
+	BedtimeNow  bool              `json:"bedtime_now"`
+	BedtimeEnds *time.Time        `json:"bedtime_ends,omitempty"`
 }
 
 // UserDevice is one of a user's devices.
@@ -502,6 +510,13 @@ func (s *Server) users() ([]User, error) {
 			Paused:           use.Paused,
 			Managed:          managed,
 			Devices:          []UserDevice{},
+		}
+		if bt, ok := s.cfg.Policy().Bedtime(pu.Name); ok {
+			u.Bedtime = &settings.Bedtime{From: bt.FromString(), To: bt.ToString()}
+			if bt.Active(now, s.loc()) {
+				end := bt.End(now, s.loc())
+				u.BedtimeNow, u.BedtimeEnds = true, &end
+			}
 		}
 		for _, rule := range pu.Rules {
 			kind, value, _ := strings.Cut(rule, " ")

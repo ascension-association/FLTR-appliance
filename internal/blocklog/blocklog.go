@@ -47,6 +47,10 @@ type Entry struct {
 	Detail string `json:"detail,omitempty"`
 }
 
+// ReasonBedtime is Entry.Reason for a device that tried to go online during
+// its user's bedtime (logged at most every 15 minutes per device).
+const ReasonBedtime = "bedtime"
+
 // ReasonChange is Entry.Reason for a change a parent made to what FLTR
 // blocks: not a block, but kept in the same log so the change leaves a trace.
 const ReasonChange = "change"
@@ -59,6 +63,7 @@ const (
 	ChangeSiteAllowed    = "site_allowed"     // a device's site request allowed
 	ChangeSiteDisallowed = "site_disallowed"  // an allowed site request taken back
 	ChangeTimeZone       = "timezone"         // the box's timezone
+	ChangeBedtime        = "bedtime"          // a user's bedtime
 )
 
 // ReasonBlocklist is Entry.Reason for a DNS lookup a domain list blocks.

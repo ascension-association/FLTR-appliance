@@ -119,6 +119,31 @@ func parseFDB(raw []byte, ports map[int]string) []Learned {
 	return out
 }
 
+// Neighbors returns the kernel's IPv4 neighbors (ARP table) that have a MAC
+// address, by IP address.
+func Neighbors() map[netip.Addr]net.HardwareAddr {
+	out := map[netip.Addr]net.HardwareAddr{}
+	f, err := os.Open(filepath.Join(procfs, "net", "arp"))
+	if err != nil {
+		return out
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Scan() // header
+	for sc.Scan() {
+		fields := strings.Fields(sc.Text())
+		if len(fields) < 6 || fields[2] == "0x0" {
+			continue
+		}
+		ip, err := netip.ParseAddr(fields[0])
+		hw, herr := net.ParseMAC(fields[3])
+		if err == nil && herr == nil {
+			out[ip] = hw
+		}
+	}
+	return out
+}
+
 // NeighborMAC returns the MAC address of the IPv4 neighbor ip from the
 // kernel's ARP table, on iface unless iface is "", or nil if it has none.
 func NeighborMAC(ip netip.Addr, iface string) net.HardwareAddr {

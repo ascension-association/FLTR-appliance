@@ -226,7 +226,9 @@ remember the last `id` it showed and notify about newer ones. `kind` is a
 `router_side` (both ports are in use while devices are connected straight
 to the router, so FLTR keeps steering all of them; the next one comes only
 after the box has been in bridge mode again), `request` (someone asked for
-something on FLTR's page; `request_id` names it in `GET /requests`), or
+something on FLTR's page; `request_id` names it in `GET /requests`),
+`night_activity` (a person's device without a bedtime moved over 1 MB in a
+minute between 10 PM and 5 AM, box time; once a night per device), or
 `offline` (the box was
 off or unplugged for 5 minutes or more between `from` and `to`; it's
 reported once the box is back and its clock is set). `message` is for the
@@ -332,6 +334,26 @@ takes extra time back, but extra time never goes below 0.
 
 `PUT` pauses the user until the next reset, so they have no time left.
 `DELETE` resumes them. Both return the user object.
+
+### `PUT /api/v1/users/{name}/bedtime` and `DELETE /api/v1/users/{name}/bedtime`
+
+`PUT` with `{"from": "22:00", "to": "05:00"}` gives the user a bedtime:
+every day from `from` to `to` (`to` before `from` spans midnight) their
+devices get no internet at all, not just the protocols FLTR manages. Open
+connections are cut too. `DELETE` takes it away. Both return the user
+object, which has `bedtime` (`from`, `to`) when set, `bedtime_now`, and
+`bedtime_ends` while it's bedtime. Changes are logged (reason `change`,
+`change` `bedtime`).
+
+- Times are the box's clock in its timezone (`PUT /timezone`). A device's
+  own clock or timezone changes nothing.
+- It takes effect within a minute, and at once when set. FLTR's page and
+  DNS still answer, so a device can show why it's offline.
+- The user's devices are found by their MAC rules (and their current IPv4
+  addresses) and single-address IP rules; an IP range or a JA4 rule isn't
+  one person's device, so it isn't covered.
+- Devices that try to go online during bedtime are logged with reason
+  `bedtime` (at most every 15 minutes per device).
 
 ### `GET /api/v1/devices`
 
@@ -546,6 +568,9 @@ Each entry's `reason` is one of:
 - `rule`: blocked outright.
 - `allowance_exhausted`: the user's time ran out.
 - `paused`: the user was paused.
+- `bedtime`: a device tried to go online during its user's bedtime. These
+  have `proto` `any` and `class` `Bedtime`, and are logged at most every 15
+  minutes per device.
 - `blocklist`: network protection's DNS resolver blocked the lookup of
   `host` because a domain list has it. `list` names the list for people
   (e.g. `HaGeZi Gambling`, or `Your blocked sites` for `-block`), `category`

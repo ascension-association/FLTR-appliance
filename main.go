@@ -605,6 +605,15 @@ func run(args []string) error {
 		protDir = *apiDir
 	}
 	prot := newProtection(protDir, time.Now)
+	// Bedtimes, by the box's clock and timezone only.
+	bt := newBedtimes(curPol.Load, tracker.Location, func() map[string]string {
+		set, err := settings.Load(c.settingsFile)
+		if err != nil {
+			return nil
+		}
+		return set.Names
+	}, sink, prot)
+	var btErr string
 	if *networkMode == "off" {
 		prot.set(protOff)
 	}
@@ -628,6 +637,12 @@ func run(args []string) error {
 				p, err := setPolicy(set)
 				if err == nil {
 					log.Printf("app API changed settings: %s", p)
+					// A bedtime set or changed takes effect now, not at the next tick.
+					if fw != nil {
+						if err := bt.apply(fw, time.Now()); err != nil {
+							log.Printf("applying bedtimes: %v", err)
+						}
+					}
 				}
 				return err
 			},
@@ -906,11 +921,19 @@ func run(args []string) error {
 				}
 			}
 			// Logged once per kind of failure, not every tick.
-			if err := bw.tick(now); err != nil && err.Error() != bwErr {
+			moved, err := bw.tick(now)
+			if err != nil && err.Error() != bwErr {
 				bwErr = err.Error()
 				log.Printf("reading bandwidth: %v", err)
 			} else if err == nil {
 				bwErr = ""
+			}
+			bt.busy(now, moved)
+			if err := bt.apply(fw, now); err != nil && err.Error() != btErr {
+				btErr = err.Error()
+				log.Printf("applying bedtimes: %v", err)
+			} else if err == nil {
+				btErr = ""
 			}
 			sink.tick(res, now)
 			if res.Reset || len(res.Charged) > 0 || len(res.Cut) > 0 || trackerDirty.Swap(false) {

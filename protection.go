@@ -29,6 +29,7 @@ const (
 	eventRouterSide = "router_side"
 	eventOffline    = "offline"
 	eventRequest    = "request"
+	eventNight      = "night_activity" // a person's device was busy late at night
 )
 
 var protMessages = map[string]string{
@@ -149,6 +150,13 @@ func (p *protection) request(message, requestID string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.addLocked(api.Event{Kind: eventRequest, Message: message, RequestID: requestID})
+}
+
+// notice records an event of kind with message.
+func (p *protection) notice(kind, message string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.addLocked(api.Event{Kind: kind, Message: message})
 }
 
 // heartbeat keeps the heartbeat file current, and on the first call after

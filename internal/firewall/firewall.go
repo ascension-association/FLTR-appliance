@@ -9,8 +9,17 @@
 //		set meter6 { ...; flags timeout; counter; }
 //		set allow4 { ... }  # queue mode only
 //		set allow6 { ... }  # queue mode only
+//		set curfew_mac { type ether_addr; counter; }  # devices at bedtime
+//		set curfew4 { type ipv4_addr; }
+//		set curfew6 { type ipv6_addr; }
 //		chain forward {
 //			type filter hook forward priority <prio>; policy accept;
+//			# Bedtime: no internet at all for these devices, open connections
+//			# included (rejected before anything else can accept them).
+//			ether saddr @curfew_mac counter reject with icmpx admin-prohibited
+//			ip saddr @curfew4 reject with icmpx admin-prohibited
+//			ip daddr @curfew4 drop
+//			... (same for ipv6 / @curfew6)
 //			# client -> server packets of blocked flows
 //			meta l4proto tcp  meta l4proto . ip saddr . th sport . ip daddr . th dport @block4 counter reject with tcp reset
 //			meta l4proto != tcp meta l4proto . ip saddr . th sport . ip daddr . th dport @block4 counter reject with icmpx admin-prohibited
@@ -43,6 +52,7 @@ package firewall
 import (
 	"encoding/binary"
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"sync"
@@ -106,6 +116,11 @@ type Firewall struct {
 	allow6       *nftables.Set
 	meter4       *nftables.Set
 	meter6       *nftables.Set
+	curfewMAC    *nftables.Set
+	curfew4      *nftables.Set
+	curfew6      *nftables.Set
+	// curfew is what SetCurfew put in the curfew sets, to restore them.
+	curfew map[*nftables.Set][][]byte
 	keyV4, keyV6 nftables.SetDatatype
 	// elems remembers the block and meter set elements and when they expire,
 	// so that install can restore them after the table was flushed.
@@ -144,6 +159,10 @@ func Setup(o Options) (*Firewall, error) {
 	fw.meter4 = set("meter4", fw.keyV4, fw.opts.MeterTimeout)
 	fw.meter6 = set("meter6", fw.keyV6, fw.opts.MeterTimeout)
 	fw.meter4.Counter, fw.meter6.Counter = true, true
+	fw.curfewMAC = &nftables.Set{Table: t, Name: "curfew_mac", KeyType: nftables.TypeEtherAddr, Counter: true}
+	fw.curfew4 = &nftables.Set{Table: t, Name: "curfew4", KeyType: nftables.TypeIPAddr}
+	fw.curfew6 = &nftables.Set{Table: t, Name: "curfew6", KeyType: nftables.TypeIP6Addr}
+	fw.curfew = map[*nftables.Set][][]byte{}
 	fw.elems = map[*nftables.Set]map[string]time.Time{
 		fw.block4: {}, fw.block6: {}, fw.meter4: {}, fw.meter6: {},
 	}
@@ -205,6 +224,16 @@ func (fw *Firewall) install() error {
 		}
 	}
 
+	for _, s := range []*nftables.Set{fw.curfewMAC, fw.curfew4, fw.curfew6} {
+		var elems []nftables.SetElement
+		for _, k := range fw.curfew[s] {
+			elems = append(elems, nftables.SetElement{Key: k})
+		}
+		if err := c.AddSet(s, elems); err != nil {
+			return fmt.Errorf("adding set %s: %w", s.Name, err)
+		}
+	}
+
 	policy := nftables.ChainPolicyAccept
 	chain := c.AddChain(&nftables.Chain{
 		Name:     "forward",
@@ -216,6 +245,38 @@ func (fw *Firewall) install() error {
 	})
 	rule := func(exprs ...expr.Any) {
 		c.AddRule(&nftables.Rule{Table: t, Chain: chain, Exprs: exprs})
+	}
+
+	// Bedtime comes first, so no allowed or metered flow gets past it.
+	adminProhibited := &expr.Reject{Type: unix.NFT_REJECT_ICMPX_UNREACH, Code: unix.NFT_REJECT_ICMPX_ADMIN_PROHIBITED}
+	rule(
+		&expr.Payload{DestRegister: 1, Base: expr.PayloadBaseLLHeader, Offset: 6, Len: 6},
+		&expr.Lookup{SourceRegister: 1, SetName: fw.curfewMAC.Name, SetID: fw.curfewMAC.ID},
+		&expr.Counter{},
+		adminProhibited,
+	)
+	for _, v := range []struct {
+		set                   *nftables.Set
+		nfproto               byte
+		saddr, daddr, addrLen uint32
+	}{
+		{fw.curfew4, unix.NFPROTO_IPV4, 12, 16, 4},
+		{fw.curfew6, unix.NFPROTO_IPV6, 8, 24, 16},
+	} {
+		for _, dst := range []bool{false, true} {
+			off := v.saddr
+			var verdict expr.Any = adminProhibited
+			if dst {
+				off, verdict = v.daddr, &expr.Verdict{Kind: expr.VerdictDrop}
+			}
+			rule(
+				&expr.Meta{Key: expr.MetaKeyNFPROTO, Register: 1},
+				&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{v.nfproto}},
+				&expr.Payload{DestRegister: 1, Base: expr.PayloadBaseNetworkHeader, Offset: off, Len: v.addrLen},
+				&expr.Lookup{SourceRegister: 1, SetName: v.set.Name, SetID: v.set.ID},
+				verdict,
+			)
+		}
 	}
 
 	for _, set := range []*nftables.Set{fw.block4, fw.block6} {
@@ -459,6 +520,95 @@ func (fw *Firewall) Allow(proto uint8, client, server netip.AddrPort) error {
 		return nil
 	}
 	return fw.add(fw.allow4, fw.allow6, fw.opts.AllowTimeout, proto, client, server)
+}
+
+// SetCurfew replaces the devices at bedtime: by MAC address, and by IP
+// address (their current addresses, and ip rules). Their traffic to and from
+// the internet is rejected, open connections included. It does nothing when
+// the devices didn't change.
+func (fw *Firewall) SetCurfew(macs []net.HardwareAddr, addrs []netip.Addr) error {
+	want := map[*nftables.Set][][]byte{}
+	for _, m := range macs {
+		if len(m) == 6 {
+			want[fw.curfewMAC] = append(want[fw.curfewMAC], []byte(m))
+		}
+	}
+	for _, a := range addrs {
+		a = a.Unmap()
+		if a.Is4() {
+			want[fw.curfew4] = append(want[fw.curfew4], a.AsSlice())
+		} else if a.Is6() {
+			want[fw.curfew6] = append(want[fw.curfew6], a.AsSlice())
+		}
+	}
+	fw.mu.Lock()
+	defer fw.mu.Unlock()
+	changed := false
+	for _, s := range []*nftables.Set{fw.curfewMAC, fw.curfew4, fw.curfew6} {
+		if sameKeys(fw.curfew[s], want[s]) {
+			continue
+		}
+		changed = true
+		fw.conn.FlushSet(s)
+		if len(want[s]) > 0 {
+			elems := make([]nftables.SetElement, len(want[s]))
+			for i, k := range want[s] {
+				elems[i] = nftables.SetElement{Key: k}
+			}
+			if err := fw.conn.SetAddElements(s, elems); err != nil {
+				return err
+			}
+		}
+	}
+	if !changed {
+		return nil
+	}
+	if err := fw.conn.Flush(); err != nil {
+		return fmt.Errorf("setting bedtime devices: %w", err)
+	}
+	fw.curfew = want
+	return nil
+}
+
+// sameKeys reports whether a and b hold the same keys, in any order.
+func sameKeys(a, b [][]byte) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	seen := map[string]int{}
+	for _, k := range a {
+		seen[string(k)]++
+	}
+	for _, k := range b {
+		if seen[string(k)] == 0 {
+			return false
+		}
+		seen[string(k)]--
+	}
+	return true
+}
+
+// CurfewCounters returns, per MAC address at bedtime, the bytes its devices
+// tried to send since it was put in the set.
+func (fw *Firewall) CurfewCounters() (map[string]uint64, error) {
+	fw.mu.Lock()
+	defer fw.mu.Unlock()
+	elems, err := fw.conn.GetSetElements(fw.curfewMAC)
+	if err != nil {
+		return nil, fmt.Errorf("reading set %s: %w", fw.curfewMAC.Name, err)
+	}
+	out := map[string]uint64{}
+	for _, e := range elems {
+		if len(e.Key) < 6 {
+			continue
+		}
+		var n uint64
+		if e.Counter != nil {
+			n = e.Counter.Bytes
+		}
+		out[net.HardwareAddr(e.Key[:6]).String()] = n
+	}
+	return out, nil
 }
 
 // Close removes the table.

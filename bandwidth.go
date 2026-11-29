@@ -65,16 +65,16 @@ func (b *bandwidth) note(d engine.Decision, now time.Time) {
 	b.mu.Unlock()
 }
 
-// tick credits the bytes moved since the last tick. The first tick only
-// takes stock: connections open when FLTR started aren't credited with
-// what they moved before.
-func (b *bandwidth) tick(now time.Time) error {
+// tick credits the bytes moved since the last tick, and returns them per
+// user and device. The first tick only takes stock: connections open when
+// FLTR started aren't credited with what they moved before.
+func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
 	if b == nil {
-		return nil
+		return nil, nil
 	}
 	conns, err := b.dump()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	own := ownAddrs()
 	b.mu.Lock()
@@ -124,10 +124,12 @@ func (b *bandwidth) tick(now time.Time) error {
 			delete(b.hosts, k)
 		}
 	}
+	moved := map[[2]string]int64{}
 	for c, n := range sums {
 		b.hourly.Bytes(c.user, c.device, c.domain, n, now)
+		moved[[2]string{c.user, c.device}] += n
 	}
-	return nil
+	return moved, nil
 }
 
 // siteOf names a host by its registrable domain, so a video's many servers
