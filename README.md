@@ -626,6 +626,10 @@ are gone.
 
 ## Choosing what to block
 
+Parents can choose from the app (FLTR tab, "What FLTR manages"): a list set
+there is kept in `settings.json` and replaces `-protocols` until it is reset
+to the box's default in the app. `-protocols` is the default.
+
 `-protocols` takes a comma-separated list of nDPI protocol names, and
 `category:NAME` for every protocol in a category. The default is
 `YouTube,YouTubeUpload,YouTubeKids`. Names are case-insensitive. To change it

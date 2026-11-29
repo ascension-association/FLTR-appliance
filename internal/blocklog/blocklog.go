@@ -28,7 +28,9 @@ type Entry struct {
 	User       string    `json:"user,omitempty"`
 	// Reason is "rule" for a rule without allowance, "allowance_exhausted"
 	// when the source's daily allowance was used up, "paused" while it is
-	// paused, or "blocklist" for a DNS lookup a domain list blocks.
+	// paused, "blocklist" for a DNS lookup a domain list blocks, or
+	// "allowed" for one a list blocks but a parent allowed: not a block,
+	// kept for the record.
 	Reason    string `json:"reason"`
 	Allowance string `json:"allowance,omitempty"` // daily allowance, e.g. "2h"
 	Mode      string `json:"mode,omitempty"`      // "queue" or "log"; missing for "blocklist"
@@ -38,10 +40,33 @@ type Entry struct {
 	List     string `json:"list,omitempty"`
 	Category string `json:"category,omitempty"`
 	Entry    string `json:"entry,omitempty"`
+	// For reason "change": what kind of setting changed (one of the
+	// Change constants) and, in words, how. Client is the address of the
+	// phone that changed it; Host the site, if any.
+	Change string `json:"change,omitempty"`
+	Detail string `json:"detail,omitempty"`
 }
+
+// ReasonChange is Entry.Reason for a change a parent made to what FLTR
+// blocks: not a block, but kept in the same log so the change leaves a trace.
+const ReasonChange = "change"
+
+// Entry.Change values.
+const (
+	ChangeProtocols      = "protocols"        // what FLTR manages
+	ChangeAllowAdded     = "allowlist_add"    // a site allowed for every device
+	ChangeAllowRemoved   = "allowlist_remove" // taken back
+	ChangeSiteAllowed    = "site_allowed"     // a device's site request allowed
+	ChangeSiteDisallowed = "site_disallowed"  // an allowed site request taken back
+	ChangeTimeZone       = "timezone"         // the box's timezone
+)
 
 // ReasonBlocklist is Entry.Reason for a DNS lookup a domain list blocks.
 const ReasonBlocklist = "blocklist"
+
+// ReasonAllowed is Entry.Reason for a DNS lookup a domain list blocks that
+// a parent allowed, so it went through.
+const ReasonAllowed = "allowed"
 
 // Rule is the policy rule that matched.
 type Rule struct {

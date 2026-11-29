@@ -51,6 +51,11 @@ type Status struct {
 	// LastReset is when the box was last reset to factory settings with
 	// its RST button; left out if never.
 	LastReset time.Time `json:"last_reset,omitzero"`
+	// TimeZone is the box's timezone (IANA name, "UTC" when none was set),
+	// and TimeZoneSource where it came from: "app" (PUT /timezone), "box"
+	// (-timezone) or "default" (nothing set: UTC).
+	TimeZone       string `json:"timezone"`
+	TimeZoneSource string `json:"timezone_source"`
 }
 
 // Protection is what network protection covers now, for GET /status.
@@ -128,6 +133,22 @@ type Config struct {
 	// DeviceInfo, if set, returns what a device said about itself on the
 	// home network (see devinfo), for GET /devices and FLTR's page.
 	DeviceInfo func(mac net.HardwareAddr, ip netip.Addr) devinfo.Info
+	// Catalog lists the protocols nDPI can detect, for GET /protocols.
+	Catalog []ProtocolInfo
+	// DefaultProtocols is the box's own protocol list (-protocols), in
+	// effect until the app sets one.
+	DefaultProtocols []string
+	// SetProtocols puts a protocol list (names, or "category:NAME") into
+	// effect, or returns why it can't, e.g. an unknown name.
+	SetProtocols func(list []string) error
+	// Audit, if set, records a change a parent made to what FLTR blocks
+	// (reason "change"), in the block log.
+	Audit func(blocklog.Entry)
+	// Location returns the box's timezone, for FLTR's page (default: UTC).
+	Location func() *time.Location
+	// SetTimeZone puts a timezone into effect (an IANA name; "" goes back to
+	// -timezone), or returns why it can't.
+	SetTimeZone func(name string) error
 }
 
 // Server is the API server.
@@ -194,6 +215,12 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("PUT /api/v1/names", s.putName)
 	mux.HandleFunc("GET /api/v1/requests", s.listRequests)
 	mux.HandleFunc("POST /api/v1/requests/{id}", s.decideRequest)
+	mux.HandleFunc("GET /api/v1/protocols", s.getProtocols)
+	mux.HandleFunc("PUT /api/v1/protocols", s.putProtocols)
+	mux.HandleFunc("PUT /api/v1/timezone", s.putTimeZone)
+	mux.HandleFunc("GET /api/v1/allowlist", s.getAllowlist)
+	mux.HandleFunc("PUT /api/v1/allowlist/{domain}", s.putAllowed)
+	mux.HandleFunc("DELETE /api/v1/allowlist/{domain}", s.deleteAllowed)
 	s.pairOpen.Store(cfg.Credentials.PairOpen())
 	root := http.NewServeMux()
 	root.HandleFunc("GET /api/v1/pair", s.pairGet)
@@ -923,4 +950,21 @@ func readBlocks(path string, since time.Time, user string, limit int) ([]blocklo
 		es = es[len(es)-limit:]
 	}
 	return es, nil
+}
+
+// audit records a change to what FLTR blocks, made from the phone that sent
+// r, so it can't be made and undone without a trace.
+func (s *Server) audit(r *http.Request, change, host, detail string) {
+	var client string
+	if ap, err := netip.ParseAddrPort(r.RemoteAddr); err == nil {
+		client = ap.Addr().Unmap().String()
+	}
+	log.Printf("app API: %s from %s: %s", change, client, detail)
+	if s.cfg.Audit == nil {
+		return
+	}
+	s.cfg.Audit(blocklog.Entry{
+		Time: s.cfg.Now().UTC(), Proto: "app", Client: client, Class: "Settings", Host: host,
+		Reason: blocklog.ReasonChange, Change: change, Detail: detail,
+	})
 }

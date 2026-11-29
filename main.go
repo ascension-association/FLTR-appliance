@@ -412,6 +412,24 @@ func run(args []string) error {
 	var curLabels atomic.Pointer[labels.Labels]
 	curLabels.Store(lbls)
 
+	// The timezone: the app's choice (settings.json) over -timezone. Only the
+	// box's clock and this count; devices' own clocks and timezones never do.
+	tzSource := "box"
+	if *timezone == "Local" && os.Getenv("TZ") == "" {
+		tzSource = "default"
+	}
+	if c.settingsFile != "" {
+		if set, err := settings.Load(c.settingsFile); err == nil && set.TimeZone != "" {
+			if l, err := time.LoadLocation(set.TimeZone); err != nil {
+				log.Printf("the app's timezone %q: %v; using -timezone", set.TimeZone, err)
+			} else {
+				loc, tzSource = l, "app"
+			}
+		}
+	}
+	boxLoc, boxTZSource := loc, tzSource
+	var tzMu sync.Mutex
+
 	tracker := quota.New(quota.Config{
 		Location:    loc,
 		ResetAt:     time.Duration(resetAt.Hour())*time.Hour + time.Duration(resetAt.Minute())*time.Minute,
@@ -433,6 +451,23 @@ func run(args []string) error {
 		return err
 	}
 	defer mod.Close()
+	// What to meter and block: -protocols, unless the app chose a list
+	// (settings.json). curProtos is the list in effect, for GET /status.
+	defaultProtos := splitProtocols(c.protos)
+	activeProtos := defaultProtos
+	if c.settingsFile != "" {
+		if set, err := settings.Load(c.settingsFile); err != nil {
+			log.Printf("loading the app's protocols: %v; using -protocols", err)
+		} else if set.Protocols != nil {
+			if ids, err := resolveProtocols(mod, strings.Join(set.Protocols, ",")); err != nil || len(ids) == 0 {
+				log.Printf("the app's protocols %q: %v; using -protocols", set.Protocols, err)
+			} else {
+				protos, activeProtos = ids, set.Protocols
+			}
+		}
+	}
+	var curProtos atomic.Pointer[[]string]
+	curProtos.Store(&activeProtos)
 
 	var blocks *blocklog.Writer
 	if *blockLog != "" {
@@ -570,13 +605,17 @@ func run(args []string) error {
 				return err
 			},
 			Status: func() api.Status {
-				return api.Status{
+				st := api.Status{
 					Mode:       fw.Mode().String(),
 					FailClosed: !*failOpen && fw.Mode() == firewall.ModeQueue,
-					Protocols:  strings.Split(c.protos, ","),
+					Protocols:  *curProtos.Load(),
 					Started:    started,
 					LastReset:  *lastReset.Load(),
 				}
+				tzMu.Lock()
+				st.TimeZone, st.TimeZoneSource = tzName(tracker.Location()), tzSource
+				tzMu.Unlock()
+				return st
 			},
 			Protection: prot.report,
 			Gateway:    defaultGateway,
@@ -587,6 +626,48 @@ func run(args []string) error {
 			BlockLog:   *blockLog,
 			Home:       home.Contains,
 			DeviceInfo: devices.Lookup,
+			Audit: func(e blocklog.Entry) {
+				if blocks == nil {
+					return
+				}
+				if err := blocks.Write(e); err != nil {
+					log.Printf("writing block log: %v", err)
+				}
+			},
+			Catalog: protocolCatalog(mod),
+			Location: tracker.Location,
+			SetTimeZone: func(name string) error {
+				l, src := boxLoc, boxTZSource
+				if name != "" {
+					var err error
+					if l, err = time.LoadLocation(name); err != nil {
+						return err
+					}
+					src = "app"
+				}
+				tzMu.Lock()
+				tracker.SetLocation(l)
+				tzSource = src
+				tzMu.Unlock()
+				log.Printf("app API changed the timezone to %s", tzName(l))
+				return nil
+			},
+			// The defaults come from -protocols; the app's choice replaces them.
+			DefaultProtocols: defaultProtos,
+			SetProtocols: func(list []string) error {
+				ids, err := resolveProtocols(mod, strings.Join(list, ","))
+				if err != nil {
+					return err
+				}
+				if len(ids) == 0 {
+					return errors.New("no protocols to block")
+				}
+				eng.SetProtocols(ids)
+				l := slices.Clone(list)
+				curProtos.Store(&l)
+				log.Printf("app API changed protocols: blocking %s", strings.Join(l, ","))
+				return nil
+			},
 		})
 	}
 
@@ -650,7 +731,7 @@ func run(args []string) error {
 		log.Printf("writing %s: %v (fltr health will fail)", *readyFile, err)
 	}
 	defer os.Remove(*readyFile)
-	log.Printf("fltr running in %s mode, %s: %s; blocking %s", mname, failure, pol, c.protos)
+	log.Printf("fltr running in %s mode, %s: %s; blocking %s", mname, failure, pol, strings.Join(activeProtos, ","))
 	if apiSrv != nil {
 		if err := apiSrv.Listen(apiAddrs); err != nil {
 			return err
@@ -890,4 +971,16 @@ func splitNames(list string) []string {
 		}
 	}
 	return names
+}
+
+// tzName names a timezone for the app: "UTC" for Go's "Local" when TZ isn't
+// set.
+func tzName(l *time.Location) string {
+	if l == nil || l.String() == "Local" {
+		if tz := os.Getenv("TZ"); tz != "" {
+			return tz
+		}
+		return "UTC"
+	}
+	return l.String()
 }

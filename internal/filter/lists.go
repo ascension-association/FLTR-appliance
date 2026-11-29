@@ -16,6 +16,14 @@ type ListInfo struct {
 	Quiet bool
 }
 
+// Locked reports whether no parent can allow the list's domains: adult
+// content stays blocked whatever is allowed from the app or FLTR's page.
+func (li ListInfo) Locked() bool { return LockedCategory(li.Category) }
+
+// LockedCategory reports whether a list category is locked (see
+// ListInfo.Locked).
+func LockedCategory(category string) bool { return category == categoryAdultContent }
+
 const (
 	hagezi      = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/"
 	shadow      = "https://raw.githubusercontent.com/ShadowWhisperer/BlockLists/master/Lists/"

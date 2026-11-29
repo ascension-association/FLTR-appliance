@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -35,6 +37,12 @@ type fixture struct {
 	token string
 	dir   string
 	now   time.Time
+	// protocols is the list SetProtocols last put into effect.
+	protocols []string
+	// audits are the changes recorded (Config.Audit).
+	audits []blocklog.Entry
+	// tz is the timezone SetTimeZone last put into effect.
+	tz string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -81,6 +89,24 @@ func newFixture(t *testing.T) *fixture {
 		Now:      func() time.Time { return f.now },
 		AutoPair: true,
 		Name:     "fltr-test",
+		Catalog: []ProtocolInfo{
+			{Name: "YouTube", Category: "Media"}, {Name: "YouTubeUpload", Category: "Media"},
+			{Name: "YouTubeKids", Category: "Children"}, {Name: "Facebook", Category: "SocialNetwork"},
+		},
+		DefaultProtocols: []string{"YouTube", "YouTubeUpload", "YouTubeKids"},
+		Audit:            func(e blocklog.Entry) { f.audits = append(f.audits, e) },
+		SetTimeZone:      func(name string) error { f.tz = name; return nil },
+		SetProtocols: func(list []string) error {
+			for _, p := range list {
+				switch strings.ToLower(p) {
+				case "youtube", "youtubeupload", "youtubekids", "facebook", "category:media", "category:socialnetwork":
+				default:
+					return fmt.Errorf("unknown nDPI protocol %q", p)
+				}
+			}
+			f.protocols = slices.Clone(list)
+			return nil
+		},
 	})
 	return f
 }

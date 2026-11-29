@@ -19,7 +19,12 @@ type BlockEvent struct {
 	List     string    `json:"list"`            // the list's name, for people
 	Category string    `json:"category,omitempty"`
 	Source   string    `json:"source,omitempty"` // the list's URL or source name
+	// Allowed: a parent allowed the name, so it wasn't blocked after all.
+	Allowed bool `json:"allowed,omitempty"`
 }
+
+// BlockEvent is also sent, with Allowed, for a lookup a list blocks that a
+// parent allowed, so the block log can show the exception was used.
 
 // blockPrefix marks a BlockEvent line in the log stream on the control
 // socket. Supervisor takes these lines out instead of logging them.
@@ -59,6 +64,9 @@ func (r *blockReporter) report(b filter.Block) {
 	}
 	now := r.now()
 	key := b.Client.String() + " " + entry
+	if b.Allowed {
+		key += " allowed"
+	}
 	r.mu.Lock()
 	if t, ok := r.last[key]; ok && now.Sub(t) < blockRepeat {
 		r.mu.Unlock()
@@ -78,7 +86,7 @@ func (r *blockReporter) report(b filter.Block) {
 	r.mu.Unlock()
 	r.emit(BlockEvent{
 		Time: now.UTC(), Client: b.Client.String(), Host: b.Name, Entry: b.Entry,
-		List: li.Name, Category: li.Category, Source: b.List,
+		List: li.Name, Category: li.Category, Source: b.List, Allowed: b.Allowed,
 	})
 }
 

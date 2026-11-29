@@ -7,7 +7,8 @@
 // A user's devices become rules ahead of the rules file, and their
 // allowance overrides any allow= in it. Names are labels people give
 // devices, keyed by rule ("mac aa:bb:cc:dd:ee:01", "ip 192.168.1.23/32");
-// they don't affect filtering.
+// they don't affect filtering. Protocols, when set, replaces -protocols:
+// what FLTR meters and blocks ("YouTube", or "category:SocialNetwork").
 package settings
 
 import (
@@ -27,6 +28,15 @@ import (
 type Settings struct {
 	Users map[string]User   `json:"users"`
 	Names map[string]string `json:"names,omitempty"`
+	// Protocols, if not nil, replaces the -protocols list: nDPI protocol
+	// names, or "category:NAME" for a whole category.
+	Protocols []string `json:"protocols,omitempty"`
+	// Allow lists domains (with their subdomains) a parent allowed for
+	// every device, although a domain list blocks them.
+	Allow []string `json:"allow,omitempty"`
+	// TimeZone, if set, replaces -timezone: an IANA name such as
+	// "America/Denver", set from the parent's phone.
+	TimeZone string `json:"timezone,omitempty"`
 }
 
 // NameKey is the key of a device's entry in Names, given a normalized
@@ -87,7 +97,7 @@ func (s *Settings) Save(path string) error {
 
 // Clone returns a deep copy of s.
 func (s *Settings) Clone() *Settings {
-	c := &Settings{Users: make(map[string]User, len(s.Users)), Names: maps.Clone(s.Names)}
+	c := &Settings{Users: make(map[string]User, len(s.Users)), Names: maps.Clone(s.Names), Protocols: slices.Clone(s.Protocols), Allow: slices.Clone(s.Allow), TimeZone: s.TimeZone}
 	if c.Names == nil {
 		c.Names = map[string]string{}
 	}

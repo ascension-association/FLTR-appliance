@@ -16,7 +16,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ascension-association/FLTR-appliance/internal/blocklog"
 	"github.com/ascension-association/FLTR-appliance/internal/filter"
+	"github.com/ascension-association/FLTR-appliance/internal/settings"
 )
 
 // Request is something someone asked a parent for on FLTR's page: a site a
@@ -214,7 +216,8 @@ func (s *Server) decide(id, decision string) (Request, int, error) {
 	return r, http.StatusOK, nil
 }
 
-// SyncAllows writes the allowed sites for network protection, with each
+// SyncAllows writes the allowed sites for network protection: those allowed
+// for every device (the settings' Allow), and requests allowed, with each
 // device's current address (from the devices seen, by MAC address), if
 // that changed. fltr calls it now and then, since addresses change and
 // allows expire.
@@ -233,9 +236,23 @@ func (s *Server) SyncAllows() {
 	}
 	s.seenMu.Unlock()
 
+	// Sites allowed for every device (GET /allowlist).
+	var everyone []string
+	if s.cfg.SettingsPath != "" {
+		if set, err := settings.Load(s.cfg.SettingsPath); err != nil {
+			log.Printf("api: reading the allowed sites: %v", err)
+			return // keep the allow file as it is rather than drop them
+		} else {
+			everyone = set.Allow
+		}
+	}
+
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	var allows []filter.DeviceAllow
+	for _, d := range everyone {
+		allows = append(allows, filter.DeviceAllow{Domain: d, All: true})
+	}
 	for _, r := range st.reqs {
 		if r.Kind != RequestSite || r.Status != StatusAllowed || (r.Until != nil && !now.Before(*r.Until)) {
 			continue
@@ -279,12 +296,34 @@ func (s *Server) decideRequest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	wasAllowed := false
+	for _, rq := range s.requests.list() {
+		if rq.ID == r.PathValue("id") {
+			wasAllowed = rq.Status == StatusAllowed
+		}
+	}
 	req, code, err := s.decide(r.PathValue("id"), body.Decision)
 	if err != nil {
 		writeError(w, code, err.Error())
 		return
 	}
 	log.Printf("app API: %s request %s from %s: %s", req.Kind, req.ID, req.IP, req.Decision)
+	if req.Kind == RequestSite {
+		who := req.Name
+		if who == "" {
+			who = req.IP
+		}
+		if req.User != "" {
+			who = req.User + "'s " + who
+		}
+		switch {
+		case req.Status == StatusAllowed:
+			how := map[string]string{DecisionAllowHour: "for an hour", DecisionAllowToday: "until the daily reset", DecisionAllowAlways: "until taken back"}[req.Decision]
+			s.audit(r, blocklog.ChangeSiteAllowed, req.Domain, "allowed "+req.Domain+" on "+who+" "+how)
+		case req.Decided != nil && req.Until == nil && req.Decision == DecisionDeny && wasAllowed:
+			s.audit(r, blocklog.ChangeSiteDisallowed, req.Domain, "took back "+req.Domain+" on "+who)
+		}
+	}
 	writeJSON(w, http.StatusOK, req)
 }
 

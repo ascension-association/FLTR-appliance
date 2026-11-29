@@ -8,6 +8,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/ascension-association/FLTR-appliance/internal/api"
 	"github.com/ascension-association/FLTR-appliance/internal/ndpi"
 )
 
@@ -95,6 +96,27 @@ func matchesAny(p ndpi.ProtoInfo, queries []string) bool {
 		}
 	}
 	return false
+}
+
+// splitProtocols splits a -protocols list into its entries.
+func splitProtocols(list string) []string {
+	var out []string
+	for _, e := range strings.Split(list, ",") {
+		if e = strings.TrimSpace(e); e != "" {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// protocolCatalog lists the protocols nDPI can detect, for the app API.
+func protocolCatalog(mod *ndpi.Module) []api.ProtocolInfo {
+	ps := mod.Protocols()
+	out := make([]api.ProtocolInfo, 0, len(ps))
+	for _, p := range ps {
+		out = append(out, api.ProtocolInfo{Name: p.Name, Category: p.Category})
+	}
+	return out
 }
 
 // resolveProtocols turns the -protocols list into nDPI protocol IDs. An

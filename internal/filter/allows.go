@@ -9,11 +9,12 @@ import (
 	"time"
 )
 
-// DeviceAllow lets some devices look up a domain (and its subdomains) that a
-// domain list blocks: a parent allowed it from the app.
+// DeviceAllow lets some devices, or all of them, look up a domain (and its
+// subdomains) that a domain list blocks: a parent allowed it from the app.
 type DeviceAllow struct {
 	Domain  string       `json:"domain"`
 	Clients []netip.Addr `json:"clients"`         // the devices' current IP addresses
+	All     bool         `json:"all,omitempty"`   // every device (Clients is ignored)
 	Until   *time.Time   `json:"until,omitempty"` // nil: until the parent takes it back
 }
 
@@ -108,6 +109,9 @@ func (a *DeviceAllows) Allowed(client netip.Addr, name string) bool {
 		}
 		if n != al.Domain && !strings.HasSuffix(n, "."+al.Domain) {
 			continue
+		}
+		if al.All {
+			return true
 		}
 		for _, c := range al.Clients {
 			if c.Unmap() == client.Unmap() {

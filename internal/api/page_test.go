@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -169,6 +170,17 @@ func TestPageShowsOnlyThisDevice(t *testing.T) {
 	if !strings.Contains(other, "Not set up for anyone") {
 		t.Error("an unassigned device isn't told so")
 	}
+	// Adult content can't be allowed, so the page doesn't offer to ask.
+	if strings.Contains(other, "Ask to unblock") {
+		t.Error("the page offers to ask to unblock adult content")
+	}
+	adult := url.Values{"token": {f.token(otherIP)}, "kind": {"site"}, "host": {"secret-other.example"}}
+	if _, loc := f.post(otherIP, adult, nil); loc != "/?n=unknown" {
+		t.Errorf("asking to unblock adult content: redirect %q, want /?n=unknown", loc)
+	}
+	if len(f.srv.requests.list()) != 0 {
+		t.Error("a request for adult content was stored")
+	}
 
 	f.srv.cfg.Protection = func() (Protection, []Event) {
 		return Protection{State: "waiting", Message: "FLTR isn't protecting your home network."}, nil
@@ -259,6 +271,18 @@ func TestPageRequests(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(f.allows); strings.TrimSpace(string(b)) != "[]" {
 		t.Errorf("allow file after deny = %s", b)
+	}
+	// Allowing and taking back are both on record.
+	var trail []string
+	for _, e := range f.audits {
+		trail = append(trail, e.Change+": "+e.Detail)
+	}
+	want := []string{
+		"site_allowed: allowed bet365.com on alice's " + alicePhoneIP + " for an hour",
+		"site_disallowed: took back bet365.com on alice's " + alicePhoneIP,
+	}
+	if !slices.Equal(trail, want) {
+		t.Errorf("audit trail = %q, want %q", trail, want)
 	}
 }
 

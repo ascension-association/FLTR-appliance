@@ -189,3 +189,46 @@ func TestExtraAndPause(t *testing.T) {
 		t.Fatalf("next day: %+v, want zero", u)
 	}
 }
+
+// Changing the timezone, or the clock going back, mustn't wipe the day's use:
+// a day only ends at a later day start.
+func TestTimezoneChangeKeepsTheDay(t *testing.T) {
+	now := time.Date(2026, 10, 12, 15, 0, 0, 0, denver) // reset at midnight Denver
+	tr := New(Config{Location: denver, Interval: time.Minute, ActiveBytes: 1})
+	tr.Track(alicePhone, "user:alice", Info{})
+	al := allowances(map[string]time.Duration{"user:alice": time.Hour})
+	tr.Tick(now, map[Flow]uint64{alicePhone: 100}, al)
+	if got := tr.Used("user:alice", now); got != time.Minute {
+		t.Fatalf("used = %v", got)
+	}
+
+	// Honolulu's midnight comes 4 hours after Denver's: too soon for a new day.
+	honolulu, _ := time.LoadLocation("Pacific/Honolulu")
+	tr.SetLocation(honolulu)
+	if got := tr.Used("user:alice", now.Add(time.Minute)); got != time.Minute {
+		t.Errorf("after moving the timezone back: used = %v, want 1m", got)
+	}
+	// The clock jumping back a day changes nothing either.
+	if got := tr.Used("user:alice", now.Add(-24*time.Hour)); got != time.Minute {
+		t.Errorf("after the clock went back: used = %v, want 1m", got)
+	}
+	// Honolulu's next midnight starts a new day.
+	next := time.Date(2026, 10, 13, 0, 1, 0, 0, honolulu)
+	if got := tr.Used("user:alice", next); got != 0 {
+		t.Errorf("next Honolulu day: used = %v, want 0", got)
+	}
+
+	// Restarting with an earlier timezone keeps the saved day too.
+	path := filepath.Join(t.TempDir(), "state.json")
+	tr = New(Config{Location: denver, Interval: time.Minute, ActiveBytes: 1, StatePath: path})
+	tr.Track(alicePhone, "user:alice", Info{})
+	tr.Tick(now, map[Flow]uint64{alicePhone: 100}, al)
+	tr.Save()
+	tr = New(Config{Location: honolulu, Interval: time.Minute, ActiveBytes: 1, StatePath: path})
+	if err := tr.Load(now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if got := tr.Used("user:alice", now.Add(time.Minute)); got != time.Minute {
+		t.Errorf("after a restart in an earlier timezone: used = %v, want 1m", got)
+	}
+}

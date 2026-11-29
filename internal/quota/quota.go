@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -77,6 +78,8 @@ type tracked struct {
 type Tracker struct {
 	cfg Config
 
+	loc atomic.Pointer[time.Location] // see SetLocation
+
 	mu     sync.Mutex
 	period time.Time // start of the current day
 	used   map[string]time.Duration
@@ -93,30 +96,49 @@ func New(cfg Config) *Tracker {
 	if cfg.Interval <= 0 {
 		cfg.Interval = time.Minute
 	}
-	return &Tracker{
+	t := &Tracker{
 		cfg:    cfg,
 		used:   make(map[string]time.Duration),
 		extra:  make(map[string]time.Duration),
 		paused: make(map[string]bool),
 		flows:  make(map[Flow]*tracked),
 	}
+	t.loc.Store(cfg.Location)
+	return t
 }
+
+// SetLocation changes the timezone of the daily reset. The current day keeps
+// its use: a day only ever ends later than it started (see rollover), so
+// changing the timezone can't hand out a fresh allowance.
+func (t *Tracker) SetLocation(loc *time.Location) { t.loc.Store(loc) }
+
+// Location returns the timezone of the daily reset.
+func (t *Tracker) Location() *time.Location { return t.loc.Load() }
 
 // PeriodStart returns the start of the day containing now.
 func (t *Tracker) PeriodStart(now time.Time) time.Time {
-	l := now.In(t.cfg.Location)
+	loc := t.loc.Load()
+	l := now.In(loc)
 	h, m := int(t.cfg.ResetAt/time.Hour), int(t.cfg.ResetAt%time.Hour/time.Minute)
-	start := time.Date(l.Year(), l.Month(), l.Day(), h, m, 0, 0, t.cfg.Location)
+	start := time.Date(l.Year(), l.Month(), l.Day(), h, m, 0, 0, loc)
 	if l.Before(start) {
-		start = time.Date(l.Year(), l.Month(), l.Day()-1, h, m, 0, 0, t.cfg.Location)
+		start = time.Date(l.Year(), l.Month(), l.Day()-1, h, m, 0, 0, loc)
 	}
 	return start
 }
 
-// rollover starts a new day if needed. Called with t.mu held.
+// minDay is the least time between day starts. Real days are 23 to 25
+// hours (daylight saving time); a timezone change or clock jump can move
+// the next reset closer, but never wipes the day's use early.
+const minDay = 20 * time.Hour
+
+// rollover starts a new day if needed. Called with t.mu held. A new day
+// starts only at a day start at least minDay after the current one: when
+// the clock or timezone moves, the current day just goes on (longer), so a
+// clock or timezone change can't hand out a fresh allowance.
 func (t *Tracker) rollover(now time.Time) bool {
 	p := t.PeriodStart(now)
-	if p.Equal(t.period) {
+	if !t.period.IsZero() && p.Before(t.period.Add(minDay)) {
 		return false
 	}
 	t.period = p
@@ -343,6 +365,11 @@ func (t *Tracker) Load(now time.Time) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.rollover(now)
+	// As in rollover: the saved day goes on unless a day start at least
+	// minDay after it has passed, whatever the timezone was then.
+	if !st.Period.After(now) && t.period.Before(st.Period.Add(minDay)) {
+		t.period = st.Period
+	}
 	if st.Period.Equal(t.period) {
 		for g, s := range st.Used {
 			t.used[g] = time.Duration(s) * time.Second

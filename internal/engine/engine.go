@@ -5,6 +5,7 @@ package engine
 import (
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -64,7 +65,7 @@ type Decision struct {
 // Config configures an Engine.
 type Config struct {
 	Module      *ndpi.Module
-	Protocols   []uint16 // nDPI protocol IDs to block
+	Protocols   []uint16 // nDPI protocol IDs to block (see Engine.SetProtocols)
 	MaxPackets  int      // give up classifying a flow after this many packets
 	IdleTimeout time.Duration
 	MaxFlows    int
@@ -104,6 +105,7 @@ type flow struct {
 type Engine struct {
 	cfg    Config
 	policy atomic.Pointer[policy.Policy]
+	protos atomic.Pointer[[]uint16]
 
 	mu    sync.Mutex
 	flows map[flowKey]*flow
@@ -122,11 +124,19 @@ func New(cfg Config, p *policy.Policy) *Engine {
 	}
 	e := &Engine{cfg: cfg, flows: make(map[flowKey]*flow)}
 	e.policy.Store(p)
+	e.SetProtocols(cfg.Protocols)
 	return e
 }
 
 // SetPolicy replaces the policy for flows decided from now on.
 func (e *Engine) SetPolicy(p *policy.Policy) { e.policy.Store(p) }
+
+// SetProtocols replaces the nDPI protocol IDs to block, for flows decided
+// from now on.
+func (e *Engine) SetProtocols(ids []uint16) {
+	ids = slices.Clone(ids)
+	e.protos.Store(&ids)
+}
 
 // Handle processes one packet.
 // Verdict is what should happen to a packet held in a queue.
@@ -217,7 +227,7 @@ func (e *Engine) untracked() Verdict {
 }
 
 func (e *Engine) isTarget(r ndpi.Result) bool {
-	for _, id := range e.cfg.Protocols {
+	for _, id := range *e.protos.Load() {
 		if r.Has(id) {
 			return true
 		}

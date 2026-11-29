@@ -46,10 +46,14 @@ type Block struct {
 	Name   string     // the name asked for, without the trailing dot
 	List   string     // the list that blocks it (see Blocklist.Source)
 	Entry  string     // the listed domain that matched: Name or a parent
+	// Allowed: a parent allowed the name (see SetAllowed), so it was
+	// answered after all; reported for the record.
+	Allowed bool
 }
 
-// SetOnBlock sets a func called (on the query's goroutine, after the
-// answer is sent) for each sinkholed query.
+// SetOnBlock sets a func called (on the query's goroutine) for each
+// sinkholed query, after the answer is sent, and for each query a list
+// blocks but a parent allowed (Block.Allowed), before it is answered.
 func (s *SafeSearch) SetOnBlock(f func(Block)) { s.onBlock = f }
 
 // SetAllowed sets a func reporting whether client may look up name although
@@ -191,17 +195,26 @@ func (s *SafeSearch) handler(w dns.ResponseWriter, r *dns.Msg) {
 	}
 
 	// Sinkhole blocked domains before anything else, unless a parent allowed
-	// the name for this device.
+	// the name for this device (reported too, so the block log shows it).
 	if s.blocklist != nil {
-		if list, entry, blocked := s.blocklist.Source(q.Name); blocked &&
-			(s.allowed == nil || !s.allowed(remoteAddr(w.RemoteAddr()), q.Name)) {
-			resp := new(dns.Msg)
-			resp.SetRcode(r, dns.RcodeNameError) // NXDOMAIN
-			_ = w.WriteMsg(resp)
-			if s.onBlock != nil {
-				s.onBlock(Block{Client: remoteAddr(w.RemoteAddr()), Name: strings.TrimSuffix(strings.ToLower(q.Name), "."), List: list, Entry: entry})
+		if list, entry, blocked := s.blocklist.Source(q.Name); blocked {
+			client := remoteAddr(w.RemoteAddr())
+			b := Block{Client: client, Name: strings.TrimSuffix(strings.ToLower(q.Name), "."), List: list, Entry: entry}
+			// Adult content stays blocked whatever a parent allowed.
+			if s.allowed != nil && !s.blocklist.Locked(q.Name) && s.allowed(client, q.Name) {
+				if s.onBlock != nil {
+					b.Allowed = true
+					s.onBlock(b)
+				}
+			} else {
+				resp := new(dns.Msg)
+				resp.SetRcode(r, dns.RcodeNameError) // NXDOMAIN
+				_ = w.WriteMsg(resp)
+				if s.onBlock != nil {
+					s.onBlock(b)
+				}
+				return
 			}
-			return
 		}
 	}
 

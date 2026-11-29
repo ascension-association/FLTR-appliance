@@ -21,6 +21,7 @@ import (
 	"unicode"
 
 	"github.com/ascension-association/FLTR-appliance/internal/blocklog"
+	"github.com/ascension-association/FLTR-appliance/internal/filter"
 	"github.com/ascension-association/FLTR-appliance/internal/settings"
 )
 
@@ -241,7 +242,7 @@ func (s *Server) recentBlocks(d pageDevice) []pageBlock {
 	index := map[string]int{}
 	for i := len(es) - 1; i >= 0; i-- {
 		e := es[i]
-		if !sameDevice(e.Client, e.MAC, d.IP.String(), d.MAC) {
+		if e.Reason == blocklog.ReasonAllowed || e.Reason == blocklog.ReasonChange || !sameDevice(e.Client, e.MAC, d.IP.String(), d.MAC) {
 			continue
 		}
 		b := blockView(e)
@@ -257,7 +258,7 @@ func (s *Server) recentBlocks(d pageDevice) []pageBlock {
 			continue
 		}
 		index[key] = len(out)
-		b.Index, b.Count, b.At = len(out), 1, clock(e.Time)
+		b.Index, b.Count, b.At = len(out), 1, s.clock(e.Time)
 		out = append(out, b)
 	}
 	return out
@@ -296,17 +297,17 @@ func blockView(e blocklog.Entry) pageBlock {
 	return b
 }
 
-func clock(t time.Time) string { return t.Local().Format("3:04 PM") }
+func (s *Server) clock(t time.Time) string { return t.In(s.loc()).Format("3:04 PM") }
 
-func requestView(r Request, now time.Time) *pageRequestView {
-	v := &pageRequestView{Status: r.Status, Minutes: r.Minutes, At: clock(r.Time)}
+func (s *Server) requestView(r Request, now time.Time) *pageRequestView {
+	v := &pageRequestView{Status: r.Status, Minutes: r.Minutes, At: s.clock(r.Time)}
 	if r.Status == StatusAllowed && r.Until != nil {
 		if !now.Before(*r.Until) {
 			return nil // expired: may ask again
 		}
-		v.UntilText = clock(*r.Until)
+		v.UntilText = s.clock(*r.Until)
 		if r.Until.Sub(now) > 20*time.Hour {
-			v.UntilText = r.Until.Local().Format("Mon 3:04 PM")
+			v.UntilText = r.Until.In(s.loc()).Format("Mon 3:04 PM")
 		}
 	}
 	return v
@@ -366,11 +367,12 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 		if !b.fromList {
 			continue
 		}
-		b.CanAsk = true
+		// Adult content can't be allowed, so there's nothing to ask for.
+		b.CanAsk = !filter.LockedCategory(b.category)
 		for _, rq := range reqs {
 			if rq.Kind == RequestSite && rq.Domain == b.entry {
-				b.Request = requestView(rq, now)
-				b.CanAsk = b.Request == nil || rq.Status == StatusDenied
+				b.Request = s.requestView(rq, now)
+				b.CanAsk = b.CanAsk && (b.Request == nil || rq.Status == StatusDenied)
 				break
 			}
 		}
@@ -409,7 +411,7 @@ func (s *Server) timeView(u User, reqs []Request, now time.Time) *pageTime {
 		Paused:        u.Paused,
 		AlwaysBlocked: u.AllowanceSeconds == 0,
 		Total:         friendlyDuration(time.Duration(u.AllowanceSeconds+u.ExtraSeconds) * time.Second),
-		Reset:         clock(s.cfg.Tracker.PeriodStart(now).AddDate(0, 0, 1)),
+		Reset:         s.clock(s.cfg.Tracker.PeriodStart(now).AddDate(0, 0, 1)),
 		CanAsk:        true,
 	}
 	if u.RemainingSeconds > 0 {
@@ -420,7 +422,7 @@ func (s *Server) timeView(u User, reqs []Request, now time.Time) *pageTime {
 	}
 	for _, rq := range reqs {
 		if rq.Kind == RequestTime {
-			t.Request = requestView(rq, now)
+			t.Request = s.requestView(rq, now)
 			t.CanAsk = rq.Status != StatusPending
 			break
 		}
@@ -463,7 +465,7 @@ func (s *Server) pageRequest(w http.ResponseWriter, r *http.Request) {
 		blocks := s.recentBlocks(d)
 		for i := range blocks {
 			b := blocks[i]
-			if b.fromList && (host == b.Host || host == b.entry || strings.HasSuffix(host, "."+b.entry)) {
+			if b.fromList && !filter.LockedCategory(b.category) && (host == b.Host || host == b.entry || strings.HasSuffix(host, "."+b.entry)) {
 				found = &blocks[i]
 				break
 			}

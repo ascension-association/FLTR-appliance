@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,6 +25,7 @@ func TestDeviceAllows(t *testing.T) {
 	if err := WriteDeviceAllows(path, []DeviceAllow{
 		{Domain: "Bet365.com.", Clients: []netip.Addr{phone}, Until: &soon},
 		{Domain: "school.example", Clients: []netip.Addr{phone, other}},
+		{Domain: "games.example", All: true},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -40,6 +42,8 @@ func TestDeviceAllows(t *testing.T) {
 		{phone, "notbet365.com", false},
 		{other, "bet365.com", false},
 		{other, "www.school.example", true},
+		{other, "games.example", true}, // allowed for every device
+		{other, "notgames.example", false},
 	} {
 		if got := a.Allowed(c.client, c.name); got != c.want {
 			t.Errorf("Allowed(%s, %s) = %v, want %v", c.client, c.name, got, c.want)
@@ -64,8 +68,14 @@ func TestResolverAllowsAndLocalName(t *testing.T) {
 	bl := NewBlocklist()
 	bl.AddFrom(SourceUserBlock, "bet365.com")
 	s.SetBlocklist(bl)
-	var blocks int
-	s.SetOnBlock(func(Block) { blocks++ })
+	var blocks, allowed int
+	s.SetOnBlock(func(b Block) {
+		if b.Allowed {
+			allowed++
+		} else {
+			blocks++
+		}
+	})
 	s.SetAllowed(func(c netip.Addr, name string) bool { return c.String() == "192.168.1.10" })
 	s.SetLocalNames([]string{"my.fltr.us", "fltr.home", "fltr.local"}, func() netip.Addr { return netip.MustParseAddr("192.168.1.2") })
 
@@ -79,8 +89,8 @@ func TestResolverAllowsAndLocalName(t *testing.T) {
 	if m := ask("192.168.1.20", "bet365.com.", dns.TypeA); m.Rcode != dns.RcodeNameError || blocks != 1 {
 		t.Errorf("not allowed: rcode %d, blocks %d", m.Rcode, blocks)
 	}
-	if m := ask("192.168.1.10", "bet365.com.", dns.TypeA); m == nil || m.Rcode == dns.RcodeNameError || blocks != 1 {
-		t.Errorf("allowed device was blocked: %v", m)
+	if m := ask("192.168.1.10", "bet365.com.", dns.TypeA); m == nil || m.Rcode == dns.RcodeNameError || blocks != 1 || allowed != 1 {
+		t.Errorf("allowed device: %v, blocks %d, allowed %d (want 1, 1: the exception is reported)", m, blocks, allowed)
 	}
 	for _, name := range []string{"my.fltr.us.", "fltr.home.", "FLTR.local."} {
 		m := ask("192.168.1.20", name, dns.TypeA)
@@ -90,5 +100,50 @@ func TestResolverAllowsAndLocalName(t *testing.T) {
 	}
 	if m := ask("192.168.1.20", "fltr.local.", dns.TypeAAAA); m.Rcode != dns.RcodeSuccess || len(m.Answer) != 0 {
 		t.Errorf("fltr.local AAAA = %v, want NODATA", m)
+	}
+}
+
+func TestAdultContentCantBeAllowed(t *testing.T) {
+	s := NewSafeSearch()
+	bl := NewBlocklist()
+	nsfw := hagezi + "nsfw-onlydomains.txt"
+	gambling := hagezi + "gambling-onlydomains.txt"
+	// On a gambling list first, so the block is attributed to gambling: the
+	// adult list must still lock it.
+	bl.AddFrom(gambling, "both.example")
+	bl.LoadReaderFrom(nsfw, strings.NewReader("both.example\nadult.example\n"))
+	bl.AddFrom(gambling, "bet.example")
+	s.SetBlocklist(bl)
+	var allowedReports int
+	s.SetOnBlock(func(b Block) {
+		if b.Allowed {
+			allowedReports++
+		}
+	})
+	s.SetAllowed(func(netip.Addr, string) bool { return true }) // a parent allowed everything
+
+	ask := func(name string) int {
+		w := &fakeWriter{remote: &net.UDPAddr{IP: net.ParseIP("192.168.1.10"), Port: 5353}}
+		q := new(dns.Msg)
+		q.SetQuestion(name, dns.TypeA)
+		s.handler(w, q)
+		return w.msg.Rcode
+	}
+	for _, name := range []string{"adult.example.", "www.adult.example.", "both.example."} {
+		if rc := ask(name); rc != dns.RcodeNameError {
+			t.Errorf("%s: rcode %d, want NXDOMAIN although allowed", name, rc)
+		}
+	}
+	if rc := ask("bet.example."); rc == dns.RcodeNameError {
+		t.Error("an allowed gambling site is still blocked")
+	}
+	if allowedReports != 1 {
+		t.Errorf("allowed reports = %d, want 1 (bet.example only)", allowedReports)
+	}
+
+	// Locks survive a reload.
+	bl.Reload([]string{"http://127.0.0.1:1/unreachable"}, nil, []DomainSource{{Name: nsfw, Domains: []string{"again.example"}}}, nil)
+	if !bl.Locked("x.again.example") || bl.Locked("adult.example") {
+		t.Error("Reload didn't swap in the new locked domains")
 	}
 }

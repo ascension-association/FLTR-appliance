@@ -219,6 +219,9 @@ type Blocklist struct {
 	allowed    map[string]struct{}
 	forced     map[string]uint8 // blocked even when allowed; kept across Reload
 	forcedSrc  sources
+	// locked holds the domains of locked lists (ListInfo.Locked), whichever
+	// list a domain is attributed to: no parent's allow covers them.
+	locked map[string]struct{}
 }
 
 // sources names the lists a Blocklist's domains came from. Index 0 is an
@@ -274,7 +277,20 @@ func NewBlocklist() *Blocklist {
 		blocked: make(map[string]uint8),
 		allowed: make(map[string]struct{}),
 		forced:  make(map[string]uint8),
+		locked:  make(map[string]struct{}),
 	}
+}
+
+// Locked reports whether qname is on a locked list (see ListInfo.Locked), so
+// a parent's allow mustn't let it through.
+func (b *Blocklist) Locked(qname string) bool {
+	n := strings.ToLower(strings.TrimSuffix(qname, "."))
+	if n == "" {
+		return false
+	}
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return matches(b.locked, n)
 }
 
 func cleanDomain(domain string) string {
@@ -342,6 +358,9 @@ func (b *Blocklist) AddFrom(source, domain string) {
 	}
 	b.mu.Lock()
 	b.blockedSrc.put(b.blocked, d, b.blockedSrc.index(source))
+	if DescribeList(source).Locked() {
+		b.locked[d] = struct{}{}
+	}
 	b.mu.Unlock()
 }
 
@@ -443,10 +462,14 @@ func (b *Blocklist) LoadReaderFrom(source string, r io.Reader) int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	i := b.blockedSrc.index(source)
+	locked := DescribeList(source).Locked()
 	added := 0
 	scanDomains(r, func(d string) {
 		if b.blockedSrc.put(b.blocked, d, i) {
 			added++
+		}
+		if locked {
+			b.locked[d] = struct{}{}
 		}
 	})
 	return added
@@ -539,11 +562,11 @@ func (b *Blocklist) Reload(urls, allowURLs []string, extra []DomainSource, allow
 		}
 	}
 	tmp.mu.RLock()
-	m, ms, a := tmp.blocked, tmp.blockedSrc, tmp.allowed
+	m, ms, a, l := tmp.blocked, tmp.blockedSrc, tmp.allowed, tmp.locked
 	tmp.mu.RUnlock()
 
 	b.mu.Lock()
-	b.blocked, b.blockedSrc, b.allowed = m, ms, a
+	b.blocked, b.blockedSrc, b.allowed, b.locked = m, ms, a, l
 	b.mu.Unlock()
 	log.Printf("blocklist: reloaded, %d domains (%d allowlisted)", len(m), len(a))
 }

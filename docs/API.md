@@ -142,8 +142,9 @@ Android 9 and later, HTTPS needs no network security config change.
 ## Model
 
 - A **user** is a person who can have several devices. Their devices share
-  one **daily allowance** of active YouTube minutes (or of whatever
-  `-protocols` lists).
+  one **daily allowance** of active YouTube minutes (or of whatever the
+  protocol list holds: `-protocols`, or the list set with
+  `PUT /protocols`).
 - Users come from two places. The **rules file** (`rules.txt`, edited by hand)
   and the **settings file** (`settings.json`, written by this API). The app's
   device rules apply before the rules file, and an allowance set by the app
@@ -165,6 +166,8 @@ Android 9 and later, HTTPS needs no network security config change.
   "protocols": ["YouTube", "YouTubeUpload", "YouTubeKids"],
   "started": "2026-10-12T08:00:00Z",
   "last_reset": "2026-10-01T17:12:40Z",
+  "timezone": "America/Denver",
+  "timezone_source": "app",
   "time": "2026-10-12T15:00:00Z",
   "uptime_seconds": 25200,
   "next_reset": "2026-10-13T06:00:00Z",
@@ -232,6 +235,26 @@ parent, in plain words.
 The box can't report while it's off or unplugged. When the app can't
 reach it on the home network, it should say so too: unplugging it is the
 simplest way around it.
+
+`timezone` is the box's timezone, for the daily reset and every time of day
+FLTR keeps, and `timezone_source` where it came from: `app`
+(`PUT /timezone`), `box` (`-timezone`) or `default` (nothing set, so UTC).
+Apps should set it from the parent's phone when it isn't `app`.
+
+### `PUT /api/v1/timezone`
+
+`{"timezone": "America/Denver"}` sets the box's timezone (an IANA name),
+kept in the settings file and in effect at once; `{"timezone": ""}` goes
+back to `-timezone`. An unknown name answers 400. It answers like
+`GET /status`, and the change is logged (`GET /blocks`, reason `change`,
+`change` `timezone`).
+
+Only the box's own clock (set over the internet) and this setting count.
+What a device says its time or timezone is never does, so changing a
+phone's clock or timezone changes nothing on FLTR. Changing the box's
+timezone, or its clock jumping, never starts a new day early: a new day
+starts only at a reset at least 20 hours after the last one, so the day in
+progress may run long once, but use isn't wiped.
 
 ### `GET /api/v1/users`
 
@@ -390,6 +413,73 @@ kept in the settings file and don't affect filtering.
 - `name` is trimmed, and is at most 64 characters with no control
   characters. An empty name removes the device's name.
 
+### `GET /api/v1/protocols` and `PUT /api/v1/protocols`
+
+The protocol list is what FLTR meters against each user's daily allowance,
+and blocks once it runs out: nDPI protocol names such as `YouTube`, or
+`category:NAME` for every protocol in an nDPI category. The box starts with
+`-protocols`; a list set here is kept in the settings file and replaces it,
+across restarts, until it is reset.
+
+`GET` returns the list in effect and every protocol nDPI can detect, by
+category (both sorted case-insensitively):
+
+```json
+{
+  "protocols": ["YouTube", "YouTubeUpload", "YouTubeKids", "category:SocialNetwork"],
+  "default": ["YouTube", "YouTubeUpload", "YouTubeKids"],
+  "custom": true,
+  "categories": [
+    {"name": "Media", "protocols": ["YouTube", "YouTubeUpload", "..."]},
+    {"name": "SocialNetwork", "protocols": ["Facebook", "Instagram", "..."]}
+  ]
+}
+```
+
+- `default` is the box's own list (`-protocols`); `custom` is true when the
+  list in effect was set through this API.
+
+`PUT` with `{"protocols": [...]}` replaces the list, and with
+`{"protocols": null}` goes back to `default`. It answers like `GET`.
+
+- Entries are trimmed; blanks and case-insensitive duplicates are dropped.
+  At least one entry is needed, at most 512, each at most 64 characters with
+  no commas. An unknown protocol or category answers 400 and changes
+  nothing.
+- The new list applies to new connections at once. Users' time used today is
+  kept.
+- Categories such as `Network`, `Web` or `System` hold what most of the
+  internet runs on: listing them would use up allowances, then block, almost
+  everything. Apps should offer only the categories that make sense to a
+  parent.
+
+### `GET /api/v1/allowlist`, `PUT` and `DELETE /api/v1/allowlist/{domain}`
+
+Sites a parent allowed for every device, although a domain list blocks them.
+They are kept in the settings file. An allowed domain covers its
+subdomains.
+
+`GET`, and `PUT` and `DELETE` after the change, return the list, sorted:
+
+```json
+{"domains": ["school.example", "www.bet365.com"]}
+```
+
+- `PUT` allows `{domain}` (URL-escaped); `DELETE` takes it back. Both are
+  idempotent.
+- `{domain}` is cleaned: lowercased, and a scheme, path, leading `*.` or
+  trailing dot is dropped, so `https://www.Example.com/x` allows
+  `www.example.com`. An IP address or a name without a dot answers 400. At
+  most 500 sites.
+- Adult content can't be allowed: names on a list of category
+  `Adult content` stay blocked, whatever this list or a site request
+  allows, and FLTR's page doesn't offer to ask for them.
+- This only affects network protection's domain lists (DNS). It doesn't
+  unblock the protocols FLTR manages (`GET /protocols`), app rules or IP
+  lists.
+- Lookups this lets through are logged with reason `allowed`
+  (`GET /blocks`).
+
 ### `GET /api/v1/blocks`
 
 Returns recent entries from the block log (`-block-log`), oldest first. Each
@@ -416,6 +506,17 @@ Each entry's `reason` is one of:
   the listed domain that matched (`host` or a parent). These entries have
   `proto` `dns`, no `rule` and no `mode`, and `user` when the device
   belongs to someone.
+- `allowed`: not a block. A domain list has `host`, but a parent allowed it
+  (`GET /allowlist`, or a site request), so the lookup went through. Shown
+  for the record, with the same fields as `blocklist`. FLTR's page leaves
+  these out.
+- `change`: not a block. A parent changed what FLTR blocks, from the phone
+  at `client`, so no change goes without a trace: `change` says what kind
+  (`protocols` for `PUT /protocols`, `allowlist_add` and `allowlist_remove`
+  for `/allowlist`, `site_allowed` and `site_disallowed` for site requests
+  allowed or taken back), `detail` says how in words, and `host` names the
+  site, if any. These have `proto` `app`, `class` `Settings` and no `user`.
+  Changes that change nothing (allowing a site twice) aren't recorded.
 
 ```json
 {

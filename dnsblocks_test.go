@@ -22,6 +22,11 @@ func TestDNSBlockEntry(t *testing.T) {
 		e.List != "HaGeZi Gambling" || e.Category != "Gambling" || e.Entry != "bet.example" || !e.Time.Equal(at) {
 		t.Errorf("entry = %+v", e)
 	}
+	ev.Allowed = true
+	if e := dnsBlockEntry(ev, p); e.Reason != "allowed" {
+		t.Errorf("allowed lookup: reason %q, want allowed", e.Reason)
+	}
+	ev.Allowed = false
 	ev.Client = "192.168.1.99"
 	if e := dnsBlockEntry(ev, p); e.User != "" {
 		t.Errorf("unmatched device got user %q", e.User)

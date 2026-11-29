@@ -30,6 +30,9 @@ func dnsBlockEntry(ev network.BlockEvent, p *policy.Policy) blocklog.Entry {
 		Time: ev.Time, Proto: "dns", Client: ev.Client, ServerPort: 53, Class: "DNS",
 		Host: ev.Host, Reason: blocklog.ReasonBlocklist, List: ev.List, Category: ev.Category, Entry: ev.Entry,
 	}
+	if ev.Allowed {
+		e.Reason = blocklog.ReasonAllowed
+	}
 	if e.Time.IsZero() {
 		e.Time = time.Now().UTC()
 	}
