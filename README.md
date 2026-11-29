@@ -524,6 +524,11 @@ the router and the LAN, with no ARP steering (see [Bridge mode](#bridge-mode)).
   one. [The options](docs/NETWORK.md) cover targets, safe-search
   DNS, blocklists and allowlists, and VPN, encrypted DNS, ECH and country
   blocking.
+- **Safe search, always.** Network protection forces safe search on the
+  search engines that support it (Google, Bing, DuckDuckGo, YouTube), and
+  always blocks the ones that don't (HaGeZi No Safe Search, category
+  `Filter bypass`), so it can't be avoided by switching engines. No
+  setting or option turns this off.
 - **A separate process.** Network protection runs as `fltr network`, in its
   own process. If it exits, FLTR restarts it after 10 seconds, waiting longer
   each time up to 5 minutes. Stopping FLTR on purpose (SIGTERM) stops it

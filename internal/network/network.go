@@ -53,7 +53,7 @@ func Main(args []string) {
 	// Default to Safe Surfer's family-filtering resolvers (safesurfer.io).
 	upstream1 := flag.String("upstream", "4.150.168.57", "primary upstream DNS server (IPv4, :53 assumed if no port)")
 	upstream2 := flag.String("upstream2", "104.197.28.121", "secondary/failover upstream DNS server (IPv4, :53 assumed if no port)")
-	blocklistsCSV := flag.String("blocklists", "", "comma-separated blocklist URLs for DNS sinkholing (default: OISD Small + OISD NSFW + HaGeZi Anti-Piracy + HaGeZi Gambling + HaGeZi NSFW + StevenBlack Fake News + HaGeZi Native Trackers + HaGeZi Pop-Up Ads + HaGeZi Fake + HaGeZi Threat Intelligence Medium + ShadowWhisperer Gambling/Malware/Remote/Risk/Scam/Shock/Typo)")
+	blocklistsCSV := flag.String("blocklists", "", "comma-separated blocklist URLs for DNS sinkholing (default: OISD Small + OISD NSFW + HaGeZi Anti-Piracy + HaGeZi Gambling + HaGeZi NSFW + StevenBlack Fake News + HaGeZi Native Trackers + HaGeZi Pop-Up Ads + HaGeZi Fake + HaGeZi Threat Intelligence Medium + CERT Polska + Echap Stalkerware + ShadowWhisperer Gambling/Malware/Remote/Risk/Scam/Shock/Typo)")
 	blockCSV := flag.String("block", "", "comma-separated domains to always sinkhole (added to the built-in defaults)")
 	allowlistsCSV := flag.String("allowlists", "", "comma-separated allowlist URLs; listed domains are never sinkholed (default: ShadowWhisperer Whitelist + BadBlock captive/certs/time/push/safe-browsing/captcha; \"none\" disables)")
 	allowCSV := flag.String("allow", "", "comma-separated domains to never sinkhole (allowlist; added to the built-in defaults)")
@@ -139,7 +139,7 @@ func Main(args []string) {
 		allowIPs = append(allowIPs, ip)
 	}
 
-	// DNS domain blocklist (OISD Small + NSFW + HaGeZi Anti-Piracy + Gambling + NSFW + StevenBlack Fake News + HaGeZi Native Trackers + HaGeZi Pop-Up Ads + HaGeZi Fake + HaGeZi Threat Intelligence Medium + ShadowWhisperer Gambling/Malware/Remote/Risk/Scam/Shock/Typo by default).
+	// DNS domain blocklist (OISD Small + NSFW + HaGeZi Anti-Piracy + Gambling + NSFW + StevenBlack Fake News + HaGeZi Native Trackers + HaGeZi Pop-Up Ads + HaGeZi Fake + HaGeZi Threat Intelligence Medium + CERT Polska + Echap Stalkerware + ShadowWhisperer Gambling/Malware/Remote/Risk/Scam/Shock/Typo by default).
 	var dnsURLs []string
 	for _, u := range strings.Split(*blocklistsCSV, ",") {
 		if u = strings.TrimSpace(u); u != "" {
@@ -170,6 +170,13 @@ func Main(args []string) {
 		dnsURLs = append(dnsURLs, filter.VPNDomainBlocklists...)
 		domainSources = append(domainSources, filter.DomainSource{Name: filter.SourceVPNDomains, Domains: filter.VPNDomains})
 	}
+	// Search engines without safe search, always: on top of the configured
+	// (or default) lists, so safe search can't be avoided by switching
+	// engines.
+	if len(dnsURLs) == 0 {
+		dnsURLs = append(dnsURLs, filter.DefaultBlocklists...)
+	}
+	dnsURLs = append(dnsURLs, filter.NoSafeSearchBlocklist)
 	// Force-blocked domains win over the allowlists; Blocklist keeps them
 	// across reloads itself.
 	domainSources = append(domainSources, filter.DomainSource{Name: filter.SourceForceBlock, Domains: filter.DefaultForceBlockDomains, Force: true})

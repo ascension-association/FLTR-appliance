@@ -23,7 +23,10 @@ import (
 // HaGeZi Pop-Up Ads (pop-up, pop-under, and malicious ad domains), HaGeZi
 // Fake (fake stores, scams, and fraud sites), HaGeZi Threat Intelligence
 // Feeds Medium (malware, phishing, scam, and command-and-control domains
-// from threat-intelligence feeds), and ShadowWhisperer's Gambling,
+// from threat-intelligence feeds), CERT Polska's phishing domains (see
+// https://cert.pl/en/warning-list/), Echap's stalkerware indicators (the
+// servers spyware apps report to; see
+// https://github.com/AssoEchap/stalkerware-indicators), and ShadowWhisperer's Gambling,
 // Malware, Remote (remote-control tools), Risk, Scam, Shock (gore), and Typo
 // (typosquatting) lists (see https://github.com/ShadowWhisperer/BlockLists).
 var DefaultBlocklists = []string{
@@ -47,6 +50,8 @@ var DefaultBlocklists = []string{
 	"https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/popupads-onlydomains.txt",
 	"https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/fake-onlydomains.txt",
 	"https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif.medium-onlydomains.txt",
+	"https://hole.cert.pl/domains/v2/domains.txt",
+	"https://raw.githubusercontent.com/AssoEchap/stalkerware-indicators/master/generated/hosts",
 	"https://raw.githubusercontent.com/ShadowWhisperer/BlockLists/master/Lists/Gambling",
 	"https://raw.githubusercontent.com/ShadowWhisperer/BlockLists/master/Lists/Malware",
 	"https://raw.githubusercontent.com/ShadowWhisperer/BlockLists/master/Lists/Remote",

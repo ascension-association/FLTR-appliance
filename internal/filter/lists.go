@@ -17,9 +17,17 @@ type ListInfo struct {
 }
 
 const (
-	hagezi = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/"
-	shadow = "https://raw.githubusercontent.com/ShadowWhisperer/BlockLists/master/Lists/"
+	hagezi      = "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/"
+	shadow      = "https://raw.githubusercontent.com/ShadowWhisperer/BlockLists/master/Lists/"
+	certPolska  = "https://hole.cert.pl/domains/v2/domains.txt"
+	stalkerware = "https://raw.githubusercontent.com/AssoEchap/stalkerware-indicators/master/generated/hosts"
 )
+
+// NoSafeSearchBlocklist is HaGeZi No Safe Search: search engines that don't
+// enforce safe search. Network protection always blocks them, on top of
+// the configured (or default) lists, so safe search can't be avoided by
+// switching engines.
+const NoSafeSearchBlocklist = hagezi + "nosafesearch-onlydomains.txt"
 
 // Names of the individually listed domain sources (DomainSource.Name).
 const (
@@ -54,6 +62,9 @@ var listInfo = map[string]ListInfo{
 	hagezi + "popupads-onlydomains.txt":                                                         {"HaGeZi Pop-Up Ads", "Pop-up ads", true},
 	hagezi + "fake-onlydomains.txt":                                                             {"HaGeZi Fake", "Scams & fake shops", false},
 	hagezi + "tif.medium-onlydomains.txt":                                                       {"HaGeZi Threat Intelligence", "Malware", false},
+	certPolska:                                                                                  {"CERT Polska", "Phishing", false},
+	stalkerware:                                                                                 {"Echap Stalkerware", "Spyware", false},
+	NoSafeSearchBlocklist:                                                                       {"HaGeZi No Safe Search", "Filter bypass", false},
 	shadow + "Gambling":                                                                         {"ShadowWhisperer Gambling", "Gambling", false},
 	shadow + "Malware":                                                                          {"ShadowWhisperer Malware", "Malware", false},
 	shadow + "Remote":                                                                           {"ShadowWhisperer Remote", "Remote-control tools", false},
