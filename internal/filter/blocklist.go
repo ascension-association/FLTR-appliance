@@ -112,6 +112,12 @@ var DefaultForceBlockDomains = []string{
 	"tokna.s3-us-west-1.amazonaws.com",
 }
 
+// DefaultForceBlockTracking are tracking domains always sinkholed, even
+// under a domain allowed in DefaultAllowDomains.
+var DefaultForceBlockTracking = []string{
+	"amplitude.life360.com", // Life360's analytics; life360.com is allowed
+}
+
 // DefaultAllowDomains are never sinkholed even if a loaded list contains them.
 // zzztest.oisd.nl is OISD's test entry (present in their lists on purpose).
 // azure-devices.net (Azure IoT Hub, used by smart-home devices) and
@@ -129,7 +135,9 @@ var DefaultForceBlockDomains = []string{
 // host doh.cleanbrowsing.org also serves the Security filter, which does not
 // block adult content. neverssl.com, msftconnecttest.com, and
 // captive.apple.com are connectivity / captive-portal checks that devices rely
-// on to detect a working connection.
+// on to detect a working connection. life360.com (the family location app)
+// is in ShadowWhisperer's Risk list, which breaks it on the home Wi-Fi; its
+// analytics stay blocked (DefaultForceBlockTracking).
 var DefaultAllowDomains = []string{
 	"zzztest.oisd.nl",
 	"azure-devices.net",
@@ -145,6 +153,7 @@ var DefaultAllowDomains = []string{
 	"neverssl.com",
 	"msftconnecttest.com",
 	"captive.apple.com",
+	"life360.com",
 }
 
 // DefaultAllowlists are allowlist URLs loaded when none are specified:

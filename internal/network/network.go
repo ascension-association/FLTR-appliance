@@ -179,7 +179,9 @@ func Main(args []string) {
 	dnsURLs = append(dnsURLs, filter.NoSafeSearchBlocklist)
 	// Force-blocked domains win over the allowlists; Blocklist keeps them
 	// across reloads itself.
-	domainSources = append(domainSources, filter.DomainSource{Name: filter.SourceForceBlock, Domains: filter.DefaultForceBlockDomains, Force: true})
+	domainSources = append(domainSources,
+		filter.DomainSource{Name: filter.SourceForceBlock, Domains: filter.DefaultForceBlockDomains, Force: true},
+		filter.DomainSource{Name: filter.SourceForceTracking, Domains: filter.DefaultForceBlockTracking, Force: true})
 	// Allowlist (never sinkholed): -allowlists (the defaults when empty,
 	// nothing when "none"), plus the built-in defaults and -allow entries.
 	var allowURLs []string
@@ -354,6 +356,9 @@ func Main(args []string) {
 		}
 		for _, d := range filter.DefaultForceBlockDomains {
 			bl.ForceBlockFrom(filter.SourceForceBlock, d)
+		}
+		for _, d := range filter.DefaultForceBlockTracking {
+			bl.ForceBlockFrom(filter.SourceForceTracking, d)
 		}
 		for _, src := range domainSources {
 			if !src.Force {

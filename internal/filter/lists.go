@@ -36,6 +36,7 @@ const (
 	SourceBypass         = "built-in bypass domains (-block-encrypted-dns)"
 	SourceVPNDomains     = "VPN tool domains (-block-vpn)"
 	SourceForceBlock     = "built-in force-block domains"
+	SourceForceTracking  = "built-in force-block tracking domains"
 	categoryVPN          = "VPNs & proxies"
 	categoryTelemetry    = "Device tracking"
 	categoryAdultContent = "Adult content"
@@ -76,11 +77,12 @@ var listInfo = map[string]ListInfo{
 	shadow + "Tunnels":                                                                          {"ShadowWhisperer Tunnels", categoryVPN, false},
 	shadow + "Wild_Tunnel":                                                                      {"ShadowWhisperer Wild Tunnel", categoryVPN, false},
 
-	SourceBuiltinBlock: {"FLTR's own list", "Custom", false},
-	SourceUserBlock:    {"Your blocked sites", "Blocked by you", false},
-	SourceBypass:       {"FLTR's own list", "Filter bypass", false},
-	SourceVPNDomains:   {"FLTR's own list", categoryVPN, false},
-	SourceForceBlock:   {"FLTR's own list", categoryVPN, false},
+	SourceBuiltinBlock:  {"FLTR's own list", "Custom", false},
+	SourceUserBlock:     {"Your blocked sites", "Blocked by you", false},
+	SourceBypass:        {"FLTR's own list", "Filter bypass", false},
+	SourceVPNDomains:    {"FLTR's own list", categoryVPN, false},
+	SourceForceBlock:    {"FLTR's own list", categoryVPN, false},
+	SourceForceTracking: {"FLTR's own list", categoryTelemetry, true},
 }
 
 // DescribeList describes a blocklist by its URL or source name. A list FLTR

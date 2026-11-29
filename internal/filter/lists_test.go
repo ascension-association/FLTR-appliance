@@ -15,7 +15,7 @@ func TestDescribeList(t *testing.T) {
 			t.Errorf("%s isn't described: %+v", u, li)
 		}
 	}
-	for _, s := range []string{SourceBuiltinBlock, SourceUserBlock, SourceBypass, SourceVPNDomains, SourceForceBlock} {
+	for _, s := range []string{SourceBuiltinBlock, SourceUserBlock, SourceBypass, SourceVPNDomains, SourceForceBlock, SourceForceTracking} {
 		if DescribeList(s).Category == "" {
 			t.Errorf("source %q isn't described", s)
 		}
