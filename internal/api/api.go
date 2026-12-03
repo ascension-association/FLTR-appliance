@@ -72,6 +72,28 @@ type Protection struct {
 	// DevicesActive counts devices FLTR saw traffic from within the last
 	// activeWindow: a sudden drop means devices stopped going through it.
 	DevicesActive int `json:"devices_active"`
+	// IPv6 is set while the home router offers IPv6, which lets devices
+	// reach the internet around FLTR (see v6watch).
+	IPv6 *IPv6 `json:"ipv6,omitempty"`
+}
+
+// IPv6 is what FLTR heard of the router offering IPv6.
+type IPv6 struct {
+	Since      time.Time `json:"since"`       // when it started offering it
+	LastAdvert time.Time `json:"last_advert"` // its latest advertisement
+	Router     string    `json:"router,omitempty"`
+	Prefixes   []string  `json:"prefixes"`
+	DHCPv6     bool      `json:"dhcpv6,omitempty"`
+	// Devices were seen with a global IPv6 address in the last day, most
+	// recent first.
+	Devices []IPv6Device `json:"devices"`
+}
+
+// IPv6Device is a device seen with a global IPv6 address.
+type IPv6Device struct {
+	MAC       string    `json:"mac"`
+	Addresses []string  `json:"addresses"`
+	LastSeen  time.Time `json:"last_seen"`
 }
 
 // Event is a change to the box's protection the parent should hear about.
@@ -152,6 +174,15 @@ type Config struct {
 	// SetTimeZone puts a timezone into effect (an IANA name; "" goes back to
 	// -timezone), or returns why it can't.
 	SetTimeZone func(name string) error
+	// ProfileFile is where the devices held to sign in and the guests are
+	// written for network protection (see filter.DeviceProfiles); "" writes
+	// none.
+	ProfileFile string
+	// SessionsChanged, if set, is called when a person's signed-in devices
+	// changed, to rebuild the policy (which includes SessionDevices).
+	SessionsChanged func()
+	// Event, if set, records an event for the parent (see Event).
+	Event func(kind, message string)
 }
 
 // Server is the API server.
@@ -173,6 +204,7 @@ type Server struct {
 	servers []*http.Server
 
 	requests   *requestStore
+	signin     *signin
 	pageSecret []byte
 }
 
@@ -203,6 +235,11 @@ func New(cfg Config) *Server {
 		reqPath = filepath.Join(filepath.Dir(cfg.SettingsPath), "requests.json")
 	}
 	s.requests = newRequestStore(reqPath, cfg.AllowFile)
+	sessDir := ""
+	if cfg.SettingsPath != "" {
+		sessDir = filepath.Dir(cfg.SettingsPath)
+	}
+	s.signin = newSignin(sessDir, cfg.ProfileFile)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/status", s.status)
 	mux.HandleFunc("GET /api/v1/users", s.listUsers)
@@ -214,6 +251,13 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("PUT /api/v1/users/{name}/bedtime", s.putBedtime)
 	mux.HandleFunc("DELETE /api/v1/users/{name}/bedtime", s.deleteBedtime)
 	mux.HandleFunc("DELETE /api/v1/users/{name}/pause", s.pause)
+	mux.HandleFunc("PUT /api/v1/users/{name}/pin", s.putPIN)
+	mux.HandleFunc("DELETE /api/v1/users/{name}/pin", s.deletePIN)
+	mux.HandleFunc("GET /api/v1/signin", s.getSignIn)
+	mux.HandleFunc("PUT /api/v1/signin", s.putSignIn)
+	mux.HandleFunc("GET /api/v1/sessions", s.listSessions)
+	mux.HandleFunc("PUT /api/v1/sessions/{id}", s.putSession)
+	mux.HandleFunc("DELETE /api/v1/sessions/{id}", s.deleteSession)
 	mux.HandleFunc("GET /api/v1/devices", s.devices)
 	mux.HandleFunc("GET /api/v1/blocks", s.blocks)
 	mux.HandleFunc("GET /api/v1/names", s.getNames)
@@ -348,6 +392,7 @@ func (s *Server) auth(next http.Handler) http.Handler {
 			// without it.
 			s.closePairing(ip, "the QR code")
 		}
+		s.noteParent(ip) // a paired phone is a parent's: never held to sign in
 		next.ServeHTTP(w, r)
 	})
 }
@@ -480,13 +525,15 @@ type User struct {
 	Bedtime     *settings.Bedtime `json:"bedtime,omitempty"`
 	BedtimeNow  bool              `json:"bedtime_now"`
 	BedtimeEnds *time.Time        `json:"bedtime_ends,omitempty"`
+	// HasPIN: the user can sign in a new device on FLTR's page.
+	HasPIN bool `json:"has_pin"`
 }
 
 // UserDevice is one of a user's devices.
 type UserDevice struct {
 	Type   string `json:"type"` // "ip" or "mac"
 	Value  string `json:"value"`
-	Source string `json:"source"` // "settings" (the app) or "rules" (the rules file)
+	Source string `json:"source"` // "settings" (the app), "rules" (the rules file) or "signin" (signed in on FLTR's page)
 	Name   string `json:"name,omitempty"`
 }
 
@@ -496,6 +543,7 @@ func (s *Server) users() ([]User, error) {
 		return nil, err
 	}
 	now := s.cfg.Now()
+	signedIn := s.SessionDevices()
 	var us []User
 	for _, pu := range s.cfg.Policy().Users() {
 		g := "user:" + pu.Name
@@ -510,6 +558,7 @@ func (s *Server) users() ([]User, error) {
 			Paused:           use.Paused,
 			Managed:          managed,
 			Devices:          []UserDevice{},
+			HasPIN:           su.PIN != "",
 		}
 		if bt, ok := s.cfg.Policy().Bedtime(pu.Name); ok {
 			u.Bedtime = &settings.Bedtime{From: bt.FromString(), To: bt.ToString()}
@@ -523,6 +572,8 @@ func (s *Server) users() ([]User, error) {
 			src := "rules"
 			if slices.Contains(su.Devices, settings.Device{Type: kind, Value: value}) {
 				src = "settings"
+			} else if kind == "mac" && slices.Contains(signedIn[pu.Name], value) {
+				src = "signin"
 			}
 			u.Devices = append(u.Devices, UserDevice{kind, value, src, set.Names[settings.NameKey(kind, value)]})
 		}
@@ -615,7 +666,9 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) {
 		if body.AllowanceSeconds == nil && len(body.Devices) == 0 {
 			return errors.New("a user needs allowance_seconds or at least one device")
 		}
-		u := settings.User{AllowanceSeconds: body.AllowanceSeconds, Devices: []settings.Device{}}
+		// Keep what this call doesn't set (bedtime, PIN).
+		u := set.Users[name]
+		u.AllowanceSeconds, u.Devices = body.AllowanceSeconds, []settings.Device{}
 		for _, d := range body.Devices {
 			if d.Type != "ip" && d.Type != "mac" {
 				return fmt.Errorf("invalid device type %q (want ip or mac)", d.Type)
@@ -729,6 +782,10 @@ type Device struct {
 	// Router is true for the home network's router (this host's default
 	// gateway), which the app shows but doesn't offer to manage.
 	Router bool `json:"router,omitempty"`
+	// Held: waiting to sign in on FLTR's page, with no internet. Session
+	// is the sign-in it belongs to (GET /sessions), if any.
+	Held    bool   `json:"held,omitempty"`
+	Session string `json:"session,omitempty"`
 }
 
 // Seen records a flow from a client, for GET /devices.
@@ -744,6 +801,9 @@ func (s *Server) Seen(ip netip.Addr, mac net.HardwareAddr, label, ja4, host stri
 	if prev, ok := s.seen[key]; ok && d.JA4 == "" {
 		// Keep what we know from TLS/QUIC flows over flows without a JA4.
 		d.Label, d.JA4 = prev.Label, prev.JA4
+	}
+	if _, ok := s.seen[key]; !ok && mac != nil && devinfo.Private(mac) {
+		s.kickSignIn() // new, with a random address: it may need holding
 	}
 	if _, ok := s.seen[key]; !ok && len(s.seen) >= maxSeen {
 		var oldest string
@@ -789,6 +849,12 @@ func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
 		ds[i].Router = (gwIP.IsValid() && ip == gwIP) || (len(gwMAC) > 0 && bytes.Equal(mac, gwMAC))
 		if s.cfg.DeviceInfo != nil {
 			ds[i].setInfo(s.cfg.DeviceInfo(mac, ip))
+		}
+		if ds[i].MAC != "" {
+			ds[i].Held = s.isHeld(ip, ds[i].MAC)
+			if se, ok := s.signin.sessions.byMAC(ds[i].MAC, s.cfg.Now()); ok {
+				ds[i].Session = se.ID
+			}
 		}
 	}
 	sort.Slice(ds, func(i, j int) bool { return ds[i].LastSeen.After(ds[j].LastSeen) })

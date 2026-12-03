@@ -218,6 +218,30 @@ before can use it to tell the parent the box was reset, and when.
 - `devices_active` counts devices FLTR saw traffic from in the last 15
   minutes. A sudden drop while the household is home means devices
   stopped going through FLTR.
+- `ipv6` is there only while the home router offers IPv6, which lets
+  devices reach the internet around FLTR: FLTR filters IPv4 only, and with
+  one cable it can only steer IPv4. FLTR hears the router's advertisements
+  and the devices' IPv6 neighbor messages (multicast), not the traffic
+  itself. `since` is when the router started offering it, `last_advert`
+  its latest advertisement, `router` its MAC address, `prefixes` the
+  global prefixes devices take addresses from, and `dhcpv6` whether it
+  hands out addresses with DHCPv6. `devices` were seen with a global IPv6
+  address in the last day, most recent first: `mac`, up to 4 recent
+  `addresses`, and `last_seen`. A Wi-Fi access point or switch that
+  filters multicast can hide devices. Not reported when network
+  protection is off or runs with `-ipv6`.
+
+    ```json
+    "ipv6": {
+      "since": "2026-12-02T18:00:00Z",
+      "last_advert": "2026-12-02T19:20:00Z",
+      "router": "aa:bb:cc:00:00:01",
+      "prefixes": ["2001:db8:1:2::/64"],
+      "devices": [
+        {"mac": "02:11:22:33:44:55", "addresses": ["2001:db8:1:2::1234"], "last_seen": "2026-12-02T19:18:40Z"}
+      ]
+    }
+    ```
 
 `events` are changes the parent should hear about, newest first, at most
 50. They survive restarts, and `id` keeps increasing, so the app can
@@ -229,6 +253,12 @@ after the box has been in bridge mode again), `request` (someone asked for
 something on FLTR's page; `request_id` names it in `GET /requests`),
 `night_activity` (a person's device without a bedtime moved over 1 MB in a
 minute between 10 PM and 5 AM, box time; once a night per device), or
+`signin` (someone signed in a new device as a person on FLTR's page),
+`pin_locked` (5 wrong PINs for a person: signing in as them is locked for
+15 minutes), `ipv6` (the router has offered IPv6 for 2 minutes; the message counts the
+devices seen using it, and `protection.ipv6` has the details), `ipv6_off`
+(after an `ipv6`, the router stopped offering it; FLTR says so only after
+listening for 30 minutes, so a restart doesn't report it), or
 `offline` (the box was
 off or unplugged for 5 minutes or more between `from` and `to`; it's
 reported once the box is back and its clock is set). `message` is for the
@@ -313,7 +343,11 @@ Creates or replaces the user's settings:
 
 Returns the resulting user object. A device that already belongs to another
 user in the rules file now belongs to this user, because the app's rules
-apply first.
+apply first. The user's bedtime and sign-in PIN are kept.
+
+Users also have `has_pin` (they can sign in a new device on FLTR's page, see
+[Sign-in](#sign-in)), and devices signed in that way are listed with
+`"source": "signin"` until the sign-in ends.
 
 ### `DELETE /api/v1/users/{name}`
 
@@ -655,8 +689,10 @@ with its `request_id` (see `GET /status`), so the app can notify the parent.
 ]
 ```
 
-- `kind` is `site` (unblock a site a domain list blocks) or `time` (more
-  screen time today).
+- `kind` is `site` (unblock a site a domain list blocks), `time` (more
+  screen time today) or `guest` (a device waiting to sign in asks to come
+  online as a guest; `guest` is the name they typed, `name` the device's,
+  see [Sign-in](#sign-in)).
 - `status` is `pending`, `allowed` or `denied`.
 - The device that asked: `ip`, `mac` if known, `name` given in the app,
   and `user` if it belongs to someone.
@@ -679,12 +715,73 @@ it:
 | `allow_today` | `site` | The same, until the daily reset |
 | `allow_always` | `site` | The same, until taken back |
 | `allow` | `time` | Gives the user `minutes` more today, like `POST /users/{name}/extra` |
-| `deny` | either | Says no; for an allowed site, takes the allow back |
+| `allow` | `guest` | Lets the guest in until `until` (`{"decision": "allow", "until": "2026-10-14T20:00:00Z"}`; left out: midnight, box time), at most 7 days from now |
+| `deny` | any | Says no; for an allowed site, takes the allow back |
 
 A decided request answers 409, except `deny` on an allowed site. An allowed
 site is unblocked only for that device, by its MAC address when known, and
 only for DNS blocks: app rules and IP blocks still apply. A `time` request
 from a device that doesn't belong to anyone can't be allowed (409).
+
+## Sign-in
+
+With sign-in on, a device with a random (private) MAC address that no rule
+matches is held at FLTR's page: it gets no internet, and every name it
+looks up answers with FLTR's address, so phones show their sign-in prompt
+at `http://my.fltr.us/signin`. There, someone picks a person (everyone with
+a PIN is listed) and types their PIN, or asks to come in as a guest, which
+is a `guest` request for a parent. Devices with a factory MAC address
+(consoles, TVs, smart home gear) are never held, nor is a paired phone that
+calls this API (it's a parent's).
+
+- A person's sign-in makes the device theirs until the daily reset: their
+  allowance, bedtime and rules apply. 5 wrong PINs for a person lock
+  signing in as them for 15 minutes (an event of kind `pin_locked`); each
+  sign-in is an event of kind `signin`.
+- A guest is let in until the time the parent picked, with only the locked
+  categories (adult content, malware, phishing, spyware, filter bypasses,
+  VPNs) blocked, and no allowance. A device can ask 3 times a day, and at
+  most 10 guest requests wait at once; one unanswered for 30 minutes
+  lapses.
+- The page leaves a cookie, so a phone that comes back with a new random
+  address the same day is signed in again without asking.
+- `GET /devices` marks held devices `"held": true`, and a signed-in
+  device's sign-in as `"session"`.
+
+### `GET /api/v1/signin` and `PUT /api/v1/signin`
+
+`{"enabled": true}`: whether sign-in is on. Off by default; turning it off
+lets every held device go, and keeps the sign-ins.
+
+### `PUT /api/v1/users/{name}/pin` and `DELETE /api/v1/users/{name}/pin`
+
+`{"pin": "1234"}` (4 to 6 digits) sets the person's PIN; `DELETE` removes
+it, so they're no longer offered on the page. Returns the user. The box
+keeps only a salted hash.
+
+### `GET /api/v1/sessions`, `PUT` and `DELETE /api/v1/sessions/{id}`
+
+The sign-ins in effect, newest first:
+
+```json
+[
+  {
+    "id": "5a1c9e0f2b7d4e63",
+    "kind": "guest",
+    "guest": "Sam",
+    "start": "2026-10-12T18:00:00Z",
+    "end": "2026-10-13T06:00:00Z",
+    "latest": "2026-10-19T18:00:00Z",
+    "devices": [{"mac": "06:aa:00:00:00:32", "ip": "192.168.1.32", "name": "Sam's phone"}]
+  }
+]
+```
+
+`kind` is `person` (with `user`), `guest` (with `guest`, the name they
+typed, and `latest`, the latest `end` allowed) or `parent` (a paired
+phone). `PUT /sessions/{id}` with `{"until": "..."}` changes a guest's
+end, up to `latest`. `DELETE /sessions/{id}` signs it out: with sign-in
+on, its devices are held again.
 
 ## Polling
 

@@ -34,7 +34,7 @@ import (
 // visitor's browser: it answers only to its own name or address (against
 // DNS rebinding) and requires a token in forms (against cross-site posts).
 
-//go:embed page/page.html page/logo.svg
+//go:embed page/page.html page/signin.html page/logo.svg
 var pageFiles embed.FS
 
 var (
@@ -87,6 +87,9 @@ func (s *Server) PageHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.page)
 	mux.HandleFunc("POST /request", s.pageRequest)
+	mux.HandleFunc("GET /signin", s.pageSignIn)
+	mux.HandleFunc("POST /signin", s.pagePostSignIn)
+	mux.HandleFunc("GET /signin/wait", s.pageSignInWait)
 	return s.pageGuard(mux)
 }
 
@@ -95,6 +98,11 @@ func (s *Server) PageHandler() http.Handler {
 func (s *Server) pageGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.ownHost(r, r.Host) {
+			// A device waiting to sign in opened another site (or its
+			// connection check did): off to the sign-in page.
+			if s.heldRedirect(w, r) {
+				return
+			}
 			http.Error(w, "Open http://"+s.pageName()+"/ to see FLTR's page.", http.StatusMisdirectedRequest)
 			return
 		}
@@ -317,6 +325,10 @@ func (s *Server) requestView(r Request, now time.Time) *pageRequestView {
 func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 	now := s.cfg.Now()
 	d := s.pageVisitor(r)
+	if s.isHeld(d.IP, d.MAC) {
+		http.Redirect(w, r, "/signin", http.StatusSeeOther)
+		return
+	}
 	data := struct {
 		Logo              template.HTML
 		Protected         bool
@@ -526,7 +538,12 @@ func requestMessage(r Request) string {
 		who = "A device (" + r.IP + ")"
 	}
 	var msg string
-	if r.Kind == RequestSite {
+	if r.Kind == RequestGuest {
+		msg = fmt.Sprintf("%s wants to go online as a guest", r.Guest)
+		if r.Name != "" && r.Name != "No name yet" {
+			msg += " on " + r.Name
+		}
+	} else if r.Kind == RequestSite {
 		msg = fmt.Sprintf("%s asks to unblock %s", who, r.Host)
 		if r.Category != "" {
 			msg += " (" + r.Category + ")"

@@ -30,6 +30,8 @@ const (
 	eventOffline    = "offline"
 	eventRequest    = "request"
 	eventNight      = "night_activity" // a person's device was busy late at night
+	eventIPv6       = "ipv6"           // the router offers IPv6, a way around FLTR
+	eventIPv6Off    = "ipv6_off"       // and stopped
 )
 
 var protMessages = map[string]string{
@@ -150,6 +152,36 @@ func (p *protection) request(message, requestID string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.addLocked(api.Event{Kind: eventRequest, Message: message, RequestID: requestID})
+}
+
+// ipv6 records whether the router offers IPv6 (on), and how many devices
+// were seen using it: an event when that changes. Whether it was last
+// reported on comes from the saved events, so a restart doesn't repeat it.
+func (p *protection) ipv6(on bool, devices int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	reported := false
+	for _, e := range slices.Backward(p.events) {
+		if e.Kind == eventIPv6 || e.Kind == eventIPv6Off {
+			reported = e.Kind == eventIPv6
+			break
+		}
+	}
+	if on == reported {
+		return
+	}
+	if !on {
+		p.addLocked(api.Event{Kind: eventIPv6Off, Message: "Your router stopped offering IPv6, so devices can no longer use it to get around FLTR."})
+		return
+	}
+	msg := "Your router offers IPv6 on your home network. IPv6 doesn't go through FLTR, so devices can use it to get around FLTR."
+	switch {
+	case devices == 1:
+		msg = "Your router offers IPv6, and 1 device is using it. IPv6 doesn't go through FLTR, so that device can get around FLTR."
+	case devices > 1:
+		msg = fmt.Sprintf("Your router offers IPv6, and %d devices are using it. IPv6 doesn't go through FLTR, so they can get around FLTR.", devices)
+	}
+	p.addLocked(api.Event{Kind: eventIPv6, Message: msg + " Turn off IPv6 in your router's settings."})
 }
 
 // notice records an event of kind with message.

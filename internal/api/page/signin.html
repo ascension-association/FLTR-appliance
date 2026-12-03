@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="only light">
+{{if .Refresh}}<meta http-equiv="refresh" content="5">{{end}}
+<title>Sign in · FLTR</title>
+<style>
+  :root { --sky: #95c4fc; --ink: #371a45; --soft: #5b4766; --card: #ffffff; --good: #1d7a46; --bad: #b3261e; --line: #d9cfe0; }
+  * { box-sizing: border-box; }
+  html { background: var(--sky); }
+  body { margin: 0; padding: 0 16px 40px; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); }
+  main { max-width: 480px; margin: 0 auto; }
+  .logo { display: block; width: 180px; max-width: 60%; margin: 8px auto 0; }
+  .logo svg { display: block; width: 100%; height: auto; }
+  h1 { font-size: 22px; text-align: center; margin: 0 0 6px; }
+  .lede { text-align: center; margin: 0 0 18px; color: var(--soft); }
+  .muted { color: var(--soft); font-size: 14px; }
+  .card { background: var(--card); border: 2px solid var(--ink); border-radius: 18px; padding: 16px 18px; margin: 0 0 14px; }
+  h2 { font-size: 17px; margin: 0 0 8px; }
+  .notice { background: #fff6d6; border: 2px solid var(--ink); border-radius: 14px; padding: 10px 14px; margin: 0 0 14px; font-size: 15px; }
+  .people { display: grid; gap: 8px; margin: 4px 0 10px; }
+  .person { display: flex; align-items: center; gap: 10px; border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; cursor: pointer; font-weight: 600; }
+  .person input { width: 20px; height: 20px; accent-color: var(--ink); margin: 0; }
+  input[type=password], input[type=text], textarea { width: 100%; font: inherit; font-size: 16px; border: 1.5px solid var(--soft); border-radius: 10px; padding: 9px 10px; background: #fff; color: var(--ink); }
+  textarea { min-height: 56px; resize: vertical; }
+  label.field { display: block; font-size: 14px; margin: 8px 0 4px; color: var(--soft); }
+  button { margin-top: 12px; width: 100%; font: inherit; font-weight: 700; color: #fff; background: var(--ink); border: 0; border-radius: 99px; padding: 11px 18px; cursor: pointer; }
+  .ok { text-align: center; }
+  .ok b { color: var(--good); }
+  a { color: var(--ink); }
+  footer { text-align: center; margin-top: 18px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="logo">{{.Logo}}</div>
+
+  {{if eq .State "form"}}
+  <h1>Sign in to go online</h1>
+  <p class="lede">This home's internet is protected by FLTR. Pick who you are, or ask a parent to let you in as a guest.</p>
+  {{with .Notice}}<div class="notice">{{.}}</div>{{end}}
+  {{if .People}}
+  <section class="card">
+    <h2>I live here</h2>
+    <form method="post" action="/signin">
+      <input type="hidden" name="token" value="{{.Token}}">
+      <input type="hidden" name="kind" value="person">
+      <div class="people">
+        {{range .People}}<label class="person"><input type="radio" name="user" value="{{.Name}}" required>{{.Display}}</label>{{end}}
+      </div>
+      <label class="field" for="pin">Your PIN</label>
+      <input type="password" id="pin" name="pin" inputmode="numeric" pattern="[0-9]{4,6}" minlength="4" maxlength="6" autocomplete="off" required>
+      <button type="submit">Sign in</button>
+    </form>
+  </section>
+  {{end}}
+  <section class="card">
+    <h2>I'm a guest</h2>
+    <p class="muted">A parent gets a message in the FLTR app and decides how long you can stay.</p>
+    <form method="post" action="/signin">
+      <input type="hidden" name="token" value="{{.Token}}">
+      <input type="hidden" name="kind" value="guest">
+      <label class="field" for="guest">Your name</label>
+      <input type="text" id="guest" name="guest" maxlength="40" autocomplete="name" required>
+      <label class="field" for="message">A note for the parent (optional)</label>
+      <textarea id="message" name="message" maxlength="300"></textarea>
+      <button type="submit">Ask to go online</button>
+    </form>
+  </section>
+
+  {{else if eq .State "in"}}
+  <section class="card ok">
+    <h1>You're online</h1>
+    <p>{{.Who}}<br><b>until {{.Until}}</b></p>
+    <p class="muted">You can close this page.</p>
+  </section>
+
+  {{else if eq .State "wait"}}
+  <section class="card ok">
+    <h1>Waiting for a parent…</h1>
+    <p>We asked a parent to let <b>{{.Who}}</b> in. This page updates on its own.</p>
+    <p class="muted">Keep it open, or come back to <a href="/signin/wait">my.fltr.us/signin</a> later.</p>
+  </section>
+
+  {{else if eq .State "denied"}}
+  <section class="card ok">
+    <h1>Not this time</h1>
+    <p>A parent didn't let this device in. Please talk to them.</p>
+    <p><a href="/signin">Back</a></p>
+  </section>
+
+  {{else if eq .State "expired"}}
+  <section class="card ok">
+    <h1>No answer yet</h1>
+    <p>Nobody answered in time. You can ask again, or talk to a parent.</p>
+    <p><a href="/signin">Ask again</a></p>
+  </section>
+
+  {{else}}
+  <section class="card ok">
+    <h1>Nothing to sign in</h1>
+    <p>This device doesn't need to sign in.</p>
+    <p><a href="/">See what FLTR does for this device</a></p>
+  </section>
+  {{end}}
+
+  <footer class="muted">FLTR · {{.PageName}}</footer>
+</main>
+</body>
+</html>

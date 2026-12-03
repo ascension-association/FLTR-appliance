@@ -37,6 +37,10 @@ type Settings struct {
 	// TimeZone, if set, replaces -timezone: an IANA name such as
 	// "America/Denver", set from the parent's phone.
 	TimeZone string `json:"timezone,omitempty"`
+	// SignIn holds new devices with a random (private) MAC address that
+	// belong to nobody at FLTR's page until someone signs in as a person
+	// with their PIN, or a parent lets them in as a guest.
+	SignIn bool `json:"sign_in,omitempty"`
 }
 
 // NameKey is the key of a device's entry in Names, given a normalized
@@ -52,6 +56,9 @@ type User struct {
 	// Bedtime, if set, is when the user's devices get no internet at all,
 	// in the box's timezone.
 	Bedtime *Bedtime `json:"bedtime,omitempty"`
+	// PIN, if set, lets the user sign in a new device on FLTR's page: a
+	// salted hash of the 4 to 6 digits, never the digits (see HashPIN).
+	PIN string `json:"pin,omitempty"`
 }
 
 // Bedtime is a daily time without internet, "HH:MM" to "HH:MM"; To before
@@ -107,7 +114,7 @@ func (s *Settings) Save(path string) error {
 
 // Clone returns a deep copy of s.
 func (s *Settings) Clone() *Settings {
-	c := &Settings{Users: make(map[string]User, len(s.Users)), Names: maps.Clone(s.Names), Protocols: slices.Clone(s.Protocols), Allow: slices.Clone(s.Allow), TimeZone: s.TimeZone}
+	c := &Settings{Users: make(map[string]User, len(s.Users)), Names: maps.Clone(s.Names), Protocols: slices.Clone(s.Protocols), Allow: slices.Clone(s.Allow), TimeZone: s.TimeZone, SignIn: s.SignIn}
 	if c.Names == nil {
 		c.Names = map[string]string{}
 	}

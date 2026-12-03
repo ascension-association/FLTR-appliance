@@ -22,11 +22,11 @@ import (
 )
 
 // Request is something someone asked a parent for on FLTR's page: a site a
-// domain list blocks, or more time today.
+// domain list blocks, more time today, or to come online as a guest.
 type Request struct {
 	ID     string    `json:"id"`
 	Time   time.Time `json:"time"`
-	Kind   string    `json:"kind"`   // RequestSite or RequestTime
+	Kind   string    `json:"kind"`   // RequestSite, RequestTime or RequestGuest
 	Status string    `json:"status"` // StatusPending, StatusAllowed or StatusDenied
 	// The device that asked: its address, MAC address if known, name given
 	// in the app, and the user it belongs to.
@@ -43,7 +43,10 @@ type Request struct {
 	Category string `json:"category,omitempty"`
 	Blocked  int    `json:"blocked,omitempty"`
 	// For RequestTime: the minutes asked for.
-	Minutes int    `json:"minutes,omitempty"`
+	Minutes int `json:"minutes,omitempty"`
+	// For RequestGuest: the name the guest typed. Once let in, Until is
+	// when their stay ends.
+	Guest   string `json:"guest,omitempty"`
 	Message string `json:"message,omitempty"` // in the asker's words
 	// Set once decided. Until bounds an allowed site; nil means until the
 	// parent takes it back.
@@ -53,8 +56,9 @@ type Request struct {
 }
 
 const (
-	RequestSite = "site"
-	RequestTime = "time"
+	RequestSite  = "site"
+	RequestTime  = "time"
+	RequestGuest = "guest"
 
 	StatusPending = "pending"
 	StatusAllowed = "allowed"
@@ -63,7 +67,7 @@ const (
 	DecisionAllowHour   = "allow_hour"   // site, for an hour
 	DecisionAllowToday  = "allow_today"  // site, until the daily reset
 	DecisionAllowAlways = "allow_always" // site, until taken back
-	DecisionAllow       = "allow"        // time: the minutes asked for
+	DecisionAllow       = "allow"        // time: the minutes asked for; guest: until a time
 	DecisionDeny        = "deny"         // either; also takes back an allowed site
 )
 
@@ -164,8 +168,9 @@ func newRequestID() string {
 	return hex.EncodeToString(b)
 }
 
-// decide applies decision to the request id and returns it.
-func (s *Server) decide(id, decision string) (Request, int, error) {
+// decide applies decision to the request id and returns it. until is when
+// a guest's stay ends (nil: midnight).
+func (s *Server) decide(id, decision string, until *time.Time) (Request, int, error) {
 	st := s.requests
 	now := s.cfg.Now()
 	st.mu.Lock()
@@ -189,6 +194,16 @@ func (s *Server) decide(id, decision string) (Request, int, error) {
 		r.Status, r.Until = StatusAllowed, &until
 	case r.Kind == RequestSite && decision == DecisionAllowAlways:
 		r.Status, r.Until = StatusAllowed, nil
+	case r.Kind == RequestGuest && decision == DecisionAllow:
+		end := s.nextMidnight(now)
+		if until != nil {
+			end = *until
+		}
+		if err := checkGuestUntil(now, end, now); err != nil {
+			st.mu.Unlock()
+			return r, http.StatusBadRequest, err
+		}
+		r.Status, r.Until = StatusAllowed, &end
 	case r.Kind == RequestTime && decision == DecisionAllow:
 		if r.User == "" {
 			st.mu.Unlock()
@@ -205,6 +220,9 @@ func (s *Server) decide(id, decision string) (Request, int, error) {
 	st.mu.Unlock()
 	if err != nil {
 		return r, http.StatusInternalServerError, err
+	}
+	if r.Kind == RequestGuest {
+		s.decidedGuest(r, now)
 	}
 	if r.Kind == RequestTime && r.Status == StatusAllowed {
 		s.mu.Lock()
@@ -290,7 +308,8 @@ func (s *Server) listRequests(w http.ResponseWriter, r *http.Request) {
 // decideRequest is POST /requests/{id}.
 func (s *Server) decideRequest(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Decision string `json:"decision"`
+		Decision string     `json:"decision"`
+		Until    *time.Time `json:"until"` // for a guest: when their stay ends
 	}
 	if err := decode(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -302,12 +321,19 @@ func (s *Server) decideRequest(w http.ResponseWriter, r *http.Request) {
 			wasAllowed = rq.Status == StatusAllowed
 		}
 	}
-	req, code, err := s.decide(r.PathValue("id"), body.Decision)
+	req, code, err := s.decide(r.PathValue("id"), body.Decision, body.Until)
 	if err != nil {
 		writeError(w, code, err.Error())
 		return
 	}
 	log.Printf("app API: %s request %s from %s: %s", req.Kind, req.ID, req.IP, req.Decision)
+	if req.Kind == RequestGuest {
+		if req.Status == StatusAllowed {
+			s.audit(r, "guest", "", fmt.Sprintf("let in guest %s until %s", req.Guest, req.Until.In(s.loc()).Format("Mon Jan 2 3:04 PM")))
+		} else {
+			s.audit(r, "guest", "", "turned away guest "+req.Guest)
+		}
+	}
 	if req.Kind == RequestSite {
 		who := req.Name
 		if who == "" {

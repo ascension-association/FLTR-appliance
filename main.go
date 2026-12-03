@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -56,6 +57,7 @@ import (
 	"github.com/ascension-association/FLTR-appliance/internal/quota"
 	"github.com/ascension-association/FLTR-appliance/internal/reset"
 	"github.com/ascension-association/FLTR-appliance/internal/settings"
+	"github.com/ascension-association/FLTR-appliance/internal/v6watch"
 )
 
 // listFlag collects repeated flag values; comma-separated values are split.
@@ -83,6 +85,9 @@ type common struct {
 	maxPackets      int
 	verbose         bool
 	allowance       time.Duration
+	// sessionDevices, if set, returns each person's devices signed in on
+	// FLTR's page, by MAC address (see api.Server.SessionDevices).
+	sessionDevices func() map[string][]string
 }
 
 func (c *common) register(fs *flag.FlagSet) {
@@ -121,6 +126,20 @@ func (c *common) policyWith(set *settings.Settings) (*policy.Policy, error) {
 	// The app's per-device rules go first, so they win over broader rules.
 	if err := set.Apply(&b); err != nil {
 		return nil, fmt.Errorf("settings: %w", err)
+	}
+	// Devices signed in on FLTR's page count as their person's.
+	if c.sessionDevices != nil {
+		byUser := c.sessionDevices()
+		for _, user := range slices.Sorted(maps.Keys(byUser)) {
+			if _, ok := set.Users[user]; !ok {
+				continue // no longer a person
+			}
+			for _, mac := range byUser[user] {
+				if err := b.Add("mac", mac, "user="+user); err != nil {
+					log.Printf("signed-in device %s for %s: %v", mac, user, err)
+				}
+			}
+		}
 	}
 	for _, kv := range []struct {
 		kind string
@@ -605,6 +624,9 @@ func run(args []string) error {
 		protDir = *apiDir
 	}
 	prot := newProtection(protDir, time.Now)
+	// IPv6 the router offers goes around FLTR; v6watch notices it.
+	v6 := v6watch.New(nil)
+	var v6Started time.Time // zero while not listening
 	// Bedtimes, by the box's clock and timezone only.
 	bt := newBedtimes(curPol.Load, tracker.Location, func() map[string]string {
 		set, err := settings.Load(c.settingsFile)
@@ -633,6 +655,13 @@ func run(args []string) error {
 			SettingsPath: c.settingsFile,
 			Tracker:      tracker,
 			Policy:       curPol.Load,
+			ProfileFile:  filepath.Join(*apiDir, "profiles.json"),
+			SessionsChanged: func() {
+				if _, err := setPolicy(nil); err != nil {
+					log.Printf("signed-in devices: %v", err)
+				}
+			},
+			Event: prot.notice,
 			Apply: func(set *settings.Settings) error {
 				p, err := setPolicy(set)
 				if err == nil {
@@ -659,7 +688,13 @@ func run(args []string) error {
 				tzMu.Unlock()
 				return st
 			},
-			Protection: prot.report,
+			Protection: func() (api.Protection, []api.Event) {
+				pr, evs := prot.report()
+				if r, on := v6.Report(); on {
+					pr.IPv6 = ipv6Report(r)
+				}
+				return pr, evs
+			},
 			Gateway:    defaultGateway,
 			PageNames:  pageNames,
 			LookupMAC:  lookupARP,
@@ -709,6 +744,10 @@ func run(args []string) error {
 				return nil
 			},
 		})
+		c.sessionDevices = apiSrv.SessionDevices
+		if _, err := setPolicy(nil); err != nil { // with the devices signed in before a restart
+			log.Printf("signed-in devices: %v", err)
+		}
 	}
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -809,11 +848,18 @@ func run(args []string) error {
 		log.Printf("%d client labels from %s", lbls.Len(), c.labelsFile)
 	}
 	netArgs := strings.Fields(*networkArgs)
+	if apiSrv != nil && !hasFlag(netArgs, "profile-file") {
+		netArgs = append([]string{"-profile-file=" + filepath.Join(*apiDir, "profiles.json")}, netArgs...)
+	}
 	if apiSrv != nil && !hasFlag(netArgs, "allow-file") {
 		netArgs = append([]string{"-allow-file=" + filepath.Join(*apiDir, "allows.json")}, netArgs...)
 	}
 	if apiSrv != nil && *pageAddr != "" && len(pageNames) > 0 && !hasFlag(netArgs, "local-name") {
 		netArgs = append([]string{"-local-name=" + strings.Join(pageNames, ",")}, netArgs...)
+	}
+	if *networkMode != "off" && !ipv6Allowed(netArgs) {
+		v6Started = time.Now()
+		go v6.Run(ctx, uplinkIface, log.Printf)
 	}
 	if *networkMode != "off" {
 		netDone := make(chan struct{})
@@ -844,6 +890,30 @@ func run(args []string) error {
 	// another program flushes the ruleset) short.
 	ensure := time.NewTicker(time.Second)
 	defer ensure.Stop()
+	// Sign-in: hold new devices quickly, and let them go as soon as they
+	// sign in.
+	signinTick := time.NewTicker(2 * time.Second)
+	defer signinTick.Stop()
+	var signinKick <-chan struct{}
+	if apiSrv != nil {
+		signinKick = apiSrv.SignInKick()
+	}
+	syncSignIn := func(now time.Time) {
+		if apiSrv == nil {
+			return
+		}
+		held, peopleChanged := apiSrv.SyncSignIn()
+		if peopleChanged {
+			if _, err := setPolicy(nil); err != nil {
+				log.Printf("signed-in devices: %v", err)
+			}
+		}
+		if bt.setHeld(held) && fw != nil {
+			if err := bt.apply(fw, now); err != nil {
+				log.Printf("holding devices to sign in: %v", err)
+			}
+		}
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -941,11 +1011,19 @@ func run(args []string) error {
 					log.Printf("saving allowance state: %v", err)
 				}
 			}
+		case now := <-signinTick.C:
+			syncSignIn(now)
+		case <-signinKick:
+			syncSignIn(time.Now())
 		case now := <-tick.C:
 			if err := bridge.check(); err != nil {
 				return err
 			}
 			prot.heartbeat()
+			if !v6Started.IsZero() {
+				r, on := v6.Report()
+				checkIPv6(prot, r, on, now, now.Sub(v6Started))
+			}
 			if lastReset.Load().IsZero() {
 				settleReset()
 			}

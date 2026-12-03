@@ -68,6 +68,7 @@ func Main(args []string) {
 	blockVPN := flag.Bool("block-vpn", true, "block VPNs: WireGuard handshakes on any UDP port, default VPN/mesh protocol ports, VPN provider/tool domains, and commercial VPN server IP ranges (uses nftables)")
 	redirectDNS := flag.Bool("redirect-dns", true, "transparently redirect steered clients' port-53 DNS to this resolver (requires the resolver on :53; uses nftables)")
 	refresh := flag.Duration("refresh", 12*time.Hour, "how often to re-fetch domain and IP blocklists (0 disables)")
+	profileFile := flag.String("profile-file", "", "JSON file of devices held at FLTR's page to sign in, and guests (written by fltr's app API; reread when it changes)")
 	allowFile := flag.String("allow-file", "", "JSON file of domains a parent allowed for some devices (written by fltr's app API; reread when it changes)")
 	localName := flag.String("local-name", "", `answer these comma-separated names (e.g. "my.fltr.us,fltr.home") with this host's address, for FLTR's page`)
 	checkCSV := flag.String("check", "", "comma-separated domains or IPs: report whether the configured lists block each one and which lists include it, then exit (no steering)")
@@ -382,6 +383,11 @@ func Main(args []string) {
 			allows := filter.NewDeviceAllows(*allowFile)
 			go allows.Watch(5*time.Second, make(chan struct{}))
 			ss.SetAllowed(allows.Allowed)
+		}
+		if *profileFile != "" {
+			profiles := filter.NewProfiles(*profileFile)
+			go profiles.Watch(time.Second, make(chan struct{}))
+			ss.SetProfiles(profiles.Held, profiles.Guest)
 		}
 		if *localName != "" {
 			ifname := *iface

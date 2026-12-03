@@ -27,7 +27,9 @@ type SafeSearch struct {
 	blocklist  *Blocklist // optional; nil disables domain blocking
 	onBlock    func(Block)
 	allowed    func(client netip.Addr, name string) bool
-	localNames map[string]bool // e.g. "fltr.home.", answered with localAddr
+	held       func(client netip.Addr) bool // waiting to sign in: everything answers with localAddr
+	guest      func(client netip.Addr) bool // only the locked categories are blocked
+	localNames map[string]bool              // e.g. "fltr.home.", answered with localAddr
 	localAddr  func() netip.Addr
 	blockIPv6  bool // when true, answer AAAA with empty NODATA
 	stripECH   bool // when true, remove the ech param from HTTPS/SVCB answers
@@ -59,6 +61,13 @@ func (s *SafeSearch) SetOnBlock(f func(Block)) { s.onBlock = f }
 // SetAllowed sets a func reporting whether client may look up name although
 // a domain list blocks it (see DeviceAllows).
 func (s *SafeSearch) SetAllowed(f func(client netip.Addr, name string) bool) { s.allowed = f }
+
+// SetProfiles sets funcs reporting whether a client is held at FLTR's page
+// (every name it looks up answers with the local address) or a guest (only
+// the locked categories are blocked); see Profiles.
+func (s *SafeSearch) SetProfiles(held, guest func(client netip.Addr) bool) {
+	s.held, s.guest = held, guest
+}
 
 // SetLocalNames makes the resolver answer A queries for each of names
 // (e.g. "my.fltr.us", "fltr.home", "fltr.local") with addr's address,
@@ -193,20 +202,30 @@ func (s *SafeSearch) handler(w dns.ResponseWriter, r *dns.Msg) {
 		s.answerLocal(w, r, q)
 		return
 	}
+	if s.held != nil && s.held(remoteAddr(w.RemoteAddr())) {
+		s.answerHeld(w, r, q)
+		return
+	}
 
 	// Sinkhole blocked domains before anything else, unless a parent allowed
 	// the name for this device (reported too, so the block log shows it).
+	// A guest has only the locked categories blocked, and adult content
+	// stays blocked whatever a parent allowed.
 	if s.blocklist != nil {
 		if list, entry, blocked := s.blocklist.Source(q.Name); blocked {
 			client := remoteAddr(w.RemoteAddr())
+			locked := s.blocklist.Locked(q.Name)
+			guest := s.guest != nil && s.guest(client)
 			b := Block{Client: client, Name: strings.TrimSuffix(strings.ToLower(q.Name), "."), List: list, Entry: entry}
-			// Adult content stays blocked whatever a parent allowed.
-			if s.allowed != nil && !s.blocklist.Locked(q.Name) && s.allowed(client, q.Name) {
+			switch {
+			case guest && !locked:
+				// Not for a guest: answered as usual.
+			case s.allowed != nil && !locked && s.allowed(client, q.Name):
 				if s.onBlock != nil {
 					b.Allowed = true
 					s.onBlock(b)
 				}
-			} else {
+			default:
 				resp := new(dns.Msg)
 				resp.SetRcode(r, dns.RcodeNameError) // NXDOMAIN
 				_ = w.WriteMsg(resp)
@@ -248,6 +267,23 @@ func (s *SafeSearch) answerLocal(w dns.ResponseWriter, r *dns.Msg, q dns.Questio
 			Hdr: dns.RR_Header{Name: q.Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60},
 			A:   net.IP(addr.AsSlice()),
 		})
+	}
+	_ = w.WriteMsg(resp)
+}
+
+// answerHeld answers a device waiting to sign in: the local address for A,
+// so whatever it opens lands on FLTR's page, and nothing for other types.
+// Answers aren't cached, so the real ones come back as soon as it's in.
+func (s *SafeSearch) answerHeld(w dns.ResponseWriter, r *dns.Msg, q dns.Question) {
+	resp := new(dns.Msg)
+	resp.SetReply(r)
+	if s.localAddr != nil {
+		if addr := s.localAddr(); q.Qtype == dns.TypeA && addr.Is4() {
+			resp.Answer = append(resp.Answer, &dns.A{
+				Hdr: dns.RR_Header{Name: q.Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 0},
+				A:   net.IP(addr.AsSlice()),
+			})
+		}
 	}
 	_ = w.WriteMsg(resp)
 }

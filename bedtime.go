@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"log"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -39,6 +41,7 @@ type bedtimes struct {
 
 	// mu: apply runs from the usage tick and from the API, after a change.
 	mu       sync.Mutex
+	held     []net.HardwareAddr   // devices waiting to sign in: no internet either
 	counters map[string]uint64    // per MAC, the bytes tried during bedtime
 	logged   map[string]time.Time // per MAC, when a try was last logged
 	night    map[string]string    // per device, the night it was reported
@@ -88,6 +91,19 @@ func (b *bedtimes) devices(now time.Time, neighbors map[netip.Addr]net.HardwareA
 	return macs, addrs, users
 }
 
+// setHeld sets the devices held to sign in, which get no internet either,
+// and reports whether they changed (apply then puts them in effect).
+func (b *bedtimes) setHeld(held []net.HardwareAddr) bool {
+	slices.SortFunc(held, func(x, y net.HardwareAddr) int { return bytes.Compare(x, y) })
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if slices.EqualFunc(held, b.held, func(x, y net.HardwareAddr) bool { return bytes.Equal(x, y) }) {
+		return false
+	}
+	b.held = held
+	return true
+}
+
 // apply puts the devices at bedtime now into the firewall, and logs devices
 // that tried to go online during bedtime since the last call.
 func (b *bedtimes) apply(fw *firewall.Firewall, now time.Time) error {
@@ -98,6 +114,12 @@ func (b *bedtimes) apply(fw *firewall.Firewall, now time.Time) error {
 	defer b.mu.Unlock()
 	neighbors := netinfo.Neighbors()
 	macs, addrs, users := b.devices(now, neighbors)
+	// Devices held to sign in share the set; they aren't logged as bedtime.
+	for _, hw := range b.held {
+		if _, ok := users[hw.String()]; !ok {
+			macs = append(macs, hw)
+		}
+	}
 	if err := fw.SetCurfew(macs, addrs); err != nil {
 		return err
 	}
@@ -113,6 +135,9 @@ func (b *bedtimes) apply(fw *firewall.Firewall, now time.Time) error {
 		prev := b.counters[mac]
 		if n < prev {
 			prev = 0 // the set was refilled
+		}
+		if _, ok := users[mac]; !ok {
+			continue // held to sign in, not at bedtime
 		}
 		if n == prev || now.Sub(b.logged[mac]) < bedtimeLogEvery {
 			continue
