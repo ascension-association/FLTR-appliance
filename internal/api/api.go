@@ -791,6 +791,13 @@ type Device struct {
 
 // Seen records a flow from a client, for GET /devices.
 func (s *Server) Seen(ip netip.Addr, mac net.HardwareAddr, label, ja4, host string, t time.Time) {
+	// Only devices on the home network. A flow's first packet can be the
+	// server's reply when steering starts mid-conversation (the request
+	// went straight to the router), so the "client" is a server on the
+	// internet, with the router's MAC address.
+	if !s.cfg.Home(ip.Unmap()) {
+		return
+	}
 	d := Device{IP: ip.Unmap().String(), Label: label, JA4: ja4, Host: host, LastSeen: t}
 	key := d.IP
 	if mac != nil {

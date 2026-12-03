@@ -334,7 +334,13 @@ func TestDevices(t *testing.T) {
 	mac, _ := net.ParseMAC("02:00:00:00:00:01")
 	f.srv.Seen(netip.MustParseAddr("192.168.1.10"), mac, "Chrome", "t13d_x_y", "www.youtube.com", f.now)
 	f.srv.Seen(netip.MustParseAddr("192.168.1.10"), mac, "", "", "dns.google", f.now.Add(time.Second))
+	home := f.srv.cfg.Home
+	f.srv.cfg.Home = func(ip netip.Addr) bool { return home(ip) || ip.String() == "10.9.9.9" }
 	f.srv.Seen(netip.MustParseAddr("10.9.9.9"), nil, "", "", "", f.now.Add(2*time.Second))
+	// A server on the internet, first seen by its reply (steering started
+	// mid-conversation): not a device.
+	router, _ := net.ParseMAC("74:da:88:1c:a4:20")
+	f.srv.Seen(netip.MustParseAddr("8.8.8.8"), router, "", "", "api.github.com", f.now.Add(3*time.Second))
 
 	var ds []Device
 	f.do("GET", "/api/v1/devices", "", &ds)

@@ -50,6 +50,9 @@ func newSigninFixture(t *testing.T) *signinFixture {
 	f.srv.signin.profilePath = f.profiles
 	f.srv.cfg.SessionsChanged = func() { f.changes++ }
 	f.srv.cfg.Event = func(kind, msg string) { f.events = append(f.events, kind+": "+msg) }
+	// A one-cable appliance: the router's network (192.168.0.0/24) is home.
+	home, uplink := testHome().Contains, netip.MustParsePrefix("192.168.0.0/24")
+	f.srv.cfg.Home = func(ip netip.Addr) bool { return home(ip) || uplink.Contains(ip) }
 	for _, call := range []struct{ method, path, body string }{
 		{"PUT", "/api/v1/users/kid", `{"allowance_seconds": 3600}`},
 		{"PUT", "/api/v1/users/kid/pin", `{"pin": "1234"}`},
