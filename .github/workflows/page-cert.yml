@@ -1,0 +1,125 @@
+# Keeps a publicly trusted certificate for my.fltr.us (FLTR's page on every
+# box) on the page-cert branch, where boxes fetch it (see pagecert.go):
+#
+#   my.fltr.us.crt      the certificate chain (public)
+#   my.fltr.us.key.age  its private key, encrypted to keys/page-cert.recipient;
+#                       only boxes hold the matching key, built into the image
+#
+# Let's Encrypt checks that we own fltr.us with a TXT record, added and removed
+# through DreamHost's DNS API (secret DREAMHOST_API_KEY: DNS Full Access, all
+# else No Access). Every certificate gets a fresh key. The certificate is for
+# my.fltr.us alone, never *.fltr.us: every box holds its key.
+#
+# Weekly, it renews once fewer than 30 days are left. Run it by hand to:
+# - test against Let's Encrypt's staging CA (staging: nothing is published), or
+# - replace the certificate now (force), e.g. if its key got out.
+name: my.fltr.us certificate
+on:
+  schedule:
+    - cron: "41 7 * * 1"
+  workflow_dispatch:
+    inputs:
+      staging:
+        description: "Use Let's Encrypt's staging CA (a test: nothing is published)"
+        type: boolean
+        default: true
+      force:
+        description: "Replace the certificate even if it isn't due"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency: page-cert
+
+env:
+  DOMAIN: my.fltr.us
+  BRANCH: page-cert
+  LEGO_VERSION: v5.8.2
+  # 1.3.0 or newer: keys/page-cert.recipient is a post-quantum age key.
+  AGE_VERSION: v1.3.2
+
+jobs:
+  renew:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Is a new certificate due?
+        id: due
+        run: |
+          if [ "${{ inputs.staging }}" = "true" ] || [ "${{ inputs.force }}" = "true" ]; then
+            echo "due=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if git show "origin/$BRANCH:$DOMAIN.crt" > current.crt 2>/dev/null &&
+             openssl x509 -in current.crt -noout -checkend $((30 * 86400)); then
+            openssl x509 -in current.crt -noout -subject -enddate
+            echo "Not due: more than 30 days left."
+            echo "due=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "due=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-go@v5
+        if: steps.due.outputs.due == 'true'
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Install lego and age
+        if: steps.due.outputs.due == 'true'
+        run: |
+          go install "github.com/go-acme/lego/v5/cmd/lego@$LEGO_VERSION"
+          go install "filippo.io/age/cmd/age@$AGE_VERSION"
+
+      - name: Get a certificate
+        if: steps.due.outputs.due == 'true'
+        env:
+          DREAMHOST_API_KEY: ${{ secrets.DREAMHOST_API_KEY }}
+          # DreamHost's DNS can take a while to publish the TXT record.
+          DREAMHOST_PROPAGATION_TIMEOUT: "3600"
+          DREAMHOST_POLLING_INTERVAL: "60"
+        run: |
+          server=letsencrypt
+          [ "${{ inputs.staging }}" = "true" ] && server=letsencrypt-staging
+          # A fresh account and key each time: nothing to keep between runs.
+          lego run \
+            --server "$server" \
+            --accept-tos \
+            --email contact@fltr.us \
+            --key-type ec256 \
+            --dns dreamhost \
+            --domains "$DOMAIN" \
+            --path "$RUNNER_TEMP/lego"
+          crt="$RUNNER_TEMP/lego/certificates/$DOMAIN.crt"
+          openssl x509 -in "$crt" -noout -subject -issuer -startdate -enddate -ext subjectAltName
+
+      - name: Publish for boxes
+        if: steps.due.outputs.due == 'true' && inputs.staging != true
+        run: |
+          src="$RUNNER_TEMP/lego/certificates"
+          out="$RUNNER_TEMP/out"
+          mkdir -p "$out"
+          cp "$src/$DOMAIN.crt" "$out/$DOMAIN.crt"
+          age -R keys/page-cert.recipient -o "$out/$DOMAIN.key.age" "$src/$DOMAIN.key"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git rev-parse --verify --quiet "origin/$BRANCH" >/dev/null; then
+            git worktree add "$RUNNER_TEMP/pub" "origin/$BRANCH"
+            git -C "$RUNNER_TEMP/pub" switch -c "$BRANCH"
+          else
+            git worktree add --orphan -b "$BRANCH" "$RUNNER_TEMP/pub"
+          fi
+          cp "$out/$DOMAIN.crt" "$out/$DOMAIN.key.age" "$RUNNER_TEMP/pub/"
+          cd "$RUNNER_TEMP/pub"
+          git add "$DOMAIN.crt" "$DOMAIN.key.age"
+          git commit -m "$DOMAIN: certificate until $(openssl x509 -in "$DOMAIN.crt" -noout -enddate | cut -d= -f2)"
+          git push origin "$BRANCH"
+
+      - name: Remove the private key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/lego"
