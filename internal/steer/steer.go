@@ -42,6 +42,10 @@ type Steerer struct {
 	targets []*Target
 	every   time.Duration
 
+	// Seen, if set, is told every client this steers or hears announce
+	// itself (see Known).
+	Seen func(ip netip.Addr, mac net.HardwareAddr)
+
 	client *arp.Client
 	// write sends an ARP packet; it is client.WriteTo except in tests.
 	write func(p *arp.Packet, to net.HardwareAddr) error
@@ -146,6 +150,18 @@ func (s *Steerer) Add(ip netip.Addr, mac net.HardwareAddr) bool {
 	return true
 }
 
+func (s *Steerer) seen(ip netip.Addr, mac net.HardwareAddr) {
+	if s.Seen != nil {
+		s.Seen(ip, mac)
+	}
+}
+
+func (s *Steerer) isTarget(ip netip.Addr) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.find(ip) != nil
+}
+
 // manageable reports whether ip is a client address on this subnet.
 func (s *Steerer) manageable(ip netip.Addr) bool {
 	ip = ip.Unmap()
@@ -180,7 +196,9 @@ func (s *Steerer) Watch() {
 		if p.SenderIP.IsUnspecified() {
 			continue
 		}
-		s.Add(p.SenderIP, p.SenderHardwareAddr)
+		if s.Add(p.SenderIP, p.SenderHardwareAddr) || s.isTarget(p.SenderIP) {
+			s.seen(p.SenderIP, p.SenderHardwareAddr)
+		}
 	}
 }
 

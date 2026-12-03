@@ -69,6 +69,7 @@ func Main(args []string) {
 	redirectDNS := flag.Bool("redirect-dns", true, "transparently redirect steered clients' port-53 DNS to this resolver (requires the resolver on :53; uses nftables)")
 	refresh := flag.Duration("refresh", 12*time.Hour, "how often to re-fetch domain and IP blocklists (0 disables)")
 	profileFile := flag.String("profile-file", "", "JSON file of devices held at FLTR's page to sign in, and guests (written by fltr's app API; reread when it changes)")
+	clientsFile := flag.String("clients-file", "", "with -targets=all, JSON file remembering the clients steered, so a restart steers them again at once, even those that don't answer the scan (e.g. sleeping phones)")
 	allowFile := flag.String("allow-file", "", "JSON file of domains a parent allowed for some devices (written by fltr's app API; reread when it changes)")
 	localName := flag.String("local-name", "", `answer these comma-separated names (e.g. "my.fltr.us,fltr.home") with this host's address, for FLTR's page`)
 	checkCSV := flag.String("check", "", "comma-separated domains or IPs: report whether the configured lists block each one and which lists include it, then exit (no steering)")
@@ -458,6 +459,24 @@ func Main(args []string) {
 		select {}
 	}
 
+	// Clients steered before a restart, steered again at once whether or not
+	// they answered the scan just now (the scan's answer wins).
+	var known *steer.Known
+	if all && *clientsFile != "" {
+		known = steer.LoadKnown(*clientsFile)
+		answered := map[netip.Addr]bool{}
+		for _, c := range discovered {
+			answered[c.IP] = true
+			known.Saw(c.IP, c.MAC)
+		}
+		for _, c := range known.Targets() {
+			if !answered[c.IP] && c.IP != gwIP {
+				discovered = append(discovered, c)
+				log.Printf("steer: steering %s (%s) again from before the restart", c.IP, c.MAC)
+			}
+		}
+	}
+
 	s, err := steer.New(steer.Config{
 		Interface: *iface,
 		Gateway:   gwIP,
@@ -468,6 +487,21 @@ func Main(args []string) {
 		log.Fatalf("steer: %v", err)
 	}
 	defer s.Close()
+	if known != nil {
+		s.Seen = known.Saw
+		if err := known.Save(); err != nil {
+			log.Printf("steer: saving clients: %v", err)
+		}
+		go func() {
+			t := time.NewTicker(time.Minute)
+			defer t.Stop()
+			for range t.C {
+				if err := known.Save(); err != nil {
+					log.Printf("steer: saving clients: %v", err)
+				}
+			}
+		}()
+	}
 
 	if all {
 		// Steer hosts that join later too: at once when they announce
@@ -478,13 +512,19 @@ func Main(args []string) {
 				t := time.NewTicker(*rescan)
 				defer t.Stop()
 				for range t.C {
-					found, err := steer.DiscoverClients(*iface, gwIP, 0)
+					// A second per address: a dozing phone answers late,
+					// since Wi-Fi holds broadcasts for it, and nothing
+					// waits on this background scan.
+					found, err := steer.DiscoverClients(*iface, gwIP, time.Second)
 					if err != nil {
 						log.Printf("rescan: %v", err)
 						continue
 					}
 					for _, c := range found {
 						s.Add(c.IP, c.MAC)
+						if known != nil {
+							known.Saw(c.IP, c.MAC)
+						}
 					}
 				}
 			}()

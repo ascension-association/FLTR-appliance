@@ -853,6 +853,9 @@ func run(args []string) error {
 		log.Printf("%d client labels from %s", lbls.Len(), c.labelsFile)
 	}
 	netArgs := strings.Fields(*networkArgs)
+	if apiSrv != nil && !hasFlag(netArgs, "clients-file") {
+		netArgs = append([]string{"-clients-file=" + filepath.Join(*apiDir, "steered.json")}, netArgs...)
+	}
 	if apiSrv != nil && !hasFlag(netArgs, "profile-file") {
 		netArgs = append([]string{"-profile-file=" + filepath.Join(*apiDir, "profiles.json")}, netArgs...)
 	}
