@@ -109,6 +109,12 @@ type Event struct {
 	// RequestID is the request (GET /requests) a kind "request" event is
 	// about.
 	RequestID string `json:"request_id,omitempty"`
+	// For kind "night_activity", one event per person per night, updated
+	// as the night goes on: the person, how many minutes their devices were
+	// busy online between From and To, and which devices (by name).
+	User    string   `json:"user,omitempty"`
+	Minutes int      `json:"minutes,omitempty"`
+	Devices []string `json:"devices,omitempty"`
 }
 
 // activeWindow is how recent a device's traffic must be to count in

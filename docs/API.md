@@ -254,8 +254,12 @@ remember the last `id` it showed and notify about newer ones. `kind` is a
 to the router, so FLTR keeps steering all of them; the next one comes only
 after the box has been in bridge mode again), `request` (someone asked for
 something on FLTR's page; `request_id` names it in `GET /requests`),
-`night_activity` (a person's device without a bedtime moved over 1 MB in a
-minute between 10 PM and 5 AM, box time; once a night per device), or
+`night_activity` (a person without a bedtime was online late at night:
+one of their devices moved over 1 MB in a minute between 10 PM and 5 AM,
+box time. One event per person per night, which keeps its `id` and `time`
+but grows as the night goes on: `user` is the person, `minutes` how many
+minutes they were online between `from` and `to`, `devices` the names of
+the devices, and `message` sums it up), or
 `signin` (someone signed in a new device as a person on FLTR's page),
 `pin_locked` (5 wrong PINs for a person: signing in as them is locked for
 15 minutes), `ipv6` (the router has offered IPv6 for 2 minutes; the message counts the

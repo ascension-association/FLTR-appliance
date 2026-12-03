@@ -3,7 +3,6 @@ package main
 import (
 	"net"
 	"net/netip"
-	"strings"
 	"testing"
 	"time"
 
@@ -57,18 +56,64 @@ func TestNightActivity(t *testing.T) {
 	b, prot, phoenix := testBedtimes(t)
 	moved := map[[2]string]int64{
 		{"bob", "mac aa:bb:cc:dd:ee:02"}:   5 << 20, // busy, no bedtime
+		{"bob", "mac aa:bb:cc:dd:ee:03"}:   2 << 20, // his other device, unnamed
 		{"alice", "mac aa:bb:cc:dd:ee:01"}: 5 << 20, // has a bedtime: blocked already
 		{"", "ip 192.168.1.31"}:            9 << 20, // nobody's (a TV)
 	}
+	quiet := map[[2]string]int64{{"bob", "mac aa:bb:cc:dd:ee:02"}: 10 << 10}
 	b.busy(time.Date(2026, 11, 28, 20, 0, 0, 0, phoenix), moved) // evening: fine
-	b.busy(time.Date(2026, 11, 29, 2, 14, 0, 0, phoenix), moved)
-	b.busy(time.Date(2026, 11, 29, 3, 0, 0, 0, phoenix), moved) // same night: once
+	b.busy(time.Date(2026, 11, 28, 23, 4, 0, 0, phoenix), moved)
 	_, evs := prot.report()
-	if len(evs) != 1 || evs[0].Kind != eventNight || !strings.Contains(evs[0].Message, "Bob's iPad was busy online at 2:14 AM (5 MB") {
+	if len(evs) != 1 || evs[0].Kind != eventNight || evs[0].User != "bob" ||
+		evs[0].Message != "Bob was online late at night, at 11:04 PM, on iPad." {
 		t.Fatalf("events = %+v", evs)
 	}
+	// Two devices in one minute count once; quiet minutes don't count.
+	for m := 5; m < 50; m++ {
+		mv := moved
+		if m%2 == 0 {
+			mv = quiet
+		}
+		b.busy(time.Date(2026, 11, 28, 23, m, 30, 0, phoenix), mv)
+	}
+	b.busy(time.Date(2026, 11, 29, 1, 18, 0, 0, phoenix), moved)  // after midnight: the same night
+	b.busy(time.Date(2026, 11, 29, 1, 18, 40, 0, phoenix), moved) // the same minute again
+	_, evs = prot.report()
+	if len(evs) != 1 {
+		t.Fatalf("one night, %d events: %+v", len(evs), evs)
+	}
+	e := evs[0]
+	if e.Minutes != 25 || e.Message != "Bob was online late at night for 25 minutes, between 11:04 PM and 1:19 AM, on iPad." {
+		t.Errorf("event = %+v", e)
+	}
+	if e.ID != 1 {
+		t.Errorf("updating the event changed its ID to %d", e.ID)
+	}
 	b.busy(time.Date(2026, 11, 29, 23, 0, 0, 0, phoenix), moved) // the next night
-	if _, evs := prot.report(); len(evs) != 2 {
-		t.Errorf("the next night wasn't reported: %+v", evs)
+	if _, evs := prot.report(); len(evs) != 2 || evs[0].Minutes != 1 {
+		t.Errorf("the next night wasn't its own: %+v", evs)
+	}
+}
+
+func TestNightActivityRestart(t *testing.T) {
+	dir := t.TempDir()
+	_, _, phoenix := testBedtimes(t)
+	moved := map[[2]string]int64{{"bob", "mac aa:bb:cc:dd:ee:02"}: 5 << 20}
+	for i := range 2 { // FLTR restarts between the two minutes
+		b, _, _ := testBedtimes(t)
+		b.prot = newProtection(dir, time.Now)
+		b.busy(time.Date(2026, 11, 29, 2, 10+i, 0, 0, phoenix), moved)
+	}
+	_, evs := newProtection(dir, time.Now).report()
+	if len(evs) != 1 || evs[0].Minutes != 2 {
+		t.Errorf("events after a restart = %+v", evs)
+	}
+}
+
+func TestMinutes(t *testing.T) {
+	for n, want := range map[int]string{1: "1 minute", 45: "45 minutes", 60: "1 hour", 80: "1 hour 20 minutes", 121: "2 hours 1 minute"} {
+		if got := minutes(n); got != want {
+			t.Errorf("minutes(%d) = %q, want %q", n, got, want)
+		}
 	}
 }

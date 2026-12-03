@@ -235,6 +235,28 @@ func (p *protection) addLocked(e api.Event) {
 		p.events = slices.Clone(p.events[len(p.events)-maxEvents:])
 	}
 	log.Printf("protection event: %s: %s", e.Kind, e.Message)
+	p.saveLocked()
+}
+
+// update changes the newest event of kind that match accepts, keeping its
+// ID and time (so the app doesn't alert about it again), or adds a new one
+// that update fills in.
+func (p *protection) update(kind string, match func(api.Event) bool, update func(*api.Event)) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for i := len(p.events) - 1; i >= 0; i-- {
+		if p.events[i].Kind == kind && match(p.events[i]) {
+			update(&p.events[i])
+			p.saveLocked()
+			return
+		}
+	}
+	e := api.Event{Kind: kind}
+	update(&e)
+	p.addLocked(e)
+}
+
+func (p *protection) saveLocked() {
 	if p.dir == "" {
 		return
 	}
