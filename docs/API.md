@@ -161,6 +161,7 @@ Android 9 and later, HTTPS needs no network security config change.
 
 ```json
 {
+  "version": "0.2.25",
   "mode": "queue",
   "fail_closed": true,
   "protocols": ["YouTube", "YouTubeUpload", "YouTubeKids"],
@@ -197,6 +198,8 @@ Android 9 and later, HTTPS needs no network security config change.
   ]
 }
 ```
+
+`version` is fltr's release (missing before 0.2.25).
 
 `last_reset` is when the box was last reset to factory settings with its
 RST button (see [Factory reset](../README.md#factory-reset)). It is

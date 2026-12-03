@@ -31,7 +31,7 @@ func TestTimeZone(t *testing.T) {
 	for _, e := range f.audits {
 		trail = append(trail, e.Detail)
 	}
-	want := []string{"timezone changed from the box's own to America/Denver", "timezone changed from America/Denver to the box's own"}
+	want := []string{"timezone changed from the appliance's own to America/Denver", "timezone changed from America/Denver to the appliance's own"}
 	if len(trail) != 2 || trail[0] != want[0] || trail[1] != want[1] {
 		t.Errorf("audit trail = %q, want %q", trail, want)
 	}

@@ -45,7 +45,8 @@ import (
 
 // Status is the part of GET /status that the caller knows about.
 type Status struct {
-	Mode       string    `json:"mode"` // "queue" or "log"
+	Version    string    `json:"version"` // fltr's release, e.g. "0.2.25"
+	Mode       string    `json:"mode"`    // "queue" or "log"
 	FailClosed bool      `json:"fail_closed"`
 	Protocols  []string  `json:"protocols"`
 	Started    time.Time `json:"started"`

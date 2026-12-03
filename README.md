@@ -72,7 +72,8 @@ come from its build stage.
    connection.
 
 To ship to a fleet, use `ramekin publish` and `ramekin promote` as for any
-Ramekin app. A release that fails `fltr health` (for example, because the
+Ramekin app. First set `version` in [version.go](version.go) to the version
+you'll publish: the app shows it, and ramekin doesn't pass it into the build. A release that fails `fltr health` (for example, because the
 kernel can't run it in queue mode) is rolled back on its own.
 
 ## Configuring FLTR

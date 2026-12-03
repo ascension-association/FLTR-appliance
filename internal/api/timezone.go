@@ -66,10 +66,10 @@ func (s *Server) putTimeZone(w http.ResponseWriter, r *http.Request) {
 	}
 	from, to := cur.TimeZone, name
 	if from == "" {
-		from = "the box's own"
+		from = "the appliance's own"
 	}
 	if to == "" {
-		to = "the box's own"
+		to = "the appliance's own"
 	}
 	s.audit(r, blocklog.ChangeTimeZone, "", "timezone changed from "+from+" to "+to)
 	writeJSON(w, http.StatusOK, s.cfg.Status())

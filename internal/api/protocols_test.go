@@ -68,14 +68,14 @@ func TestProtocols(t *testing.T) {
 		t.Fatalf("a refused PUT changed the protocols to %v", f.protocols)
 	}
 
-	// null goes back to the box's default.
+	// null goes back to the appliance's default.
 	if code := f.do("PUT", "/api/v1/protocols", `{"protocols": null}`, &got); code != http.StatusOK {
 		t.Fatalf("PUT null: %d", code)
 	}
 	if got.Custom || !slices.Equal(f.protocols, got.Default) {
 		t.Fatalf("after reset: body %+v, in effect %v", got, f.protocols)
 	}
-	if n := len(f.audits); n != 2 || !strings.HasPrefix(f.audits[1].Detail, "back to the box's default") {
+	if n := len(f.audits); n != 2 || !strings.HasPrefix(f.audits[1].Detail, "back to the appliance's default") {
 		t.Fatalf("audit after reset = %+v (refused PUTs mustn't be recorded)", f.audits)
 	}
 	if set, _ := settings.Load(filepath.Join(f.dir, "api", "settings.json")); set.Protocols != nil {

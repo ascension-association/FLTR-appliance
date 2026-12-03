@@ -257,6 +257,10 @@ func groupName(g string) string {
 
 func main() {
 	log.SetFlags(0)
+	if len(os.Args) > 1 && (os.Args[1] == "version" || os.Args[1] == "-version" || os.Args[1] == "--version") {
+		fmt.Println("fltr", version)
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "protocols" {
 		if err := protocols(os.Args[2:]); err != nil {
 			log.Fatal(err)
@@ -677,6 +681,7 @@ func run(args []string) error {
 			},
 			Status: func() api.Status {
 				st := api.Status{
+					Version:    version,
 					Mode:       fw.Mode().String(),
 					FailClosed: !*failOpen && fw.Mode() == firewall.ModeQueue,
 					Protocols:  *curProtos.Load(),

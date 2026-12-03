@@ -153,7 +153,7 @@ func protocolChange(old, new []string, reset bool) string {
 	}
 	var parts []string
 	if reset {
-		parts = append(parts, "back to the box's default")
+		parts = append(parts, "back to the appliance's default")
 	}
 	if len(added) > 0 {
 		parts = append(parts, "now manages "+strings.Join(added, ", "))
