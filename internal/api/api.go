@@ -193,8 +193,10 @@ type Server struct {
 
 	mu sync.Mutex // serializes changes to settings and the tracker
 
-	seenMu sync.Mutex
-	seen   map[string]*Device
+	seenMu    sync.Mutex
+	seen      map[string]*Device
+	seenPath  string // devices.json in the API directory; "" keeps them in memory
+	seenDirty bool
 
 	failMu sync.Mutex
 	fails  map[netip.Addr]*failWindow
@@ -241,6 +243,10 @@ func New(cfg Config) *Server {
 		sessDir = filepath.Dir(cfg.SettingsPath)
 	}
 	s.signin = newSignin(sessDir, cfg.ProfileFile)
+	if sessDir != "" {
+		s.seenPath = filepath.Join(sessDir, "devices.json")
+		s.loadSeen()
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/status", s.status)
 	mux.HandleFunc("GET /api/v1/users", s.listUsers)
@@ -783,6 +789,9 @@ type Device struct {
 	// Router is true for the home network's router (this host's default
 	// gateway), which the app shows but doesn't offer to manage.
 	Router bool `json:"router,omitempty"`
+	// Active: FLTR saw its traffic within the last 15 minutes. Devices are
+	// listed for 30 days after they were last seen, across restarts.
+	Active bool `json:"active"`
 	// Held: waiting to sign in on FLTR's page, with no internet. Session
 	// is the sign-in it belongs to (GET /sessions), if any.
 	Held    bool   `json:"held,omitempty"`
@@ -823,14 +832,86 @@ func (s *Server) Seen(ip netip.Addr, mac net.HardwareAddr, label, ja4, host stri
 		delete(s.seen, oldest)
 	}
 	s.seen[key] = &d
+	s.seenDirty = true
+}
+
+// seenFor is how long a device stays listed after it was last seen.
+const seenFor = 30 * 24 * time.Hour
+
+// loadSeen reads the devices seen before a restart.
+func (s *Server) loadSeen() {
+	b, err := os.ReadFile(s.seenPath)
+	if err != nil {
+		return
+	}
+	var ds []Device
+	if err := json.Unmarshal(b, &ds); err != nil {
+		log.Printf("api: %s: %v (starting over)", s.seenPath, err)
+		return
+	}
+	now := s.cfg.Now()
+	for _, d := range ds {
+		if d.IP == "" || now.Sub(d.LastSeen) > seenFor {
+			continue
+		}
+		key := d.IP
+		if d.MAC != "" {
+			key = d.MAC
+		}
+		// Only what Seen records; the rest is worked out when listed.
+		d := Device{IP: d.IP, MAC: d.MAC, Label: d.Label, JA4: d.JA4, Host: d.Host, LastSeen: d.LastSeen}
+		s.seen[key] = &d
+	}
+}
+
+// SaveSeen writes the devices seen, if they changed, dropping those not
+// seen for 30 days, so they're listed across restarts. fltr calls it now
+// and then: Seen runs for every new flow.
+func (s *Server) SaveSeen() {
+	if s.seenPath == "" {
+		return
+	}
+	now := s.cfg.Now()
+	s.seenMu.Lock()
+	if !s.seenDirty {
+		s.seenMu.Unlock()
+		return
+	}
+	ds := make([]Device, 0, len(s.seen))
+	for k, d := range s.seen {
+		if now.Sub(d.LastSeen) > seenFor {
+			delete(s.seen, k)
+			continue
+		}
+		ds = append(ds, *d)
+	}
+	s.seenDirty = false
+	s.seenMu.Unlock()
+	sort.Slice(ds, func(i, j int) bool { return ds[i].LastSeen.After(ds[j].LastSeen) })
+	b, err := json.Marshal(ds)
+	if err == nil {
+		tmp := s.seenPath + ".tmp"
+		if err = os.WriteFile(tmp, b, 0o600); err == nil {
+			err = os.Rename(tmp, s.seenPath)
+		}
+	}
+	if err != nil {
+		log.Printf("api: saving devices: %v", err)
+	}
 }
 
 func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
 	p := s.cfg.Policy()
 	s.seenMu.Lock()
+	now := s.cfg.Now()
 	ds := make([]Device, 0, len(s.seen))
 	for _, d := range s.seen {
-		ds = append(ds, *d)
+		if now.Sub(d.LastSeen) > seenFor {
+			continue
+		}
+		dev := *d
+		dev.Active = now.Sub(d.LastSeen) <= activeWindow
+		ds = append(ds, dev)
 	}
 	s.seenMu.Unlock()
 	for i := range ds {

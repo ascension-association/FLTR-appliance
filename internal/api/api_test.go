@@ -640,3 +640,36 @@ func TestNames(t *testing.T) {
 		}
 	}
 }
+
+func TestDevicesKeptForThirtyDays(t *testing.T) {
+	f := newFixture(t)
+	phone, _ := net.ParseMAC("5c:33:7b:e1:50:a6")
+	laptop, _ := net.ParseMAC("fc:34:97:e2:68:1f")
+	f.srv.Seen(netip.MustParseAddr("192.168.1.30"), phone, "", "", "", f.now.Add(-2*time.Hour))
+	f.srv.Seen(netip.MustParseAddr("192.168.1.31"), laptop, "", "", "", f.now.Add(-time.Minute))
+	f.srv.SaveSeen()
+
+	// After a restart: both listed, only the laptop active.
+	srv2 := New(f.srv.cfg)
+	var ds []Device
+	r := httptest.NewRequest("GET", "/api/v1/devices", nil)
+	r.RemoteAddr = "192.168.1.50:40000"
+	r.Header.Set("Authorization", "Bearer "+f.token)
+	w := httptest.NewRecorder()
+	srv2.Handler().ServeHTTP(w, r)
+	if err := json.Unmarshal(w.Body.Bytes(), &ds); err != nil {
+		t.Fatal(err)
+	}
+	if len(ds) != 2 || ds[0].MAC != laptop.String() || !ds[0].Active || ds[1].Active {
+		t.Fatalf("after a restart = %+v", ds)
+	}
+
+	// 31 days later the phone is gone; seen again, it's back and active.
+	f.now = f.now.Add(31 * 24 * time.Hour)
+	f.srv.Seen(netip.MustParseAddr("192.168.1.31"), laptop, "", "", "", f.now)
+	ds = nil
+	f.do("GET", "/api/v1/devices", "", &ds)
+	if len(ds) != 1 || ds[0].MAC != laptop.String() || !ds[0].Active {
+		t.Errorf("a month later = %+v", ds)
+	}
+}

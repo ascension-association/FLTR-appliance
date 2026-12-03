@@ -926,6 +926,9 @@ func run(args []string) error {
 		select {
 		case <-ctx.Done():
 			log.Printf("shutting down")
+			if apiSrv != nil {
+				apiSrv.SaveSeen()
+			}
 			return nil
 		case <-ensure.C:
 			if reinstalled, err := fw.Ensure(); err != nil {
@@ -1037,6 +1040,7 @@ func run(args []string) error {
 			}
 			if apiSrv != nil {
 				apiSrv.SyncAllows() // devices' addresses change, and allows expire
+				apiSrv.SaveSeen()   // listed for 30 days, across restarts
 			}
 			eng.Expire(now)
 			rmt, smt := modTime(c.rulesFile), modTime(c.settingsFile)

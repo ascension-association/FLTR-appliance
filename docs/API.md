@@ -161,7 +161,7 @@ Android 9 and later, HTTPS needs no network security config change.
 
 ```json
 {
-  "version": "0.2.28",
+  "version": "0.2.29",
   "mode": "queue",
   "fail_closed": true,
   "protocols": ["YouTube", "YouTubeUpload", "YouTubeKids"],
@@ -394,8 +394,10 @@ object, which has `bedtime` (`from`, `to`) when set, `bedtime_now`, and
 
 ### `GET /api/v1/devices`
 
-Lists clients FLTR has seen since it started, newest first, at most 512.
-This helps the app pick devices for a user.
+Lists the devices on the home network FLTR has seen in the last 30 days
+(kept across restarts), most recently seen first, at most 512. `active` is
+true for those seen in the last 15 minutes. This helps the app pick devices
+for a user.
 
 ```json
 [
@@ -405,6 +407,7 @@ This helps the app pick devices for a user.
     "client_label": "Chrome (QUIC)",
     "ja4": "q13d0313h3_55b375c5d22e_4156cdf64688",
     "host": "www.youtube.com",
+    "active": true,
     "last_seen": "2026-10-12T14:59:31Z",
     "user": "alice",
     "rule": "mac aa:bb:cc:dd:ee:01",
