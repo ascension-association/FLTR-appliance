@@ -73,7 +73,7 @@ jobs:
       - name: Install lego and age
         if: steps.due.outputs.due == 'true'
         run: |
-          go install "github.com/go-acme/lego/v5/cmd/lego@$LEGO_VERSION"
+          go install "github.com/go-acme/lego/v5@$LEGO_VERSION"
           go install "filippo.io/age/cmd/age@$AGE_VERSION"
 
       - name: Get a certificate
