@@ -250,7 +250,7 @@ func (s *Server) recentBlocks(d pageDevice) []pageBlock {
 	index := map[string]int{}
 	for i := len(es) - 1; i >= 0; i-- {
 		e := es[i]
-		if e.Reason == blocklog.ReasonAllowed || e.Reason == blocklog.ReasonChange || !sameDevice(e.Client, e.MAC, d.IP.String(), d.MAC) {
+		if e.Routine || e.Reason == blocklog.ReasonAllowed || e.Reason == blocklog.ReasonChange || !sameDevice(e.Client, e.MAC, d.IP.String(), d.MAC) {
 			continue
 		}
 		b := blockView(e)

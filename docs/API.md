@@ -161,7 +161,7 @@ Android 9 and later, HTTPS needs no network security config change.
 
 ```json
 {
-  "version": "0.2.29",
+  "version": "0.2.30",
   "mode": "queue",
   "fail_closed": true,
   "protocols": ["YouTube", "YouTubeUpload", "YouTubeKids"],
@@ -656,6 +656,13 @@ Lists that block all day in the background, without anyone noticing, aren't
 logged: ads and trackers (OISD), device and app tracking (HaGeZi's native
 tracker lists) and pop-up ads. `fltr network -check=<domain>` still shows
 every list that has a domain.
+
+`routine` is true for blocks nobody asked for, such as a browser or phone
+checking on its own for an encrypted DNS resolver (Google, Cloudflare,
+OpenDNS, Quad9): blocked on purpose so devices keep using FLTR's DNS, and
+worth keeping in the log, but not worth telling a parent about. Apps
+should leave them out of alerts and notifications. It's worked out when
+the log is read, so older entries have it too; FLTR's page leaves them out.
 
 ### `GET /api/v1/requests` and `POST /api/v1/requests/{id}`
 

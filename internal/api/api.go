@@ -1118,6 +1118,7 @@ func readBlocks(path string, since time.Time, user string, limit int) ([]blocklo
 		if !e.Time.After(since) || (user != "" && e.User != user) {
 			continue
 		}
+		e.Routine = blocklog.IsRoutine(e)
 		es = append(es, e)
 	}
 	if len(es) > limit {

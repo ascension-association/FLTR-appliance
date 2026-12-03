@@ -45,6 +45,10 @@ type Entry struct {
 	// phone that changed it; Host the site, if any.
 	Change string `json:"change,omitempty"`
 	Detail string `json:"detail,omitempty"`
+	// Routine: a block nobody asked for, worth keeping but not telling a
+	// parent about, such as a browser checking for encrypted DNS (see
+	// IsRoutine). Set when the log is read, so older entries get it too.
+	Routine bool `json:"routine,omitempty"`
 }
 
 // ReasonBedtime is Entry.Reason for a device that tried to go online during
