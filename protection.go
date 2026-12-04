@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ascension-association/FLTR-appliance/internal/api"
+	"github.com/ascension-association/FLTR-appliance/internal/atomicfile"
 )
 
 // Protection states, as GET /status reports them (see api.Protection).
@@ -297,9 +298,5 @@ func roughly(d time.Duration) string {
 }
 
 func writeFileAtomic(path string, b []byte) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return atomicfile.Write(path, b, 0o600)
 }

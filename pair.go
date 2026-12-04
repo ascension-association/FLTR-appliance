@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ascension-association/FLTR-appliance/internal/api"
+	"github.com/ascension-association/FLTR-appliance/internal/atomicfile"
 )
 
 // defaultAPIDir is under /data, the directory Ramekin keeps across updates
@@ -158,5 +159,8 @@ func unpairOnce(dir, id string) (bool, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return false, err
 	}
-	return true, os.WriteFile(marker, []byte(id+"\n"), 0o600)
+	if err := atomicfile.SyncDir(dir); err != nil { // the token's removal
+		return false, err
+	}
+	return true, atomicfile.Write(marker, []byte(id+"\n"), 0o600)
 }

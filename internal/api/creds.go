@@ -13,6 +13,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"log"
 	"math/big"
 	"net/url"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ascension-association/FLTR-appliance/internal/atomicfile"
 	"rsc.io/qr"
 )
 
@@ -55,9 +57,18 @@ func (c *Credentials) closePairing() error {
 	return nil
 }
 
+// tokenLen is the length of a token: 32 random bytes, in hex.
+const tokenLen = 64
+
 // LoadCredentials reads the token and certificate from dir, creating them
 // on first use. created reports whether the token is new, so pairing
 // details can be shown.
+//
+// A token or certificate that is there but damaged (typically empty: the
+// box lost power before a write reached the disk, as can happen right after
+// a factory reset) is replaced as if it were missing, with a log line,
+// rather than keeping fltr from starting. No app can use it anyway. A new
+// token opens pairing, as after a factory reset.
 func LoadCredentials(dir string) (c *Credentials, created bool, err error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, false, err
@@ -67,34 +78,32 @@ func LoadCredentials(dir string) (c *Credentials, created bool, err error) {
 	b, err := os.ReadFile(tokenPath)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		raw := make([]byte, 32)
-		rand.Read(raw)
-		c.Token = hex.EncodeToString(raw)
-		// Mark the token unclaimed before saving it, so a crash in between
-		// can't leave a fresh token that no app can pair with automatically.
-		if err := os.WriteFile(filepath.Join(dir, pairOpenFile), nil, 0o600); err != nil {
-			return nil, false, err
-		}
-		if err := os.WriteFile(tokenPath, []byte(c.Token+"\n"), 0o600); err != nil {
-			return nil, false, err
-		}
-		created = true
 	case err != nil:
 		return nil, false, err
 	default:
 		c.Token = strings.TrimSpace(string(b))
-		if len(c.Token) < 32 {
-			return nil, false, fmt.Errorf("%s: token too short; start fltr with -unpair=<any new value> to make a new one", tokenPath)
+		if !validToken(c.Token) {
+			log.Printf("app API: %s is damaged (%d bytes); making a new token, so apps must pair again", tokenPath, len(b))
+			c.Token = ""
 		}
+	}
+	if c.Token == "" {
+		raw := make([]byte, tokenLen/2)
+		rand.Read(raw)
+		c.Token = hex.EncodeToString(raw)
+		// Mark the token unclaimed before saving it, so a crash in between
+		// can't leave a fresh token that no app can pair with automatically.
+		if err := atomicfile.Write(filepath.Join(dir, pairOpenFile), nil, 0o600); err != nil {
+			return nil, false, err
+		}
+		if err := atomicfile.Write(tokenPath, []byte(c.Token+"\n"), 0o600); err != nil {
+			return nil, false, err
+		}
+		created = true
 	}
 
 	certPath, keyPath := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
-	if _, err := os.Stat(certPath); errors.Is(err, os.ErrNotExist) {
-		if err := newCert(certPath, keyPath); err != nil {
-			return nil, false, fmt.Errorf("creating TLS certificate: %w", err)
-		}
-	}
-	if c.Cert, err = tls.LoadX509KeyPair(certPath, keyPath); err != nil {
+	if c.Cert, err = loadCert(certPath, keyPath); err != nil {
 		return nil, false, err
 	}
 	leaf, err := x509.ParseCertificate(c.Cert.Certificate[0])
@@ -104,6 +113,41 @@ func LoadCredentials(dir string) (c *Credentials, created bool, err error) {
 	sum := sha256.Sum256(leaf.RawSubjectPublicKeyInfo)
 	c.Pin = "sha256/" + base64.StdEncoding.EncodeToString(sum[:])
 	return c, created, nil
+}
+
+// validToken reports whether t looks like a token LoadCredentials made.
+func validToken(t string) bool {
+	if len(t) != tokenLen {
+		return false
+	}
+	_, err := hex.DecodeString(t)
+	return err == nil
+}
+
+// loadCert loads the API's certificate and key, making new ones if they're
+// missing, or there but unusable (empty or not PEM). Other errors, such as
+// a disk that can't be read, are returned: the certificate may be fine.
+func loadCert(certPath, keyPath string) (tls.Certificate, error) {
+	crt, err1 := os.ReadFile(certPath)
+	key, err2 := os.ReadFile(keyPath)
+	for _, err := range []error{err1, err2} {
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return tls.Certificate{}, err
+		}
+	}
+	if err1 == nil && err2 == nil {
+		c, err := tls.X509KeyPair(crt, key)
+		if err == nil {
+			return c, nil
+		}
+		log.Printf("app API: %s or %s is damaged (%v); making a new certificate, so apps must pair again", certPath, keyPath, err)
+	} else if err1 == nil || err2 == nil {
+		log.Printf("app API: only one of %s and %s is there; making a new certificate, so apps must pair again", certPath, keyPath)
+	}
+	if err := newCert(certPath, keyPath); err != nil {
+		return tls.Certificate{}, fmt.Errorf("creating TLS certificate: %w", err)
+	}
+	return tls.LoadX509KeyPair(certPath, keyPath)
 }
 
 // newCert writes a long-lived self-signed certificate. Apps trust it by its
@@ -138,10 +182,10 @@ func newCert(certPath, keyPath string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kb}), 0o600); err != nil {
+	if err := atomicfile.Write(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kb}), 0o600); err != nil {
 		return err
 	}
-	return os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644)
+	return atomicfile.Write(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644)
 }
 
 // PairingURI returns the URI an app scans to pair with gk-fltr at baseURL,

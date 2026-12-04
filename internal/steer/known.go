@@ -9,6 +9,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/ascension-association/FLTR-appliance/internal/atomicfile"
 )
 
 // knownFor is how long a client stays remembered without being seen.
@@ -108,11 +110,7 @@ func (k *Known) Save() error {
 	if err != nil {
 		return err
 	}
-	tmp := k.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, k.path); err != nil {
+	if err := atomicfile.Write(k.path, b, 0o600); err != nil {
 		return err
 	}
 	k.dirty = false

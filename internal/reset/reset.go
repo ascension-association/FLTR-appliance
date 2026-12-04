@@ -16,6 +16,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/ascension-association/FLTR-appliance/internal/atomicfile"
 )
 
 // Button is the reset button.
@@ -146,7 +148,18 @@ func Wipe(apiDir string, files []string, now, after time.Time) error {
 			errs = append(errs, err)
 		}
 	}
-	syncDir(apiDir)
+	// Make the removals durable too, in every directory they were made in.
+	dirs := map[string]bool{apiDir: apiDir != ""}
+	for _, f := range files {
+		if f != "" {
+			dirs[filepath.Dir(f)] = true
+		}
+	}
+	for d, ok := range dirs {
+		if ok {
+			atomicfile.SyncDir(d)
+		}
+	}
 	return errors.Join(errs...)
 }
 
@@ -161,7 +174,7 @@ func readMarker(apiDir string) (Marker, bool) {
 
 func writeMarker(apiDir string, m Marker) error {
 	b, _ := json.Marshal(m)
-	return os.WriteFile(filepath.Join(apiDir, MarkerFile), append(b, '\n'), 0o600)
+	return atomicfile.Write(filepath.Join(apiDir, MarkerFile), append(b, '\n'), 0o600)
 }
 
 // LastReset returns when the last button reset happened, from apiDir, or
@@ -191,13 +204,6 @@ func Settle(apiDir string, now time.Time, ago time.Duration) time.Time {
 		return time.Time{}
 	}
 	return m.Time
-}
-
-func syncDir(dir string) {
-	if d, err := os.Open(dir); err == nil {
-		d.Sync()
-		d.Close()
-	}
 }
 
 func logf(c Config, format string, args ...any) {

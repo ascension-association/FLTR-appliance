@@ -420,6 +420,65 @@ func TestBlocks(t *testing.T) {
 	}
 }
 
+// TestCredentialsDamaged: files left empty by a power cut, as happened to a
+// box rebooted soon after a factory reset, must not keep fltr from
+// starting. LoadCredentials replaces them and opens pairing, as after a
+// reset; files it can use are kept.
+func TestCredentialsDamaged(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		empty            []string // files emptied after the first load
+		newToken, newPin bool
+	}{
+		{"all empty", []string{"token", "cert.pem", "key.pem"}, true, true},
+		{"token empty", []string{"token"}, true, false},
+		{"cert empty", []string{"cert.pem"}, false, true},
+		{"key empty", []string{"key.pem"}, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			c1, _, err := LoadCredentials(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := c1.closePairing(); err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range tc.empty {
+				if err := os.WriteFile(filepath.Join(dir, f), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			c2, created, err := LoadCredentials(dir)
+			if err != nil {
+				t.Fatalf("LoadCredentials with %v empty: %v", tc.empty, err)
+			}
+			if created != tc.newToken || (c2.Token != c1.Token) != tc.newToken {
+				t.Errorf("created=%v, token changed=%v; want %v", created, c2.Token != c1.Token, tc.newToken)
+			}
+			if c2.PairOpen() != tc.newToken {
+				t.Errorf("PairOpen = %v, want %v", c2.PairOpen(), tc.newToken)
+			}
+			if (c2.Pin != c1.Pin) != tc.newPin {
+				t.Errorf("pin changed=%v, want %v", c2.Pin != c1.Pin, tc.newPin)
+			}
+			// What was made survives as is.
+			c3, created, err := LoadCredentials(dir)
+			if err != nil || created || c3.Token != c2.Token || c3.Pin != c2.Pin {
+				t.Errorf("reload: created=%v err=%v; token/pin changed", created, err)
+			}
+		})
+	}
+	// A short token (not one fltr made) is replaced too.
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "token"), []byte("abc\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if c, created, err := LoadCredentials(dir); err != nil || !created || len(c.Token) != 64 {
+		t.Errorf("short token: created=%v err=%v", created, err)
+	}
+}
+
 func TestCredentials(t *testing.T) {
 	dir := t.TempDir()
 	c1, created, err := LoadCredentials(dir)

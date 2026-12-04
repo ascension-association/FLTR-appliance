@@ -35,6 +35,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/ascension-association/FLTR-appliance/internal/atomicfile"
 	"github.com/ascension-association/FLTR-appliance/internal/blocklog"
 	"github.com/ascension-association/FLTR-appliance/internal/devinfo"
 	"github.com/ascension-association/FLTR-appliance/internal/history"
@@ -915,10 +916,7 @@ func (s *Server) SaveSeen() {
 	sort.Slice(ds, func(i, j int) bool { return ds[i].LastSeen.After(ds[j].LastSeen) })
 	b, err := json.Marshal(ds)
 	if err == nil {
-		tmp := s.seenPath + ".tmp"
-		if err = os.WriteFile(tmp, b, 0o600); err == nil {
-			err = os.Rename(tmp, s.seenPath)
-		}
+		err = atomicfile.Write(s.seenPath, b, 0o600)
 	}
 	if err != nil {
 		log.Printf("api: saving devices: %v", err)

@@ -7,6 +7,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/ascension-association/FLTR-appliance/internal/atomicfile"
 )
 
 // DeviceProfiles says which devices network protection treats differently
@@ -33,11 +35,7 @@ func WriteDeviceProfiles(path string, p DeviceProfiles) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return atomicfile.Write(path, append(b, '\n'), 0o644)
 }
 
 // Profiles holds the profiles from a file that fltr writes, reloading it

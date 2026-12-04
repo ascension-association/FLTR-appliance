@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ascension-association/FLTR-appliance/internal/atomicfile"
 	"github.com/ascension-association/FLTR-appliance/internal/devinfo"
 	"github.com/ascension-association/FLTR-appliance/internal/filter"
 	"github.com/ascension-association/FLTR-appliance/internal/settings"
@@ -114,11 +115,7 @@ func (st *sessionStore) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	tmp := st.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, st.path)
+	return atomicfile.Write(st.path, b, 0o600)
 }
 
 // all returns the sessions that haven't ended at now.

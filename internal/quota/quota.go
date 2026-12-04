@@ -20,6 +20,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/ascension-association/FLTR-appliance/internal/atomicfile"
 )
 
 // Flow identifies a metered flow, oriented from client to server.
@@ -338,11 +340,7 @@ func (t *Tracker) Save() error {
 	if err := os.MkdirAll(filepath.Dir(t.cfg.StatePath), 0o755); err != nil {
 		return err
 	}
-	tmp := t.cfg.StatePath + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, t.cfg.StatePath)
+	return atomicfile.Write(t.cfg.StatePath, append(b, '\n'), 0o644)
 }
 
 // Load restores the state file, if any. Use from an earlier day is

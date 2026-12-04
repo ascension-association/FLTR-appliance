@@ -2,12 +2,30 @@ package settings
 
 import (
 	"net/netip"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/ascension-association/FLTR-appliance/internal/policy"
 )
+
+func TestLoadEmpty(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Load(path)
+	if err != nil || len(s.Users) != 0 || s.Names == nil {
+		t.Fatalf("Load(empty) = %+v, %v", s, err)
+	}
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil {
+		t.Error("Load(invalid) succeeded")
+	}
+}
 
 func TestSaveLoadApply(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")

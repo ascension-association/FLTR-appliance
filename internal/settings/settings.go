@@ -12,6 +12,7 @@
 package settings
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/ascension-association/FLTR-appliance/internal/atomicfile"
 	"github.com/ascension-association/FLTR-appliance/internal/policy"
 )
 
@@ -77,7 +79,10 @@ type Device struct {
 	Value string `json:"value"`
 }
 
-// Load reads the settings file at path. A missing file has no settings.
+// Load reads the settings file at path. A missing file has no settings,
+// and so has an empty one: only a write lost to a power cut leaves one (Save
+// never does), and refusing it would keep fltr from starting and the app
+// from saving new settings over it.
 func Load(path string) (*Settings, error) {
 	s := &Settings{Users: map[string]User{}, Names: map[string]string{}}
 	b, err := os.ReadFile(path)
@@ -86,6 +91,9 @@ func Load(path string) (*Settings, error) {
 	}
 	if err != nil {
 		return nil, err
+	}
+	if len(bytes.TrimSpace(b)) == 0 {
+		return s, nil
 	}
 	if err := json.Unmarshal(b, s); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
@@ -108,11 +116,7 @@ func (s *Settings) Save(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return atomicfile.Write(path, append(b, '\n'), 0o600)
 }
 
 // Clone returns a deep copy of s.

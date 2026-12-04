@@ -892,6 +892,13 @@ reassembled them. After `kill -9`, new connections must stall. It works with
 `NETNS_TOPO=bridge` too. The other tests run with an IPv6-only client when
 `NETNS_V6ONLY=1` is set (`netns-test.sh` also needs `-ip 2001:db8:1::10`).
 
+`scripts/netns-damaged-state-test.sh` replays a box rebooted soon after a
+factory reset, with every file FLTR saved since then back empty. FLTR must
+still start and filter, replace its token and certificate (pairing opens, as
+after a reset), and keep the new ones at the next start. FLTR syncs each file
+it saves to disk before relying on it, so this shouldn't happen, but the files
+of older releases, or a failing disk, can still come back like that.
+
 ## Limitations
 
 - **Only forwarded traffic is seen.** This covers LAN-to-internet traffic. It

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ascension-association/FLTR-appliance/internal/atomicfile"
 )
 
 // DeviceAllow lets some devices, or all of them, look up a domain (and its
@@ -27,11 +29,7 @@ func WriteDeviceAllows(path string, allows []DeviceAllow) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return atomicfile.Write(path, append(b, '\n'), 0o644)
 }
 
 // DeviceAllows holds the allows from a file that another process (fltr)

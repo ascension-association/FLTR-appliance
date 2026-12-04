@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ascension-association/FLTR-appliance/internal/atomicfile"
 	"github.com/ascension-association/FLTR-appliance/internal/blocklog"
 	"github.com/ascension-association/FLTR-appliance/internal/filter"
 	"github.com/ascension-association/FLTR-appliance/internal/policy"
@@ -117,11 +118,7 @@ func (st *requestStore) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	tmp := st.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, st.path)
+	return atomicfile.Write(st.path, b, 0o600)
 }
 
 // add stores r, dropping the oldest decided requests (then the oldest) past
