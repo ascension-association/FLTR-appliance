@@ -11,6 +11,11 @@
 //
 //	tlsprobe stream 203.0.113.10:444 www.youtube.com 20s       (TLS over TCP)
 //	tlsprobe quic-stream 203.0.113.10:444 www.youtube.com 20s  (QUIC)
+//
+// It also advertises itself as an IPv6 router on an interface, as a home
+// router does (medium preference, every 10 seconds), for 2 minutes:
+//
+//	tlsprobe ra vr
 package main
 
 import (
@@ -32,6 +37,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ascension-association/FLTR-appliance/internal/ra"
 	"golang.org/x/net/quic"
 )
 
@@ -45,6 +51,13 @@ func main() {
 		quicClient(os.Args[2], os.Args[3], false)
 	case "quic-frag":
 		quicClient(os.Args[2], os.Args[3], true)
+	case "ra":
+		time.AfterFunc(2*time.Minute, func() { os.Exit(0) })
+		a, err := ra.New(ra.Config{Interface: os.Args[2], Preference: ra.PrefMedium, Lifetime: 30 * time.Minute, Interval: 10 * time.Second})
+		if err != nil {
+			panic(err)
+		}
+		a.Run(nil)
 	case "stream", "quic-stream":
 		d, err := time.ParseDuration(os.Args[4])
 		if err != nil {

@@ -36,6 +36,7 @@ import (
 
 	"github.com/ascension-association/FLTR-appliance/internal/filter"
 	"github.com/ascension-association/FLTR-appliance/internal/netinfo"
+	"github.com/ascension-association/FLTR-appliance/internal/ra"
 	"github.com/ascension-association/FLTR-appliance/internal/steer"
 )
 
@@ -64,6 +65,8 @@ func Main(args []string) {
 	blockCountries := flag.Bool("block-countries", true, "block forwarded traffic to IP ranges of the full/partial U.S. entry-suspension countries (CRS IN12631; uses nftables)")
 	ipv6 := ipv6Flag("auto")
 	flag.Var(&ipv6, "ipv6", `IPv6: "auto" allows it in bridge mode (-steer=false), where it crosses this box and is filtered like IPv4, and blocks it when steering, where it would go around this box; true or false to force`)
+	steer6 := flag.Bool("steer6", false, "when steering, steer IPv6 too (experimental): advertise this host as the devices' preferred IPv6 router, drop ICMPv6 redirects, and masquerade forwarded IPv6 so replies come back here (see package ra); devices then can't take incoming IPv6 connections")
+	steer6Exempt := flag.String("steer6-exempt", "", "with -steer6, comma-separated MAC addresses of devices whose IPv6 isn't masqueraded, so they can take incoming connections (such as a NAS or game console); their outgoing TCP over IPv6 is then not filtered")
 	allowECH := flag.Bool("ech", false, "allow TLS 1.3 Encrypted Client Hello (blocked by default; it hides SNI from filtering)")
 	blockEncDNS := flag.Bool("block-encrypted-dns", true, "block DoT/DoQ (port 853), known DoH endpoints, and Tor relay ports (9001/9030) so clients can't bypass filtering (uses nftables)")
 	blockVPN := flag.Bool("block-vpn", true, "block VPNs: WireGuard handshakes on any UDP port, default VPN/mesh protocol ports, VPN provider/tool domains, and commercial VPN server IP ranges (uses nftables)")
@@ -75,7 +78,14 @@ func Main(args []string) {
 	localName := flag.String("local-name", "", `answer these comma-separated names (e.g. "my.fltr.us,fltr.home") with this host's address, for FLTR's page`)
 	checkCSV := flag.String("check", "", "comma-separated domains or IPs: report whether the configured lists block each one and which lists include it, then exit (no steering)")
 	flag.Parse(args)
-	allowIPv6 := ipv6.allowed(*steerOn)
+	// IPv6 steering makes IPv6 cross this box when steering, as it does in
+	// bridge mode, so -ipv6=auto allows it then too.
+	steerIPv6 := *steerOn && *steer6
+	allowIPv6 := ipv6.allowed(*steerOn && !steerIPv6)
+	if steerIPv6 && !allowIPv6 {
+		log.Print("-steer6 ignored: -ipv6=false blocks IPv6")
+		steerIPv6 = false
+	}
 	var upstreams []string
 	for _, u := range []string{*upstream1, *upstream2} {
 		if u != "" {
@@ -289,17 +299,27 @@ func Main(args []string) {
 	all := strings.TrimSpace(*targetsCSV) == "all"
 	if *steerOn {
 		gwIP, targets, discovered = prepareSteering(*iface, *gw, *targetsCSV, all)
+		if steerIPv6 {
+			if err := filter.EnableIPv6Forwarding(*iface); err != nil {
+				log.Fatalf("%v; refusing to steer IPv6 (would black-hole it)", err)
+			}
+			log.Print("ipv6 forwarding enabled")
+		}
 	} else {
 		log.Printf("not steering: in bridge mode, the LAN's traffic already crosses %s", *iface)
 	}
 
 	// IPv6 (see -ipv6): when steering, it's blocked, since ARP steering only
-	// brings IPv4 here and IPv6 would go around the filters. Disabling it on
-	// the host now also covers the DNS resolver and nft rules configured
-	// below. In bridge mode it crosses the box and is filtered like IPv4.
-	if allowIPv6 {
+	// brings IPv4 here and IPv6 would go around the filters, unless -steer6
+	// brings it here too. Disabling it on the host now also covers the DNS
+	// resolver and nft rules configured below. In bridge mode it crosses the
+	// box and is filtered like IPv4.
+	switch {
+	case steerIPv6:
+		log.Print("ipv6: steered through this host and filtered like IPv4 (-steer6)")
+	case allowIPv6:
 		log.Print("ipv6: allowed and filtered like IPv4 (-ipv6=" + ipv6.String() + ")")
-	} else {
+	default:
 		if err := filter.DisableIPv6OnHost(*iface); err != nil {
 			log.Printf("ipv6: %v (continuing; DNS AAAA stripping still applies)", err)
 		} else {
@@ -310,7 +330,7 @@ func Main(args []string) {
 	// nftables IP blocking (named sets + forward drop rule). Encrypted-DNS
 	// blocking and IPv6 forward-drop also need these rules, so enable nft when
 	// any of them is requested.
-	needNFT := *blockNFT || *blockIPsCSV != "" || *blockEncDNS || *blockVPN || ipBlockEnabled || doRedirectDNS
+	needNFT := *blockNFT || *blockIPsCSV != "" || *blockEncDNS || *blockVPN || ipBlockEnabled || doRedirectDNS || steerIPv6
 	var blocker *filter.IPBlocker
 	if needNFT {
 		var err error
@@ -322,6 +342,23 @@ func Main(args []string) {
 			// IPv6-only devices reach IPv4 servers through NAT64: block
 			// those servers there too.
 			blocker.SetNAT64(filter.WellKnownNAT64)
+		}
+		if steerIPv6 {
+			var exempt []net.HardwareAddr
+			for _, s := range strings.Split(*steer6Exempt, ",") {
+				if s = strings.TrimSpace(s); s == "" {
+					continue
+				}
+				m, err := net.ParseMAC(s)
+				if err != nil {
+					log.Fatalf("-steer6-exempt: %v", err)
+				}
+				exempt = append(exempt, m)
+			}
+			if err := blocker.SteerIPv6(*iface, exempt); err != nil {
+				log.Fatalf("nft: %v", err)
+			}
+			log.Printf("nft: ICMPv6 redirects dropped, forwarded IPv6 masqueraded (%d device(s) exempt)", len(exempt))
 		}
 		if len(seedIPs) > 0 {
 			if err := blocker.AddIPs(seedIPs); err != nil {
@@ -547,9 +584,27 @@ func Main(args []string) {
 		}
 	}
 
+	var raDone chan struct{}
+	if steerIPv6 {
+		adv, err := ra.New(ra.Config{Interface: *iface, Logf: log.Printf})
+		if err != nil {
+			log.Fatalf("steer IPv6: %v", err)
+		}
+		raDone = make(chan struct{})
+		go func() {
+			defer close(raDone)
+			adv.Run(stop) // withdraws this host as a router when stopped
+			adv.Close()
+		}()
+		log.Printf("steering IPv6 via %s: advertising this host as the preferred router", *iface)
+	}
+
 	log.Printf("steering %d client(s) via %s through %s", s.Len(), *iface, gwIP)
 	steering.Store(true)
 	s.Run(stop)
+	if raDone != nil {
+		<-raDone
+	}
 	log.Print("done")
 	ctl.Close()
 }

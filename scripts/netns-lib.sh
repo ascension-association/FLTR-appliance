@@ -102,6 +102,12 @@ netns_v6only() {
 # into a router's spare port. The client sends to the router directly until
 # something steers it; replies from the router always go straight to it.
 # $SW is the switch namespace.
+#
+# With NETNS_RA=1, the network is dual-stack, as a real home is: the router
+# (192.168.1.1), fltr (192.168.1.2) and the client (192.168.1.10) have
+# IPv4 too, for ARP steering, and the server is 203.0.113.10 as well. The
+# router advertises itself as the IPv6 router (medium preference, every 10
+# seconds) instead of the client having a fixed default route.
 netns_onecable() {
   SERVER='[64:ff9b::cb00:710a]'
   ip link set lo up
@@ -134,10 +140,20 @@ netns_onecable() {
     ip -6 addr add fe80::1/64 dev vr nodad; ip -6 addr add 2001:db8:1::1/64 dev vr nodad; ip link set vr up;
     ip -6 addr add 64:ff9b::cb00:7101/96 dev vs nodad; ip link set vs up'
   nsenter -t $C -n sh -c 'ip link set lo up; ip link set vc address 02:00:00:00:00:10;
-    ip -6 addr add 2001:db8:1::10/64 dev vc nodad; ip link set vc up;
-    ip -6 route add default via fe80::1 dev vc'
+    ip -6 addr add 2001:db8:1::10/64 dev vc nodad; ip link set vc up'
   nsenter -t $SV -n sh -c 'ip link set lo up; ip -6 addr add 64:ff9b::cb00:710a/96 dev vs0 nodad;
     ip link set vs0 up; ip -6 route add default via 64:ff9b::cb00:7101'
+  if [ "${NETNS_RA:-}" = 1 ]; then
+    ip addr add 192.168.1.2/24 dev vb
+    ip route add default via 192.168.1.1
+    nsenter -t $R -n sh -c 'echo 1 > /proc/sys/net/ipv4/ip_forward;
+      ip addr add 192.168.1.1/24 dev vr; ip addr add 203.0.113.1/24 dev vs'
+    nsenter -t $C -n sh -c 'ip addr add 192.168.1.10/24 dev vc; ip route add default via 192.168.1.1'
+    nsenter -t $SV -n sh -c 'ip addr add 203.0.113.10/24 dev vs0; ip route add default via 203.0.113.1'
+    nsenter -t $R -n "$PROBE" ra vr >/dev/null 2>&1 & RA=$!
+  else
+    nsenter -t $C -n ip -6 route add default via fe80::1 dev vc
+  fi
   nsenter -t $SV -n "$PROBE" server :443 >/dev/null 2>&1 & P=$!
   sleep 1
 }
@@ -223,5 +239,5 @@ check() {
 
 netns_cleanup() {
   pkill -P $P 2>/dev/null || true
-  kill $P $C $SV $R ${SW:-} 2>/dev/null || true
+  kill $P $C $SV $R ${SW:-} ${RA:-} 2>/dev/null || true
 }

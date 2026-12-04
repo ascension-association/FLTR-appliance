@@ -894,6 +894,15 @@ let IPv6 through in bridge mode and block an IPv4 address it blocks at its
 NAT64 address as well. The other tests run with an IPv6-only client when
 `NETNS_V6ONLY=1` is set (`netns-test.sh` also needs `-ip 2001:db8:1::10`).
 
+`scripts/netns-steer6-test.sh` tests one-cable IPv6 steering
+(`-network-args=-steer6`): FLTR, the router and a dual-stack client share one
+link, and the router advertises itself as the IPv6 router as usual. With FLTR,
+the client must switch to FLTR as its IPv6 router, TLS and QUIC must be
+filtered over IPv6 and IPv4, and incoming connections to the client break.
+When FLTR stops, the client must go back to the router at once. With the
+client in `-steer6-exempt`, its incoming connections work again.
+`scripts/netns-ra-experiment.sh` shows why masquerading is needed.
+
 `scripts/netns-damaged-state-test.sh` replays a box rebooted soon after a
 factory reset, with every file FLTR saved since then back empty. FLTR must
 still start and filter, replace its token and certificate (pairing opens, as
