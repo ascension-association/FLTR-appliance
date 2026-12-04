@@ -53,6 +53,10 @@ netns_init() {
     netns_bridge
     return
   fi
+  if [ "${NETNS_TOPO:-}" = onecable ]; then
+    netns_onecable
+    return
+  fi
 
   ip link set lo up
   echo 1 > /proc/sys/net/ipv4/ip_forward
@@ -86,6 +90,56 @@ netns_v6only() {
     ip -6 addr add 2001:db8:1::10/64 dev vc0 nodad; ip -6 route add default via 2001:db8:1::1'
   nsenter -t $SV -n sh -c 'ip -6 addr add 64:ff9b::cb00:710a/96 dev vs0 nodad;
     ip -6 route add default via 64:ff9b::cb00:7101'
+}
+
+# netns_onecable builds a one-cable home network for IPv6 steering, with
+# an IPv6-only client (NETNS_V6ONLY is implied):
+#
+#   client (2001:db8:1::10) --+
+#   fltr (fe80::f, vb)      --+-- switch -- router (2001:db8:1::1, fe80::1) -- server
+#
+# fltr, the router and the client share one link, as with a box plugged
+# into a router's spare port. The client sends to the router directly until
+# something steers it; replies from the router always go straight to it.
+# $SW is the switch namespace.
+netns_onecable() {
+  SERVER='[64:ff9b::cb00:710a]'
+  ip link set lo up
+  unshare -n sleep 1000 & C=$!
+  unshare -n sleep 1000 & R=$!
+  unshare -n sleep 1000 & SV=$!
+  unshare -n sleep 1000 & SW=$!
+  sleep 0.3
+  nsenter -t $SW -n sh -c 'ip link set lo up; ip link add br0 type bridge; ip link set br0 up'
+  ip link add vb type veth peer name sb
+  ip link set sb netns $SW
+  ip link add vc type veth peer name sc
+  ip link set vc netns $C
+  ip link set sc netns $SW
+  ip link add vr type veth peer name sr
+  ip link set vr netns $R
+  ip link set sr netns $SW
+  ip link add vs type veth peer name vs0
+  ip link set vs netns $R
+  ip link set vs0 netns $SV
+  nsenter -t $SW -n sh -c 'for p in sb sc sr; do ip link set $p master br0; ip link set $p up; done'
+  ip link set vb address 02:00:00:00:00:0f
+  ip -6 addr add fe80::f/64 dev vb nodad
+  ip -6 addr add 2001:db8:1::2/64 dev vb nodad
+  ip link set vb up
+  echo 1 > /proc/sys/net/ipv6/conf/all/forwarding
+  ip -6 route add default via fe80::1 dev vb
+  nsenter -t $R -n sh -c 'ip link set lo up; echo 1 > /proc/sys/net/ipv6/conf/all/forwarding;
+    ip link set vr address 02:00:00:00:00:01;
+    ip -6 addr add fe80::1/64 dev vr nodad; ip -6 addr add 2001:db8:1::1/64 dev vr nodad; ip link set vr up;
+    ip -6 addr add 64:ff9b::cb00:7101/96 dev vs nodad; ip link set vs up'
+  nsenter -t $C -n sh -c 'ip link set lo up; ip link set vc address 02:00:00:00:00:10;
+    ip -6 addr add 2001:db8:1::10/64 dev vc nodad; ip link set vc up;
+    ip -6 route add default via fe80::1 dev vc'
+  nsenter -t $SV -n sh -c 'ip link set lo up; ip -6 addr add 64:ff9b::cb00:710a/96 dev vs0 nodad;
+    ip link set vs0 up; ip -6 route add default via 64:ff9b::cb00:7101'
+  nsenter -t $SV -n "$PROBE" server :443 >/dev/null 2>&1 & P=$!
+  sleep 1
 }
 
 # netns_bridge builds the bridge-mode topology (see the top of this file).
@@ -167,5 +221,5 @@ check() {
 
 netns_cleanup() {
   pkill -P $P 2>/dev/null || true
-  kill $P $C $SV $R 2>/dev/null || true
+  kill $P $C $SV $R ${SW:-} 2>/dev/null || true
 }
