@@ -15,9 +15,12 @@
 # - Both ways (the router's neighbor entry for the client also points at
 #   fltr, as spoofed neighbor advertisements would make it): everything is
 #   filtered.
+# - Outbound with NAT66 (fltr masquerades steered traffic to its own
+#   address, the router left alone): replies come back to fltr, so
+#   everything is filtered, with no neighbor spoofing toward the router.
 #
 # So one-cable IPv6 steering must bring replies through fltr too, not only
-# the client's own packets.
+# the client's own packets; masquerading them is enough.
 #
 # usage: scripts/netns-ra-experiment.sh [bin/fltr-amd64]
 set -eu
@@ -44,6 +47,21 @@ if nft list chain inet exp out | grep -q "nd-redirect counter packets [1-9]"; th
 else
   echo "FAIL no redirect seen; Linux's behavior changed?"; fail=1
 fi
+
+echo "== steered outbound, with NAT66 on fltr (the router untouched)"
+nft add table ip6 exp_nat
+nft add chain ip6 exp_nat post '{ type nat hook postrouting priority 100; }'
+nft add rule ip6 exp_nat post oifname vb ip6 saddr 2001:db8:1::/64 counter masquerade
+check client www.example.com ok
+check client www.youtube.com reset
+check quic www.example.com ok
+check quic www.youtube.com refused
+if nft list chain ip6 exp_nat post | grep -q "counter packets [1-9]"; then
+  echo "PASS steered traffic left fltr from its own address"
+else
+  echo "FAIL nothing was masqueraded"; fail=1
+fi
+nft delete table ip6 exp_nat
 
 echo "== steered both ways"
 nsenter -t $R -n ip -6 neigh replace 2001:db8:1::10 lladdr 02:00:00:00:00:0f dev vr nud permanent
