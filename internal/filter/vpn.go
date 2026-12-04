@@ -85,6 +85,12 @@ var VPNIPBlocklists = []string{
 	"https://raw.githubusercontent.com/X4BNet/lists_vpn/main/output/vpn/ipv4.txt",
 }
 
+// VPNIPv6Blocklists are the IPv6 counterparts of VPNIPBlocklists, used when
+// IPv6 is allowed.
+var VPNIPv6Blocklists = []string{
+	"https://raw.githubusercontent.com/X4BNet/lists_vpn/main/output/vpn/ipv6.txt",
+}
+
 // L4Port is a transport protocol and destination port to drop.
 type L4Port struct {
 	Proto byte

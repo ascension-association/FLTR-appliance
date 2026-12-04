@@ -30,6 +30,12 @@ var DefaultIPBlocklists = []string{
 	"https://iplists.firehol.org/files/sslproxies.ipset",
 }
 
+// DefaultIPv6Blocklists are the IPv6 counterparts of DefaultIPBlocklists
+// that exist, used when IPv6 is allowed.
+var DefaultIPv6Blocklists = []string{
+	"https://raw.githubusercontent.com/dibdot/DoH-IP-blocklists/master/doh-ipv6.txt",
+}
+
 // reservedV4 and reservedV6 are address ranges that must never be blocked:
 // private, loopback, link-local, CGNAT, documentation, multicast, and reserved
 // space. Public bogon lists (e.g. Team Cymru fullbogons inside FireHOL level1)

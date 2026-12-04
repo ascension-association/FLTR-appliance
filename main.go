@@ -707,7 +707,9 @@ func run(args []string) error {
 			},
 			Protection: func() (api.Protection, []api.Event) {
 				pr, evs := prot.report()
-				if r, on := v6.Report(); on {
+				// In bridge mode IPv6 crosses FLTR and is filtered: the
+				// router offering it is no way around FLTR, so no warning.
+				if r, on := v6.Report(); on && pr.State != protBridge {
 					pr.IPv6 = ipv6Report(r)
 				}
 				return pr, evs

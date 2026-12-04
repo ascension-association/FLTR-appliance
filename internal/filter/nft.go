@@ -50,6 +50,20 @@ type IPBlocker struct {
 	cur4  map[string]ival // current v4 intervals, merged + non-overlapping
 	cur6  map[string]ival // current v6 intervals
 	allow []netip.Addr    // punched out of the CIDR ranges (SetAllowIPs)
+	nat64 netip.Prefix    // IPv4 entries are also blocked inside it (SetNAT64)
+}
+
+// SetNAT64 makes every IPv4 address and range blocked from now on also
+// blocked as its IPv6 equivalent in the /96 prefix pfx, the form it takes
+// from an IPv6-only device going through NAT64 (see withNAT64). Call it
+// before adding anything; the zero Prefix turns it off.
+func (b *IPBlocker) SetNAT64(pfx netip.Prefix) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if pfx.IsValid() && pfx.Bits() != 96 {
+		pfx = netip.Prefix{}
+	}
+	b.nat64 = pfx
 }
 
 // ival is a half-open address interval [start, end) as raw big-endian bytes
@@ -201,6 +215,8 @@ var DefaultDoHEndpoints = []netip.Addr{
 	netip.MustParseAddr("2606:4700:4700::1111"), netip.MustParseAddr("2606:4700:4700::1001"), // Cloudflare v6
 	netip.MustParseAddr("2001:4860:4860::8888"), netip.MustParseAddr("2001:4860:4860::8844"), // Google v6
 	netip.MustParseAddr("2620:fe::fe"), netip.MustParseAddr("2620:fe::9"), // Quad9 v6
+	netip.MustParseAddr("2620:119:35::35"), netip.MustParseAddr("2620:119:53::53"), // OpenDNS v6
+	netip.MustParseAddr("2a10:50c0::ad1:ff"), netip.MustParseAddr("2a10:50c0::ad2:ff"), // AdGuard v6
 }
 
 // BlockDoT drops forwarded DNS-over-TLS and DNS-over-QUIC, both of which use
@@ -260,7 +276,7 @@ func (b *IPBlocker) BlockDoH(ips []netip.Addr) error {
 	}
 
 	var e4, e6 []nftables.SetElement
-	for _, ip := range ips {
+	for _, ip := range addrsWithNAT64(ips, b.nat64) {
 		if ip.Is4() {
 			a := ip.As4()
 			e4 = append(e4, nftables.SetElement{Key: a[:]})
@@ -305,8 +321,8 @@ func (b *IPBlocker) BlockCIDRs(prefixes []netip.Prefix) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	b.cur4, b.cur6 = buildIntervals(prefixes)
-	excludeAddrs(b.cur4, b.cur6, b.allow)
+	b.cur4, b.cur6 = buildIntervals(withNAT64(prefixes, b.nat64))
+	excludeAddrs(b.cur4, b.cur6, addrsWithNAT64(b.allow, b.nat64))
 
 	// Create the (empty) sets and drop rules first, then add the elements in
 	// batches: a single netlink message holding every element overflows the
@@ -371,8 +387,8 @@ func (b *IPBlocker) ReplaceCIDRs(prefixes []netip.Prefix) error {
 		return fmt.Errorf("cidr sets not initialized")
 	}
 
-	want4, want6 := buildIntervals(prefixes)
-	excludeAddrs(want4, want6, b.allow)
+	want4, want6 := buildIntervals(withNAT64(prefixes, b.nat64))
+	excludeAddrs(want4, want6, addrsWithNAT64(b.allow, b.nat64))
 	add4, del4 := diffIvals(b.cur4, want4)
 	add6, del6 := diffIvals(b.cur6, want6)
 
@@ -613,23 +629,10 @@ func (b *IPBlocker) RedirectDNS() error {
 
 // AddIP adds one destination IP to the matching named set and flushes.
 func (b *IPBlocker) AddIP(ip netip.Addr) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	var set *nftables.Set
-	var key []byte
-	if ip.Is4() {
-		set = b.set4
-		a := ip.As4()
-		key = a[:]
-	} else {
-		set = b.set6
-		a := ip.As16()
-		key = a[:]
-	}
-	if err := b.conn.SetAddElements(set, []nftables.SetElement{{Key: key}}); err != nil {
+	if err := b.AddIPs([]netip.Addr{ip}); err != nil {
 		return fmt.Errorf("add %s: %w", ip, err)
 	}
-	return b.conn.Flush()
+	return nil
 }
 
 // AddIPs adds several IPs, flushing once. Invalid entries are skipped.
@@ -637,7 +640,7 @@ func (b *IPBlocker) AddIPs(ips []netip.Addr) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	var e4, e6 []nftables.SetElement
-	for _, ip := range ips {
+	for _, ip := range addrsWithNAT64(ips, b.nat64) {
 		if ip.Is4() {
 			a := ip.As4()
 			e4 = append(e4, nftables.SetElement{Key: a[:]})

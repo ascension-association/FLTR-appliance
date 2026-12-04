@@ -42,9 +42,34 @@ func TestCheckIPv6(t *testing.T) {
 	}
 }
 
+// In bridge mode, IPv6 crosses FLTR and is filtered: no warning, and one
+// that was given while steering is taken back.
+func TestCheckIPv6Bridge(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	p := newProtection(t.TempDir(), func() time.Time { return now })
+	on := v6watch.Report{Since: now, Devices: []v6watch.Device{{MAC: "02:00:00:00:00:01"}}}
+	p.set(protBridge)
+	checkIPv6(p, on, true, now.Add(3*time.Minute), 3*time.Minute)
+	if _, evs := p.report(); kinds(evs) != "" {
+		t.Fatalf("bridge mode: events %s", kinds(evs))
+	}
+	p.set(protSteering)
+	checkIPv6(p, on, true, now.Add(4*time.Minute), 4*time.Minute)
+	if _, evs := p.report(); !strings.HasPrefix(kinds(evs), eventIPv6+",") {
+		t.Fatalf("steering: events %s", kinds(evs))
+	}
+	p.set(protBridge)
+	checkIPv6(p, on, true, now.Add(5*time.Minute), 5*time.Minute)
+	checkIPv6(p, on, true, now.Add(6*time.Minute), 6*time.Minute) // once
+	_, evs := p.report()
+	if !strings.HasPrefix(kinds(evs), eventIPv6Off+","+protBridge+","+eventIPv6) || !strings.Contains(evs[0].Message, "filtered") {
+		t.Fatalf("back in bridge mode: events %s %+v", kinds(evs), evs[0])
+	}
+}
+
 func TestIPv6Allowed(t *testing.T) {
 	for args, want := range map[string]bool{
-		"": false, "-ipv6": true, "--ipv6=true": true, "-ipv6=false": false, "-ipv6x": false, "-steer=false": false,
+		"": false, "-ipv6": true, "-ipv6=auto": false, "--ipv6=true": true, "-ipv6=false": false, "-ipv6x": false, "-steer=false": false,
 	} {
 		if got := ipv6Allowed([]string{args}); got != want {
 			t.Errorf("ipv6Allowed(%q) = %v, want %v", args, got, want)

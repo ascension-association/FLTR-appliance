@@ -156,8 +156,10 @@ func (p *protection) request(message, requestID string) {
 }
 
 // ipv6 records whether the router offers IPv6 (on), and how many devices
-// were seen using it: an event when that changes. Whether it was last
-// reported on comes from the saved events, so a restart doesn't repeat it.
+// were seen using it: an event when that lets devices around FLTR, and when
+// it stops. In bridge mode it doesn't: IPv6 crosses the box and is filtered
+// like IPv4 (see the network -ipv6 flag). Whether it was last reported comes
+// from the saved events, so a restart doesn't repeat it.
 func (p *protection) ipv6(on bool, devices int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -168,11 +170,17 @@ func (p *protection) ipv6(on bool, devices int) {
 			break
 		}
 	}
-	if on == reported {
+	bridged := p.cur.State == protBridge
+	around := on && !bridged
+	if around == reported {
 		return
 	}
-	if !on {
-		p.addLocked(api.Event{Kind: eventIPv6Off, Message: "Your router stopped offering IPv6, so devices can no longer use it to get around FLTR."})
+	if !around {
+		msg := "Your router stopped offering IPv6, so devices can no longer use it to get around FLTR."
+		if on {
+			msg = "FLTR now sits between your router and your devices, so their IPv6 traffic goes through FLTR too, and is filtered."
+		}
+		p.addLocked(api.Event{Kind: eventIPv6Off, Message: msg})
 		return
 	}
 	msg := "Your router offers IPv6 on your home network. IPv6 doesn't go through FLTR, so devices can use it to get around FLTR."
@@ -182,7 +190,7 @@ func (p *protection) ipv6(on bool, devices int) {
 	case devices > 1:
 		msg = fmt.Sprintf("Your router offers IPv6, and %d devices are using it. IPv6 doesn't go through FLTR, so they can get around FLTR.", devices)
 	}
-	p.addLocked(api.Event{Kind: eventIPv6, Message: msg + " Turn off IPv6 in your router's settings."})
+	p.addLocked(api.Event{Kind: eventIPv6, Message: msg + " Turn off IPv6 in your router's settings, or connect FLTR between your router and your devices."})
 }
 
 // notice records an event of kind with message.

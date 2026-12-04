@@ -62,7 +62,8 @@ func Main(args []string) {
 	blockIPsCSV := flag.String("block-ips", "", "comma-separated IPs to seed into the nftables block sets (implies -block-nft)")
 	ipBlocklistsCSV := flag.String("ip-blocklists", "", "comma-separated CIDR blocklist URLs (gz ok) for nftables range blocking (default: DoH + malicious-source lists; \"none\" disables)")
 	blockCountries := flag.Bool("block-countries", true, "block forwarded traffic to IP ranges of the full/partial U.S. entry-suspension countries (CRS IN12631; uses nftables)")
-	allowIPv6 := flag.Bool("ipv6", false, "allow IPv6 (disabled by default, since it can bypass IPv4 filtering)")
+	ipv6 := ipv6Flag("auto")
+	flag.Var(&ipv6, "ipv6", `IPv6: "auto" allows it in bridge mode (-steer=false), where it crosses this box and is filtered like IPv4, and blocks it when steering, where it would go around this box; true or false to force`)
 	allowECH := flag.Bool("ech", false, "allow TLS 1.3 Encrypted Client Hello (blocked by default; it hides SNI from filtering)")
 	blockEncDNS := flag.Bool("block-encrypted-dns", true, "block DoT/DoQ (port 853), known DoH endpoints, and Tor relay ports (9001/9030) so clients can't bypass filtering (uses nftables)")
 	blockVPN := flag.Bool("block-vpn", true, "block VPNs: WireGuard handshakes on any UDP port, default VPN/mesh protocol ports, VPN provider/tool domains, and commercial VPN server IP ranges (uses nftables)")
@@ -74,6 +75,7 @@ func Main(args []string) {
 	localName := flag.String("local-name", "", `answer these comma-separated names (e.g. "my.fltr.us,fltr.home") with this host's address, for FLTR's page`)
 	checkCSV := flag.String("check", "", "comma-separated domains or IPs: report whether the configured lists block each one and which lists include it, then exit (no steering)")
 	flag.Parse(args)
+	allowIPv6 := ipv6.allowed(*steerOn)
 	var upstreams []string
 	for _, u := range []string{*upstream1, *upstream2} {
 		if u != "" {
@@ -106,11 +108,17 @@ func Main(args []string) {
 			}
 		}
 	}
+	if allowIPv6 && strings.TrimSpace(*ipBlocklistsCSV) == "" {
+		ipURLs = append(ipURLs, filter.DefaultIPv6Blocklists...)
+	}
 	if *blockVPN {
 		ipURLs = append(ipURLs, filter.VPNIPBlocklists...)
+		if allowIPv6 {
+			ipURLs = append(ipURLs, filter.VPNIPv6Blocklists...)
+		}
 	}
 	if *blockCountries {
-		ipURLs = append(ipURLs, filter.CountryBlocklistURLs(filter.SuspendedCountries, *allowIPv6)...)
+		ipURLs = append(ipURLs, filter.CountryBlocklistURLs(filter.SuspendedCountries, allowIPv6)...)
 	}
 	ipBlockEnabled := len(ipURLs) > 0
 	var seedIPs []netip.Addr
@@ -234,7 +242,7 @@ func Main(args []string) {
 			IPSources:     ipSources,
 			AllowIPs:      allowIPs,
 		})
-		runCheck(*checkCSV, c, *dnsAddr != "", *allowIPv6)
+		runCheck(*checkCSV, c, *dnsAddr != "", allowIPv6)
 		return
 	}
 
@@ -285,10 +293,13 @@ func Main(args []string) {
 		log.Printf("not steering: in bridge mode, the LAN's traffic already crosses %s", *iface)
 	}
 
-	// IPv6 is disabled by default: it's a common way to bypass IPv4-based
-	// filtering (ARP steering only covers IPv4). Disabling it on the host now
-	// also covers the DNS resolver and nft rules configured below.
-	if !*allowIPv6 {
+	// IPv6 (see -ipv6): when steering, it's blocked, since ARP steering only
+	// brings IPv4 here and IPv6 would go around the filters. Disabling it on
+	// the host now also covers the DNS resolver and nft rules configured
+	// below. In bridge mode it crosses the box and is filtered like IPv4.
+	if allowIPv6 {
+		log.Print("ipv6: allowed and filtered like IPv4 (-ipv6=" + ipv6.String() + ")")
+	} else {
 		if err := filter.DisableIPv6OnHost(*iface); err != nil {
 			log.Printf("ipv6: %v (continuing; DNS AAAA stripping still applies)", err)
 		} else {
@@ -307,13 +318,18 @@ func Main(args []string) {
 		if err != nil {
 			log.Fatalf("nft block: %v", err)
 		}
+		if allowIPv6 {
+			// IPv6-only devices reach IPv4 servers through NAT64: block
+			// those servers there too.
+			blocker.SetNAT64(filter.WellKnownNAT64)
+		}
 		if len(seedIPs) > 0 {
 			if err := blocker.AddIPs(seedIPs); err != nil {
 				log.Fatalf("seed block set: %v", err)
 			}
 			log.Printf("nft: seeded %d blocked IP(s)", len(seedIPs))
 		}
-		if !*allowIPv6 {
+		if !allowIPv6 {
 			if err := blocker.DropForwardedIPv6(); err != nil {
 				log.Fatalf("nft ipv6 drop: %v", err)
 			}
@@ -349,7 +365,7 @@ func Main(args []string) {
 	var bl *filter.Blocklist
 	if *dnsAddr != "" {
 		ss := filter.NewSafeSearch(withDNSPort(*upstream1), withDNSPort(*upstream2))
-		ss.SetBlockIPv6(!*allowIPv6)
+		ss.SetBlockIPv6(!allowIPv6)
 		ss.SetAllowECH(*allowECH)
 
 		bl = filter.NewBlocklist()

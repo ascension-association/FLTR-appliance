@@ -42,7 +42,7 @@ Run `fltr network -help` to list all options and their defaults.
 - `-block-ips`  comma-separated IPs to seed into the block sets (implies `-block-nft`)
 - `-ip-blocklists` CIDR range blocklist URLs, gz ok (default: DoH + malicious-source lists; `none` disables)
 - `-block-countries` block forwarded traffic to IP ranges of the [full/partial U.S. entry-suspension countries](https://www.congress.gov/crs-product/IN12631) (default on; `-block-countries=false` disables; uses nftables)
-- `-ipv6`       allow IPv6 (disabled by default)
+- `-ipv6`       `auto` (default): allow IPv6 in bridge mode (`-steer=false`), where it crosses the box and is filtered like IPv4, and block it when steering, where it would go around the box; `true` or `false` to force. When allowed, the DoH and VPN IPv6 range lists are added, and every blocked IPv4 address and range is also blocked inside the NAT64 prefix `64:ff9b::/96`, where IPv6-only devices reach IPv4 servers
 - `-ech`        allow TLS 1.3 Encrypted Client Hello (blocked by default)
 - `-block-encrypted-dns` block DoT/DoQ + known DoH endpoints + Tor relay ports 9001/9030 (default on; uses nftables)
 - `-block-vpn` block VPNs: WireGuard handshakes on any UDP port, default VPN / mesh protocol ports, VPN provider and tool domains, and commercial VPN server IP ranges (default on; `-block-vpn=false` disables; uses nftables)

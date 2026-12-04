@@ -222,9 +222,10 @@ before can use it to tell the parent the box was reset, and when.
 - `devices_active` counts devices FLTR saw traffic from in the last 15
   minutes. A sudden drop while the household is home means devices
   stopped going through FLTR.
-- `ipv6` is there only while the home router offers IPv6, which lets
-  devices reach the internet around FLTR: FLTR filters IPv4 only, and with
-  one cable it can only steer IPv4. FLTR hears the router's advertisements
+- `ipv6` is there only while the home router offers IPv6 and the box is
+  steering (one cable), which lets devices reach the internet around FLTR:
+  with one cable FLTR can only steer IPv4. In bridge mode IPv6 crosses FLTR
+  and is filtered like IPv4, so it isn't reported. FLTR hears the router's advertisements
   and the devices' IPv6 neighbor messages (multicast), not the traffic
   itself. `since` is when the router started offering it, `last_advert`
   its latest advertisement, `router` its MAC address, `prefixes` the
@@ -265,8 +266,9 @@ the devices, and `message` sums it up), or
 `pin_locked` (5 wrong PINs for a person: signing in as them is locked for
 15 minutes), `ipv6` (the router has offered IPv6 for 2 minutes; the message counts the
 devices seen using it, and `protection.ipv6` has the details), `ipv6_off`
-(after an `ipv6`, the router stopped offering it; FLTR says so only after
-listening for 30 minutes, so a restart doesn't report it), or
+(after an `ipv6`, IPv6 no longer gets around FLTR: the router stopped
+offering it, which FLTR says only after listening for 30 minutes, so a
+restart doesn't report it, or the box moved to bridge mode), or
 `offline` (the box was
 off or unplugged for 5 minutes or more between `from` and `to`; it's
 reported once the box is back and its clock is set). `message` is for the
