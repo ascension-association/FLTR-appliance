@@ -307,6 +307,6 @@ func (s *Server) heldRedirect(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	http.Redirect(w, r, "http://"+s.pageName()+"/signin", http.StatusFound)
+	http.Redirect(w, r, s.pageURL()+"/signin", http.StatusFound)
 	return true
 }

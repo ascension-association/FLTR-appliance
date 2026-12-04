@@ -58,6 +58,9 @@ type Status struct {
 	// (-timezone) or "default" (nothing set: UTC).
 	TimeZone       string `json:"timezone"`
 	TimeZoneSource string `json:"timezone_source"`
+	// PageHTTPS is whether FLTR's page answers https://my.fltr.us now (it
+	// has a trusted certificate); http:// always works.
+	PageHTTPS bool `json:"page_https"`
 }
 
 // Protection is what network protection covers now, for GET /status.
@@ -135,6 +138,9 @@ type Config struct {
 	// PageNames are the names FLTR's page answers to. The first is the one
 	// it tells people to use (default: DefaultPageNames).
 	PageNames []string
+	// PageCert, if set, is the publicly trusted certificate for the page's
+	// HTTPS (ListenPageTLS), or nil while there's none.
+	PageCert func() *tls.Certificate
 	// LookupMAC finds a device's MAC address from its IP address when the
 	// devices seen don't have it (e.g. the neighbor table).
 	LookupMAC func(netip.Addr) net.HardwareAddr
@@ -477,6 +483,7 @@ func decode(r *http.Request, v any) error {
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	now := s.cfg.Now()
 	st := s.cfg.Status()
+	st.PageHTTPS = s.pageCert() != nil
 	p := s.cfg.Policy()
 	var prot *Protection
 	events := []Event{}

@@ -22,6 +22,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
@@ -322,6 +323,8 @@ func run(args []string) error {
 		readyFile    = fs.String("ready-file", defaultReadyFile, "file written once filtering has started, which fltr health checks")
 		unpair       = fs.String("unpair", "", "unpair every app once per distinct value (e.g. a date) by replacing the API token; later starts with the same value keep the token")
 		pageAddr     = fs.String("page", ":80", `address for FLTR's page for everyone on the home network (with the app API), or "" for none`)
+		pageTLS      = fs.String("page-tls", ":443", `address for FLTR's page over HTTPS, once it has the certificate for my.fltr.us (-page-cert), or "" for none`)
+		pageCertURL  = fs.String("page-cert", pageCertBase, `URL the certificate for my.fltr.us and its encrypted key are published under (by .github/workflows/page-cert.yml), or "" for none`)
 		pageName     = fs.String("page-name", strings.Join(api.DefaultPageNames, ","), "comma-separated names FLTR's page answers to, the first being the one to tell people; network protection's resolver answers them, and .local names are announced with multicast DNS")
 		autoPair     = fs.Bool("auto-pair", true, "until an app has paired, let the first app on the home network pair without the QR code")
 		logPairing   = fs.String("log-pairing", "new", "when to log the app pairing QR code: new (when the token is created), always (at every start) or never")
@@ -650,6 +653,15 @@ func run(args []string) error {
 	if *deviceInfo {
 		devices = devinfo.NewStore()
 	}
+	// The page's certificate, for HTTPS; without the key to decrypt it
+	// (a local build), the page is HTTP only.
+	var pc *pageCert
+	if creds != nil && *pageAddr != "" && *pageTLS != "" && *pageCertURL != "" {
+		if pc, err = newPageCert(*pageCertURL, pageCertKey, *apiDir); err != nil {
+			log.Printf("page certificate: %v (FLTR's page is HTTP only)", err)
+			pc = nil
+		}
+	}
 	if creds != nil {
 		name, _ := os.Hostname()
 		apiSrv = api.New(api.Config{
@@ -700,8 +712,14 @@ func run(args []string) error {
 				}
 				return pr, evs
 			},
-			Gateway:    defaultGateway,
-			PageNames:  pageNames,
+			Gateway:   defaultGateway,
+			PageNames: pageNames,
+			PageCert: func() *tls.Certificate {
+				if pc == nil {
+					return nil
+				}
+				return pc.get()
+			},
 			LookupMAC:  lookupARP,
 			Notify:     prot.request,
 			AllowFile:  filepath.Join(*apiDir, "allows.json"),
@@ -828,6 +846,12 @@ func run(args []string) error {
 			}
 			if len(pageNames) > 0 {
 				log.Printf("FLTR's page: http://%s/ (on %s; also %s)", pageNames[0], *pageAddr, strings.Join(pageNames[1:], ", "))
+			}
+			if pc != nil {
+				if err := apiSrv.ListenPageTLS(*pageTLS); err != nil {
+					return err
+				}
+				go pc.run(ctx)
 			}
 			for _, name := range pageNames {
 				if !strings.HasSuffix(name, ".local") {

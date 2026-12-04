@@ -4,11 +4,13 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"embed"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -29,8 +31,9 @@ import (
 // shows the device it's opened on what FLTR does for it (protection, screen
 // time, what was blocked today), and lets it ask a parent to unblock a site
 // or for more time. A device sees only its own blocks and requests; nothing
-// about other devices, people, or pairing. It's plain HTTP, since it's the
-// box's own page, so it guards against other sites using it through the
+// about other devices, people, or pairing. It's HTTP, and HTTPS for
+// my.fltr.us once the box has its certificate (ListenPageTLS). It guards
+// against other sites using it through the
 // visitor's browser: it answers only to its own name or address (against
 // DNS rebinding) and requires a token in forms (against cross-site posts).
 
@@ -80,6 +83,64 @@ func (s *Server) ListenPage(addr string) error {
 		}
 	}()
 	return nil
+}
+
+// ListenPageTLS serves FLTR's page over HTTPS on addr (e.g. ":443"), for
+// the home network only, with the certificate from Config.PageCert. Without
+// one, or for a name it isn't for, the handshake fails, as if nothing
+// answered: browsers then fall back to http://.
+func (s *Server) ListenPageTLS(addr string) error {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return fmt.Errorf("page: %w", err)
+	}
+	cfg := &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+			c := s.pageCert()
+			if c == nil {
+				return nil, errors.New("no certificate yet")
+			}
+			if c.Leaf == nil || c.Leaf.VerifyHostname(hello.ServerName) != nil {
+				return nil, fmt.Errorf("no certificate for %q", hello.ServerName)
+			}
+			return c, nil
+		},
+	}
+	hs := &http.Server{
+		Handler:           s.PageHandler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       time.Minute,
+		MaxHeaderBytes:    16 << 10,
+		ErrorLog:          log.New(io.Discard, "", 0), // failed handshakes: no certificate yet, or another name
+	}
+	s.servers = append(s.servers, hs)
+	go func() {
+		if err := hs.Serve(tls.NewListener(homeListener{ln, s.cfg.Home}, cfg)); !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("page %s: %v", addr, err)
+		}
+	}()
+	return nil
+}
+
+// pageCert is the page's certificate, or nil.
+func (s *Server) pageCert() *tls.Certificate {
+	if s.cfg.PageCert == nil {
+		return nil
+	}
+	return s.cfg.PageCert()
+}
+
+// pageURL is the page's address for links that leave the page (the
+// sign-in redirect): https:// when its certificate covers the page's name.
+func (s *Server) pageURL() string {
+	name := s.pageName()
+	if c := s.pageCert(); c != nil && c.Leaf != nil && c.Leaf.VerifyHostname(name) == nil {
+		return "https://" + name
+	}
+	return "http://" + name
 }
 
 // PageHandler serves FLTR's page.

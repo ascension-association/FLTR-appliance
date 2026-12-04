@@ -56,6 +56,9 @@ Stage: final
 %files
     rules.txt /etc/fltr/rules.txt
     labels.txt /etc/fltr/labels.txt
+    # Decrypts the certificate for my.fltr.us (pagecert.go). Not in git:
+    # releases are encrypted to the fleet key, so only boxes have it.
+    keys/page-cert.agekey /etc/fltr/page-cert.agekey
 
 %post
     # Chainguard's base image pins its packages, so unpin them and upgrade:

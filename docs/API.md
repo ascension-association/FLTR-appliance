@@ -169,6 +169,7 @@ Android 9 and later, HTTPS needs no network security config change.
   "last_reset": "2026-10-01T17:12:40Z",
   "timezone": "America/Denver",
   "timezone_source": "app",
+  "page_https": true,
   "time": "2026-10-12T15:00:00Z",
   "uptime_seconds": 25200,
   "next_reset": "2026-10-13T06:00:00Z",
@@ -279,6 +280,11 @@ simplest way around it.
 FLTR keeps, and `timezone_source` where it came from: `app`
 (`PUT /timezone`), `box` (`-timezone`) or `default` (nothing set, so UTC).
 Apps should set it from the parent's phone when it isn't `app`.
+
+`page_https` is whether FLTR's page answers `https://my.fltr.us` now: the
+box has a trusted certificate for it (from FLTR 0.2.32). Apps should link
+to `https://my.fltr.us` when it's true, and `http://my.fltr.us` otherwise;
+`http://` always works.
 
 ### `PUT /api/v1/timezone`
 

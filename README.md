@@ -462,8 +462,9 @@ cover DNS blocks only; app rules and IP blocks still apply. There's no
 cloud service, so the parent hears about requests when their phone is on
 the home Wi-Fi.
 
-The page is plain HTTP on port 80 (`-page`), part of the app API, so
-`-api=off` turns it off too. It's for the home network only, and shows each
+The page is HTTP on port 80 (`-page`), and HTTPS on port 443
+(`-page-tls`) once the box has the certificate for `my.fltr.us` (below).
+It's part of the app API, so `-api=off` turns it off too. It's for the home network only, and shows each
 device only its own blocks and requests, nothing about other devices,
 people or pairing. Since another site could try to use it through a
 visitor's browser, it answers only to its own names or the address it was
@@ -475,20 +476,39 @@ can make 10 requests a day, one pending per site.
 answers it with the box's address for every device whose DNS goes through
 FLTR, which includes every steered or bridged device, whatever DNS server
 it's set to use. Because `.us` is a real top-level domain, browsers open
-`my.fltr.us` typed on its own instead of searching for it. They try HTTPS
-first; the box refuses port 443 at once, so they fall back to the page
-over HTTP without waiting.
+`my.fltr.us` typed on its own instead of searching for it.
+
+Browsers try HTTPS first, and strict ones (Brave, Vanadium, Chrome with
+"Always use secure connections") warn before, or refuse, an HTTP-only page.
+So the box serves `https://my.fltr.us` with a publicly trusted certificate,
+for that name alone. The
+[`page-cert` workflow](.github/workflows/page-cert.yml) gets one from
+Let's Encrypt every couple of months (proving the domain through DreamHost's
+DNS API), with a fresh key each time, and publishes it on the `page-cert`
+branch with the key encrypted to `keys/page-cert.recipient`. Boxes fetch it
+at start and every 12 hours, decrypt the key with
+`/etc/fltr/page-cert.agekey` (built into the image from
+`keys/page-cert.agekey`, which isn't in git: releases are encrypted, so only
+boxes have it), and take it only if it's trusted for `my.fltr.us`, current,
+matches its key and is newer than theirs. The last good one is kept in the
+API directory and served while GitHub can't be reached. Until a box has one
+(or with `-page-cert=""`), port 443 fails the handshake and browsers fall
+back to HTTP. Every box holds the key, so someone with a box could
+impersonate `my.fltr.us` on a network they're on; if a key ever gets out,
+run the workflow by hand with *force* and boxes take the new certificate
+within 12 hours.
 
 A device whose DNS doesn't go through FLTR (another network, mobile data,
 a VPN, Private DNS or a browser's secure DNS, or a box that's off) gets
 the public `my.fltr.us` instead: a page saying the network isn't
 protected by FLTR, and what to check. Its source is
 [`subdomain/my/index.html`](https://github.com/ascension-association/FLTR-website/blob/main/subdomain/my/index.html)
-in the FLTR-website repository. That site must
-stay reachable over plain HTTP: no redirect from HTTP to HTTPS and no HSTS
-on `my.fltr.us`, nor HSTS with `includeSubDomains` on `fltr.us`. Browsers
-remember both, and would then insist on HTTPS for `my.fltr.us` at home,
-where the box serves only HTTP.
+in the FLTR-website repository. That site serves HTTPS too (DreamHost's
+own certificate), but must stay reachable over plain HTTP: no redirect from
+HTTP to HTTPS and no HSTS on `my.fltr.us`, nor HSTS with
+`includeSubDomains` on `fltr.us`. Browsers remember both, and would then
+insist on HTTPS for `my.fltr.us` at home, where a box that has no
+certificate yet (or an older box) serves only HTTP.
 
 The page also answers to `fltr.home`, `fltr.internal` (ICANN reserved
 `.internal` for private networks) and `fltr.local`, which FLTR also
@@ -735,6 +755,8 @@ Pass flags through `FLTR_ARGS` (or the `%runscript` in `fltr.def`).
 | `-unpair` | | Replace the API token, unpairing every app, once per distinct value |
 | `-auto-pair` | `true` | Until an app has paired, let the first app on the home network pair without the QR code |
 | `-page` | `:80` | Address of [FLTR's page](#fltrs-page) for everyone on the home network (with the app API); `""` for none |
+| `-page-tls` | `:443` | Address of FLTR's page over HTTPS, once the box has the certificate for `my.fltr.us`; `""` for none |
+| `-page-cert` | the `page-cert` branch | URL the certificate for `my.fltr.us` and its encrypted key are published under; `""` for none (the page is HTTP only) |
 | `-page-name` | `my.fltr.us,fltr.home,fltr.internal,fltr.local` | Names FLTR's page answers to, comma-separated, the first being the one to tell people; `.local` names are announced with multicast DNS |
 | `-reset-button` | `true` | [Factory reset](#factory-reset) when the RST button is held while the box powers on |
 | `-device-info` | `true` | [Learn what devices are](#what-fltr-learns-about-devices) from their DHCP, mDNS and SSDP/UPnP announcements |
