@@ -61,6 +61,21 @@
       <div class="pill">Belongs to {{.User}}</div>
     {{else}}
       <div class="muted">Not set up for anyone in FLTR, so the household's rules apply.</div>
+      {{with .ClaimPending}}<div class="pill">You said this is {{.}}'s: waiting for a parent</div>{{end}}
+      {{if .People}}
+      <details>
+        <summary>Is this your device?</summary>
+        <form method="post" action="/request">
+          <input type="hidden" name="token" value="{{$.Token}}">
+          <input type="hidden" name="kind" value="device">
+          <label for="claim-for">Whose is it?</label>
+          <select id="claim-for" name="for">
+            {{range .People}}<option value="{{.Value}}">{{.Label}}</option>{{end}}
+          </select>
+          <button type="submit">Ask a parent to set it up</button>
+        </form>
+      </details>
+      {{end}}
     {{end}}
   </section>
 

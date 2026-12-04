@@ -406,8 +406,11 @@ object, which has `bedtime` (`from`, `to`) when set, `bedtime_now`, and
 
 Lists the devices on the home network FLTR has seen in the last 30 days
 (kept across restarts), most recently seen first, at most 512. `active` is
-true for those seen in the last 15 minutes. This helps the app pick devices
-for a user.
+true for those seen in the last 15 minutes, and `since` (from FLTR 0.2.33)
+is when the current stretch of activity began: when the device was first
+seen, or came back after more than 15 minutes without traffic. Turning a
+device's Wi-Fi off and on moves it to now, which shows a parent which
+device in the list it is. This helps the app pick devices for a user.
 
 ```json
 [
@@ -461,6 +464,25 @@ for a user.
 - `router` is `true` for the home network's router: FLTR's default
   gateway, matched by IP address or MAC address. The app shows it but
   doesn't offer to give it to a person. It is missing for other devices.
+- `blocked` is `true` when a parent blocked the device from the internet
+  (`PUT /blocked/{mac}`, from FLTR 0.2.33). It is missing otherwise.
+
+### `PUT /api/v1/blocked/{mac}` and `DELETE /api/v1/blocked/{mac}`
+
+`PUT` blocks the device with this MAC address (any usual spelling) from
+the internet entirely, whoever it belongs to: an unknown device on the home
+network, say. `DELETE` lets it back online. Both answer
+`{"mac": "68:54:5a:54:01:23", "blocked": true}` (or `false`), with the MAC
+address normalized, take effect within 2 seconds, and are logged as a
+change (`GET /blocks`, reason `change`, `change` `device_blocked` or
+`device_unblocked`). The list is kept in the settings file (`blocked`).
+
+A blocked device shares the firewall set with bedtimes: all its traffic
+through FLTR is refused, open connections included. FLTR's page still
+opens on it and says it's blocked. Blocking the router, or the phone
+making the request, answers 400. A device with a private (random) MAC
+address can come back under a new one; sign-in for new devices
+(`PUT /signin`) keeps such devices off until someone lets them in.
 
 ### `GET /api/v1/names` and `PUT /api/v1/names`
 
@@ -715,7 +737,9 @@ with its `request_id` (see `GET /status`), so the app can notify the parent.
 - `kind` is `site` (unblock a site a domain list blocks), `time` (more
   screen time today) or `guest` (a device waiting to sign in asks to come
   online as a guest; `guest` is the name they typed, `name` the device's,
-  see [Sign-in](#sign-in)).
+  see [Sign-in](#sign-in)) or `device` (from FLTR 0.2.33: a device that's
+  nobody's says it's `for`'s, from "Is this your device?" on FLTR's page;
+  `for` is a person set up in the app, and `mac` is always set).
 - `status` is `pending`, `allowed` or `denied`.
 - The device that asked: `ip`, `mac` if known, `name` given in the app,
   and `user` if it belongs to someone.
@@ -738,6 +762,7 @@ it:
 | `allow_today` | `site` | The same, until the daily reset |
 | `allow_always` | `site` | The same, until taken back |
 | `allow` | `time` | Gives the user `minutes` more today, like `POST /users/{name}/extra` |
+| `allow` | `device` | Gives the device to `for`, by its MAC address (it leaves anyone else's devices), like adding it with `PUT /users/{name}`; 409 if `for` is no longer set up |
 | `allow` | `guest` | Lets the guest in until `until` (`{"decision": "allow", "until": "2026-10-14T20:00:00Z"}`; left out: midnight, box time), at most 7 days from now |
 | `deny` | any | Says no; for an allowed site, takes the allow back |
 

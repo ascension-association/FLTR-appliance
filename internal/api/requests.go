@@ -18,15 +18,17 @@ import (
 
 	"github.com/ascension-association/FLTR-appliance/internal/blocklog"
 	"github.com/ascension-association/FLTR-appliance/internal/filter"
+	"github.com/ascension-association/FLTR-appliance/internal/policy"
 	"github.com/ascension-association/FLTR-appliance/internal/settings"
 )
 
 // Request is something someone asked a parent for on FLTR's page: a site a
-// domain list blocks, more time today, or to come online as a guest.
+// domain list blocks, more time today, to come online as a guest, or to
+// have the device set up as theirs.
 type Request struct {
 	ID     string    `json:"id"`
 	Time   time.Time `json:"time"`
-	Kind   string    `json:"kind"`   // RequestSite, RequestTime or RequestGuest
+	Kind   string    `json:"kind"`   // RequestSite, RequestTime, RequestGuest or RequestDevice
 	Status string    `json:"status"` // StatusPending, StatusAllowed or StatusDenied
 	// The device that asked: its address, MAC address if known, name given
 	// in the app, and the user it belongs to.
@@ -46,7 +48,10 @@ type Request struct {
 	Minutes int `json:"minutes,omitempty"`
 	// For RequestGuest: the name the guest typed. Once let in, Until is
 	// when their stay ends.
-	Guest   string `json:"guest,omitempty"`
+	Guest string `json:"guest,omitempty"`
+	// For RequestDevice: the person the device says it belongs to. Allowed,
+	// the device becomes theirs, by MAC address.
+	For     string `json:"for,omitempty"`
 	Message string `json:"message,omitempty"` // in the asker's words
 	// Set once decided. Until bounds an allowed site; nil means until the
 	// parent takes it back.
@@ -59,6 +64,8 @@ const (
 	RequestSite  = "site"
 	RequestTime  = "time"
 	RequestGuest = "guest"
+	// RequestDevice: "this device is mine", from an unassigned device.
+	RequestDevice = "device"
 
 	StatusPending = "pending"
 	StatusAllowed = "allowed"
@@ -67,7 +74,7 @@ const (
 	DecisionAllowHour   = "allow_hour"   // site, for an hour
 	DecisionAllowToday  = "allow_today"  // site, until the daily reset
 	DecisionAllowAlways = "allow_always" // site, until taken back
-	DecisionAllow       = "allow"        // time: the minutes asked for; guest: until a time
+	DecisionAllow       = "allow"        // time: the minutes asked for; guest: until a time; device: theirs
 	DecisionDeny        = "deny"         // either; also takes back an allowed site
 )
 
@@ -204,6 +211,16 @@ func (s *Server) decide(id, decision string, until *time.Time) (Request, int, er
 			return r, http.StatusBadRequest, err
 		}
 		r.Status, r.Until = StatusAllowed, &end
+	case r.Kind == RequestDevice && decision == DecisionAllow:
+		if r.MAC == "" || r.For == "" {
+			st.mu.Unlock()
+			return r, http.StatusConflict, errors.New("the request doesn't say which device or whose")
+		}
+		if !s.appUser(r.For) {
+			st.mu.Unlock()
+			return r, http.StatusConflict, fmt.Errorf("%s isn't in FLTR any more", r.For)
+		}
+		r.Status = StatusAllowed
 	case r.Kind == RequestTime && decision == DecisionAllow:
 		if r.User == "" {
 			st.mu.Unlock()
@@ -223,6 +240,11 @@ func (s *Server) decide(id, decision string, until *time.Time) (Request, int, er
 	}
 	if r.Kind == RequestGuest {
 		s.decidedGuest(r, now)
+	}
+	if r.Kind == RequestDevice && r.Status == StatusAllowed {
+		if err := s.giveDevice(r.For, r.MAC); err != nil {
+			return r, http.StatusInternalServerError, err
+		}
 	}
 	if r.Kind == RequestTime && r.Status == StatusAllowed {
 		s.mu.Lock()
@@ -334,6 +356,17 @@ func (s *Server) decideRequest(w http.ResponseWriter, r *http.Request) {
 			s.audit(r, "guest", "", "turned away guest "+req.Guest)
 		}
 	}
+	if req.Kind == RequestDevice {
+		what := req.Name
+		if what == "" {
+			what = req.MAC
+		}
+		if req.Status == StatusAllowed {
+			s.audit(r, "device_claimed", "", "gave "+what+" to "+req.For+", as asked from the device")
+		} else {
+			s.audit(r, "device_claimed", "", "said no to "+what+" being "+req.For+"'s")
+		}
+	}
 	if req.Kind == RequestSite {
 		who := req.Name
 		if who == "" {
@@ -369,4 +402,48 @@ func (s *Server) deviceMAC(ip netip.Addr) net.HardwareAddr {
 		return s.cfg.LookupMAC(ip)
 	}
 	return nil
+}
+
+// giveDevice makes the device with this MAC address user's, as an allowed
+// RequestDevice asks: it leaves anyone else it belonged to.
+func (s *Server) giveDevice(user, mac string) error {
+	v, err := policy.Normalize("mac", mac)
+	if err != nil {
+		return err
+	}
+	dev := settings.Device{Type: "mac", Value: v}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err = s.changeSettings(func(set *settings.Settings) error {
+		u, ok := set.Users[user]
+		if !ok {
+			return fmt.Errorf("%s isn't in FLTR's settings", user)
+		}
+		for name, other := range set.Users {
+			if name != user && slices.Contains(other.Devices, dev) {
+				other.Devices = slices.DeleteFunc(slices.Clone(other.Devices), func(d settings.Device) bool { return d == dev })
+				set.Users[name] = other
+			}
+		}
+		if !slices.Contains(u.Devices, dev) {
+			u.Devices = append(slices.Clone(u.Devices), dev)
+		}
+		set.Users[user] = u
+		return nil
+	})
+	return err
+}
+
+// appUser reports whether name is a person set up in the app (the settings
+// file), who devices can be given to.
+func (s *Server) appUser(name string) bool {
+	if name == "" {
+		return false
+	}
+	set, err := settings.Load(s.cfg.SettingsPath)
+	if err != nil {
+		return false
+	}
+	_, ok := set.Users[name]
+	return ok
 }

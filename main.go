@@ -935,6 +935,8 @@ func run(args []string) error {
 			return
 		}
 		held, peopleChanged := apiSrv.SyncSignIn()
+		// Devices a parent blocked share the set: no internet at all.
+		held = append(held, apiSrv.BlockedMACs()...)
 		if peopleChanged {
 			if _, err := setPolicy(nil); err != nil {
 				log.Printf("signed-in devices: %v", err)

@@ -95,6 +95,8 @@ func (b *bedtimes) devices(now time.Time, neighbors map[netip.Addr]net.HardwareA
 // and reports whether they changed (apply then puts them in effect).
 func (b *bedtimes) setHeld(held []net.HardwareAddr) bool {
 	slices.SortFunc(held, func(x, y net.HardwareAddr) int { return bytes.Compare(x, y) })
+	// A device can be both waiting to sign in and blocked: once is enough.
+	held = slices.CompactFunc(held, func(x, y net.HardwareAddr) bool { return bytes.Equal(x, y) })
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if slices.EqualFunc(held, b.held, func(x, y net.HardwareAddr) bool { return bytes.Equal(x, y) }) {

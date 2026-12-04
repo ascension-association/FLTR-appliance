@@ -41,6 +41,9 @@ type Settings struct {
 	// belong to nobody at FLTR's page until someone signs in as a person
 	// with their PIN, or a parent lets them in as a guest.
 	SignIn bool `json:"sign_in,omitempty"`
+	// Blocked lists devices, by normalized MAC address, a parent cut off
+	// from the internet entirely, whoever they belong to.
+	Blocked []string `json:"blocked,omitempty"`
 }
 
 // NameKey is the key of a device's entry in Names, given a normalized
@@ -114,7 +117,7 @@ func (s *Settings) Save(path string) error {
 
 // Clone returns a deep copy of s.
 func (s *Settings) Clone() *Settings {
-	c := &Settings{Users: make(map[string]User, len(s.Users)), Names: maps.Clone(s.Names), Protocols: slices.Clone(s.Protocols), Allow: slices.Clone(s.Allow), TimeZone: s.TimeZone, SignIn: s.SignIn}
+	c := &Settings{Users: make(map[string]User, len(s.Users)), Names: maps.Clone(s.Names), Protocols: slices.Clone(s.Protocols), Allow: slices.Clone(s.Allow), TimeZone: s.TimeZone, SignIn: s.SignIn, Blocked: slices.Clone(s.Blocked)}
 	if c.Names == nil {
 		c.Names = map[string]string{}
 	}

@@ -12,6 +12,7 @@ import (
 	"html/template"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -21,6 +22,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/ascension-association/FLTR-appliance/internal/blocklog"
 	"github.com/ascension-association/FLTR-appliance/internal/filter"
@@ -51,14 +53,16 @@ var (
 const pageWindow = 24 * time.Hour // how far back "today" looks
 
 var pageNotices = map[string]string{
-	"sent-site": "Sent. A parent will see your request in the FLTR app.",
-	"sent-time": "Sent. A parent will see your request in the FLTR app.",
-	"token":     "That form was too old. Please try again.",
-	"limit":     "This device has asked for a lot today. Please talk to a parent.",
-	"already":   "You've already asked for that. A parent will see it in the FLTR app.",
-	"unknown":   "That site wasn't blocked on this device today, so there's nothing to ask for.",
-	"nouser":    "This device isn't set up for anyone in FLTR, so there's no screen time to ask for.",
-	"bad":       "Something was wrong with that request. Please try again.",
+	"sent-site":   "Sent. A parent will see your request in the FLTR app.",
+	"sent-time":   "Sent. A parent will see your request in the FLTR app.",
+	"sent-device": "Sent. A parent will confirm it in the FLTR app.",
+	"assigned":    "This device is already set up for someone in FLTR.",
+	"token":       "That form was too old. Please try again.",
+	"limit":       "This device has asked for a lot today. Please talk to a parent.",
+	"already":     "You've already asked for that. A parent will see it in the FLTR app.",
+	"unknown":     "That site wasn't blocked on this device today, so there's nothing to ask for.",
+	"nouser":      "This device isn't set up for anyone in FLTR, so there's no screen time to ask for.",
+	"bad":         "Something was wrong with that request. Please try again.",
 }
 
 // ListenPage serves FLTR's page on addr (e.g. ":80"), for the home network
@@ -405,12 +409,19 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 		Time              *pageTime
 		Blocks            []pageBlock
 		Token             string
+		// "This is mine": an unassigned device can ask a parent to make it
+		// one person's. People to choose from, or who it already asked for.
+		People       []pagePerson
+		ClaimPending string
 	}{
 		Logo:   pageLogo,
 		Uptime: friendlyDuration(now.Sub(s.cfg.Status().Started)),
 		Notice: pageNotices[r.URL.Query().Get("n")],
 		IP:     d.IP.String(), MAC: d.MAC, User: d.User,
 		Token: s.pageToken(d.IP),
+	}
+	if s.isBlocked(d.MAC) {
+		data.Notice = "A parent blocked this device from the internet. Ask them to let it back online in the FLTR app."
 	}
 	data.Protected = true
 	if s.cfg.Protection != nil {
@@ -429,6 +440,18 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 	}
 
 	reqs := s.requests.forDevice(d.IP.String(), d.MAC, now.Add(-pageWindow))
+	if d.User == "" && d.MAC != "" && !s.isBlocked(d.MAC) && err == nil {
+		for _, rq := range reqs {
+			if rq.Kind == RequestDevice && rq.Status == StatusPending {
+				data.ClaimPending = titleName(rq.For)
+			}
+		}
+		if data.ClaimPending == "" {
+			for _, name := range slices.Sorted(maps.Keys(set.Users)) {
+				data.People = append(data.People, pagePerson{Value: name, Label: titleName(name)})
+			}
+		}
+	}
 	if d.User != "" {
 		if u, ok, _ := s.user(d.User); ok {
 			data.Time = s.timeView(u, reqs, now)
@@ -572,6 +595,28 @@ func (s *Server) pageRequest(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		req.Kind, req.Minutes = RequestTime, m
+	case RequestDevice:
+		// Only a device that's nobody's yet, by its MAC address.
+		if d.User != "" {
+			back("assigned")
+			return
+		}
+		if d.MAC == "" || s.isBlocked(d.MAC) {
+			back("bad")
+			return
+		}
+		who := r.PostForm.Get("for")
+		if !s.appUser(who) {
+			back("bad")
+			return
+		}
+		for _, rq := range reqs {
+			if rq.Kind == RequestDevice && rq.Status == StatusPending {
+				back("already")
+				return
+			}
+		}
+		req.Kind, req.For = RequestDevice, who
 	default:
 		back("bad")
 		return
@@ -604,6 +649,12 @@ func requestMessage(r Request) string {
 		if r.Name != "" && r.Name != "No name yet" {
 			msg += " on " + r.Name
 		}
+	} else if r.Kind == RequestDevice {
+		what := r.Name
+		if what == "" {
+			what = "A device (" + r.IP + ")"
+		}
+		msg = fmt.Sprintf("%s says it's %s's", what, strings.ToUpper(r.For[:1])+r.For[1:])
 	} else if r.Kind == RequestSite {
 		msg = fmt.Sprintf("%s asks to unblock %s", who, r.Host)
 		if r.Category != "" {
@@ -668,4 +719,16 @@ func newPageSecret() []byte {
 	b := make([]byte, 32)
 	rand.Read(b)
 	return b
+}
+
+// pagePerson is a person to pick on FLTR's page.
+type pagePerson struct{ Value, Label string }
+
+// titleName is a person's name as people write it: "ben" is "Ben".
+func titleName(name string) string {
+	if name == "" {
+		return ""
+	}
+	r, n := utf8.DecodeRuneInString(name)
+	return string(unicode.ToUpper(r)) + name[n:]
 }

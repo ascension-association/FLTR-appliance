@@ -462,6 +462,16 @@ cover DNS blocks only; app rules and IP blocks still apply. There's no
 cloud service, so the parent hears about requests when their phone is on
 the home Wi-Fi.
 
+A device that's nobody's yet also gets **"Is this your device?"**: pick a
+person set up in the app, and the parent confirms it in the app, which
+gives the device to that person by its MAC address. It's the easy way to
+set up a family's devices: open my.fltr.us on each child's phone or tablet
+instead of working out which entry in the app's device list is which.
+
+A device a parent blocked in the app (no internet at all, see
+`PUT /blocked/{mac}` in [docs/API.md](docs/API.md)) can still open the page,
+which says it's blocked.
+
 The page is HTTP on port 80 (`-page`), and HTTPS on port 443
 (`-page-tls`) once the box has the certificate for `my.fltr.us` (below).
 It's part of the app API, so `-api=off` turns it off too. It's for the home network only, and shows each

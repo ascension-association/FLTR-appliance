@@ -279,6 +279,8 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("DELETE /api/v1/sessions/{id}", s.deleteSession)
 	mux.HandleFunc("GET /api/v1/devices", s.devices)
 	mux.HandleFunc("GET /api/v1/blocks", s.blocks)
+	mux.HandleFunc("PUT /api/v1/blocked/{mac}", s.putBlocked)
+	mux.HandleFunc("DELETE /api/v1/blocked/{mac}", s.deleteBlocked)
 	mux.HandleFunc("GET /api/v1/names", s.getNames)
 	mux.HandleFunc("PUT /api/v1/names", s.putName)
 	mux.HandleFunc("GET /api/v1/requests", s.listRequests)
@@ -786,9 +788,13 @@ type Device struct {
 	JA4      string    `json:"ja4,omitempty"`
 	Host     string    `json:"host,omitempty"` // host name of its last flow
 	LastSeen time.Time `json:"last_seen"`
-	User     string    `json:"user,omitempty"` // user it currently belongs to
-	Rule     string    `json:"rule,omitempty"` // rule it currently matches
-	Name     string    `json:"name,omitempty"` // given in the app, by MAC or else IP
+	// Since is when its current stretch of activity began: when it was
+	// first seen, or came back after more than 15 minutes without traffic.
+	// Turning a device's Wi-Fi off and on shows which one it is.
+	Since time.Time `json:"since,omitzero"`
+	User  string    `json:"user,omitempty"` // user it currently belongs to
+	Rule  string    `json:"rule,omitempty"` // rule it currently matches
+	Name  string    `json:"name,omitempty"` // given in the app, by MAC or else IP
 	// What the device says about itself on the home network, and its MAC
 	// address's manufacturer (see devinfo.Info).
 	Manufacturer    string `json:"manufacturer,omitempty"`
@@ -809,6 +815,8 @@ type Device struct {
 	// is the sign-in it belongs to (GET /sessions), if any.
 	Held    bool   `json:"held,omitempty"`
 	Session string `json:"session,omitempty"`
+	// Blocked: a parent cut it off from the internet (PUT /blocked/{mac}).
+	Blocked bool `json:"blocked,omitempty"`
 }
 
 // Seen records a flow from a client, for GET /devices.
@@ -831,6 +839,10 @@ func (s *Server) Seen(ip netip.Addr, mac net.HardwareAddr, label, ja4, host stri
 	if prev, ok := s.seen[key]; ok && d.JA4 == "" {
 		// Keep what we know from TLS/QUIC flows over flows without a JA4.
 		d.Label, d.JA4 = prev.Label, prev.JA4
+	}
+	d.Since = t
+	if prev, ok := s.seen[key]; ok && t.Sub(prev.LastSeen) <= activeWindow && !prev.Since.IsZero() {
+		d.Since = prev.Since
 	}
 	if _, ok := s.seen[key]; !ok && mac != nil && devinfo.Private(mac) {
 		s.kickSignIn() // new, with a random address: it may need holding
@@ -872,7 +884,7 @@ func (s *Server) loadSeen() {
 			key = d.MAC
 		}
 		// Only what Seen records; the rest is worked out when listed.
-		d := Device{IP: d.IP, MAC: d.MAC, Label: d.Label, JA4: d.JA4, Host: d.Host, LastSeen: d.LastSeen}
+		d := Device{IP: d.IP, MAC: d.MAC, Label: d.Label, JA4: d.JA4, Host: d.Host, LastSeen: d.LastSeen, Since: d.Since}
 		s.seen[key] = &d
 	}
 }
@@ -953,6 +965,7 @@ func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
 			ds[i].setInfo(s.cfg.DeviceInfo(mac, ip))
 		}
 		if ds[i].MAC != "" {
+			ds[i].Blocked = s.isBlocked(ds[i].MAC)
 			ds[i].Held = s.isHeld(ip, ds[i].MAC)
 			if se, ok := s.signin.sessions.byMAC(ds[i].MAC, s.cfg.Now()); ok {
 				ds[i].Session = se.ID
