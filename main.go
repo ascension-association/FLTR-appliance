@@ -48,6 +48,7 @@ import (
 	"github.com/ascension-association/FLTR-appliance/internal/conntrack"
 	"github.com/ascension-association/FLTR-appliance/internal/devinfo"
 	"github.com/ascension-association/FLTR-appliance/internal/engine"
+	"github.com/ascension-association/FLTR-appliance/internal/filter"
 	"github.com/ascension-association/FLTR-appliance/internal/firewall"
 	"github.com/ascension-association/FLTR-appliance/internal/history"
 	"github.com/ascension-association/FLTR-appliance/internal/labels"
@@ -898,6 +899,9 @@ func run(args []string) error {
 	if apiSrv != nil && !hasFlag(netArgs, "profile-file") {
 		netArgs = append([]string{"-profile-file=" + filepath.Join(*apiDir, "profiles.json")}, netArgs...)
 	}
+	if apiSrv != nil && c.settingsFile != "" && !hasFlag(netArgs, "settings-file") {
+		netArgs = append([]string{"-settings-file=" + c.settingsFile}, netArgs...)
+	}
 	if apiSrv != nil && !hasFlag(netArgs, "allow-file") {
 		netArgs = append([]string{"-allow-file=" + filepath.Join(*apiDir, "allows.json")}, netArgs...)
 	}
@@ -909,12 +913,17 @@ func run(args []string) error {
 		go v6.Run(ctx, uplinkIface, log.Printf)
 		if steer6On(netArgs) {
 			prot.setSteer6(true)
-			steer6.Store(newSteer6Check(conntrack.Dump, func(ip netip.Addr) string {
+			chk := newSteer6Check(conntrack.Dump, func(ip netip.Addr) string {
 				if mac := lookupARP(ip); mac != nil {
 					return mac.String()
 				}
 				return ""
-			}, time.Now()))
+			}, time.Now())
+			// With IPv6 blocked (the app's setting), its connections are
+			// rejected and never reach conntrack; network protection notes
+			// their senders instead.
+			chk.blocked = func() ([]netip.Addr, error) { return filter.IPv6Seen("fltr_network") }
+			steer6.Store(chk)
 		}
 	}
 	if *networkMode != "off" {

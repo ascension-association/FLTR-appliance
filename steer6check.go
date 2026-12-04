@@ -36,6 +36,10 @@ const (
 type steer6Check struct {
 	dump  func() ([]conntrack.Conn, error)
 	macOf func(netip.Addr) string // an IPv4 neighbor's MAC address, or ""
+	// blocked, if set, lists devices' IPv6 addresses that IPv6 was
+	// rejected from lately (with IPv6 blocked, see filter.IPv6Seen): their
+	// IPv6 came through the box too.
+	blocked func() ([]netip.Addr, error)
 
 	mu      sync.Mutex
 	started time.Time
@@ -70,6 +74,17 @@ func (c *steer6Check) update(now time.Time) error {
 		return err
 	}
 	c.saw(conns, now)
+	if c.blocked != nil {
+		// Missing while IPv6 isn't blocked, or network protection hasn't
+		// set it up (yet): nothing to add then.
+		if addrs, err := c.blocked(); err == nil {
+			c.mu.Lock()
+			for _, a := range addrs {
+				c.v6[a.Unmap()] = now
+			}
+			c.mu.Unlock()
+		}
+	}
 	return nil
 }
 

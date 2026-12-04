@@ -148,6 +148,44 @@ case $(nsenter -t $R -n ip -6 addr show dev vr to 2001:db8:1::1/128) in
   *) echo "PASS the router's duplicate address check for 2001:db8:1::1 succeeded" ;;
 esac
 
+echo "== the app's Block IPv6 switch"
+# set_ipv6 BLOCKED: what the app does (PUT /api/v1/ipv6), from the client.
+set_ipv6() {
+  nsenter -t $C -n curl -sk -m 5 -X PUT -H "Authorization: Bearer $(cat "$WORK/api/token")" \
+    -d "{\"blocked\": $1}" https://192.168.1.2:8443/api/v1/ipv6
+}
+wait_log() {
+  for i in $(seq 1 20); do grep -q "$1" gk.log && return 0; sleep 0.5; done
+  return 1
+}
+echo "  PUT: $(set_ipv6 true)"
+if wait_log 'ipv6: blocked on the home network'; then
+  echo "PASS network protection applied the switch"
+else
+  echo "FAIL network protection didn't apply the switch"; fail=1
+fi
+check client www.example.com blocked
+check quic www.example.com blocked
+CHECK_SERVER=203.0.113.10 check client www.example.com ok
+out=$(nsenter -t $C -n dig @2001:db8:1::1 +time=1 +tries=1 www.example.com AAAA 2>&1 || true)
+case $out in
+  *'status: NOERROR'*'ANSWER: 0'*) echo "PASS the resolver answers no IPv6 addresses" ;;
+  *) echo "FAIL AAAA lookup while blocked: $(echo "$out" | grep -E 'status|ANSWER' | head -2)"; fail=1 ;;
+esac
+if nft list set inet fltr_network ipv6_seen 2>/dev/null | grep -q '2001:db8:1::10'; then
+  echo "PASS the client's rejected IPv6 was noted (so it counts as steered)"
+else
+  echo "FAIL the client isn't in ipv6_seen"; fail=1
+fi
+echo "  PUT: $(set_ipv6 false)"
+if wait_log 'ipv6: allowed again'; then
+  echo "PASS network protection lifted the block"
+else
+  echo "FAIL network protection didn't lift the block"; fail=1
+fi
+check client www.example.com ok
+check client www.youtube.com reset
+
 echo "== incoming connections to the client through an opened port"
 nsenter -t $C -n "$PROBE" server :443 >/dev/null 2>&1 & CP=$!
 sleep 0.5

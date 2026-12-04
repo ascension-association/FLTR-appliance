@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/miekg/dns"
@@ -31,8 +32,8 @@ type SafeSearch struct {
 	guest      func(client netip.Addr) bool // only the locked categories are blocked
 	localNames map[string]bool              // e.g. "fltr.home.", answered with localAddr
 	localAddr  func() netip.Addr
-	blockIPv6  bool // when true, answer AAAA with empty NODATA
-	stripECH   bool // when true, remove the ech param from HTTPS/SVCB answers
+	blockIPv6  atomic.Bool // when true, answer AAAA with empty NODATA
+	stripECH   bool        // when true, remove the ech param from HTTPS/SVCB answers
 
 	mu    sync.RWMutex
 	cache map[string]cacheEntry // safe-host -> addresses, briefly cached
@@ -85,7 +86,7 @@ func (s *SafeSearch) SetLocalNames(names []string, addr func() netip.Addr) {
 // SetBlockIPv6 controls whether AAAA queries are answered with empty NODATA
 // (true) so clients fall back to the filtered IPv4 path, or resolved normally
 // (false).
-func (s *SafeSearch) SetBlockIPv6(block bool) { s.blockIPv6 = block }
+func (s *SafeSearch) SetBlockIPv6(block bool) { s.blockIPv6.Store(block) }
 
 type cacheEntry struct {
 	msgs []dns.RR
@@ -239,7 +240,7 @@ func (s *SafeSearch) handler(w dns.ResponseWriter, r *dns.Msg) {
 
 	// With IPv6 disabled, hand back empty NODATA for AAAA so clients use IPv4
 	// (which stays on the filtered path) instead of routing around us over v6.
-	if s.blockIPv6 && q.Qtype == dns.TypeAAAA {
+	if s.blockIPv6.Load() && q.Qtype == dns.TypeAAAA {
 		resp := new(dns.Msg)
 		resp.SetReply(r) // NOERROR, no answers => NODATA
 		resp.RecursionAvailable = true

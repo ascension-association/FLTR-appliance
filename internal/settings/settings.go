@@ -46,6 +46,11 @@ type Settings struct {
 	// Blocked lists devices, by normalized MAC address, a parent cut off
 	// from the internet entirely, whoever they belong to.
 	Blocked []string `json:"blocked,omitempty"`
+	// BlockIPv6 blocks IPv6 on the whole home network: network protection
+	// rejects the IPv6 it forwards (with one cable, it keeps steering IPv6
+	// so as to reject it), and its resolver answers no IPv6 addresses, so
+	// devices use IPv4. Off by default: IPv6 is filtered like IPv4.
+	BlockIPv6 bool `json:"block_ipv6,omitempty"`
 }
 
 // NameKey is the key of a device's entry in Names, given a normalized

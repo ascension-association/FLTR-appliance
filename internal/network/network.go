@@ -76,6 +76,7 @@ func Main(args []string) {
 	profileFile := flag.String("profile-file", "", "JSON file of devices held at FLTR's page to sign in, and guests (written by fltr's app API; reread when it changes)")
 	clientsFile := flag.String("clients-file", "", "with -targets=all, JSON file remembering the clients steered, so a restart steers them again at once, even those that don't answer the scan (e.g. sleeping phones)")
 	allowFile := flag.String("allow-file", "", "JSON file of domains a parent allowed for some devices (written by fltr's app API; reread when it changes)")
+	settingsFile := flag.String("settings-file", "", "fltr's settings file (written by its app API), for the app's settings network protection applies: block_ipv6, which blocks IPv6 on the home network (reread when it changes)")
 	localName := flag.String("local-name", "", `answer these comma-separated names (e.g. "my.fltr.us,fltr.home") with this host's address, for FLTR's page`)
 	checkCSV := flag.String("check", "", "comma-separated domains or IPs: report whether the configured lists block each one and which lists include it, then exit (no steering)")
 	flag.Parse(args)
@@ -331,7 +332,7 @@ func Main(args []string) {
 	// nftables IP blocking (named sets + forward drop rule). Encrypted-DNS
 	// blocking and IPv6 forward-drop also need these rules, so enable nft when
 	// any of them is requested.
-	needNFT := *blockNFT || *blockIPsCSV != "" || *blockEncDNS || *blockVPN || ipBlockEnabled || doRedirectDNS || steerIPv6
+	needNFT := *blockNFT || *blockIPsCSV != "" || *blockEncDNS || *blockVPN || ipBlockEnabled || doRedirectDNS || steerIPv6 || *settingsFile != ""
 	var blocker *filter.IPBlocker
 	if needNFT {
 		var err error
@@ -391,6 +392,11 @@ func Main(args []string) {
 		if ipBlockEnabled {
 			blocker.SetAllowIPs(allowIPs)
 		}
+		if *settingsFile != "" {
+			if err := blocker.AddIPv6Switch(); err != nil {
+				log.Fatalf("nft: %v", err)
+			}
+		}
 	}
 
 	// Safe-search DNS resolver. Clients whose DNS reaches this host get
@@ -401,8 +407,9 @@ func Main(args []string) {
 	// already crosses the box, so a redirect before then would leave the whole
 	// LAN without DNS while the lists download (a minute or more).
 	var bl *filter.Blocklist
+	var ss *filter.SafeSearch
 	if *dnsAddr != "" {
-		ss := filter.NewSafeSearch(withDNSPort(*upstream1), withDNSPort(*upstream2))
+		ss = filter.NewSafeSearch(withDNSPort(*upstream1), withDNSPort(*upstream2))
 		ss.SetBlockIPv6(!allowIPv6)
 		ss.SetAllowECH(*allowECH)
 
@@ -459,6 +466,13 @@ func Main(args []string) {
 		if err := blocker.RedirectDNS(); err != nil {
 			log.Fatalf("nft redirect dns: %v", err)
 		}
+	}
+
+	// The app's "Block IPv6" setting, applied now and whenever it changes.
+	if *settingsFile != "" {
+		sw := &ipv6Switch{path: *settingsFile, blocker: blocker, ss: ss, allowed: allowIPv6}
+		sw.apply()
+		go sw.watch(2 * time.Second)
 	}
 
 	// Download the domain and IP lists in the background, so DNS keeps

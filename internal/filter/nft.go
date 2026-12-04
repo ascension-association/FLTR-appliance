@@ -51,6 +51,9 @@ type IPBlocker struct {
 	cur6  map[string]ival // current v6 intervals
 	allow []netip.Addr    // punched out of the CIDR ranges (SetAllowIPs)
 	nat64 netip.Prefix    // IPv4 entries are also blocked inside it (SetNAT64)
+
+	ipv6Chain *nftables.Chain // switches IPv6 blocking (AddIPv6Switch)
+	ipv6Seen  *nftables.Set
 }
 
 // SetNAT64 makes every IPv4 address and range blocked from now on also

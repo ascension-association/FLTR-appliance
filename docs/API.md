@@ -803,6 +803,15 @@ calls this API (it's a parent's).
 `{"enabled": true}`: whether sign-in is on. Off by default; turning it off
 lets every held device go, and keeps the sign-ins.
 
+### `GET /api/v1/ipv6` and `PUT /api/v1/ipv6`
+
+`{"blocked": true}`: whether IPv6 is blocked on the home network (the app's
+Block IPv6 switch). Off by default: FLTR filters IPv6 like IPv4, with two
+cables (bridge mode) or one (it steers devices' IPv6 through itself). While
+it's on, network protection rejects the IPv6 it forwards (with one cable it
+keeps steering IPv6, to reject it) and its resolver answers no IPv6
+addresses, so devices use IPv4. It takes effect within seconds.
+
 ### `PUT /api/v1/users/{name}/pin` and `DELETE /api/v1/users/{name}/pin`
 
 `{"pin": "1234"}` (4 to 6 digits) sets the person's PIN; `DELETE` removes

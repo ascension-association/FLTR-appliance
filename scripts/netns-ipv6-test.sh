@@ -15,7 +15,8 @@
 # NETNS_TOPO=bridge runs it in bridge mode (sudo modprobe br_netfilter first),
 # and then once more with network protection, which must let IPv6 through
 # (-ipv6=auto in bridge mode) and block an IPv4 address blocked with
-# -block-ips at its NAT64 address too.
+# -block-ips at its NAT64 address too, and block IPv6 while the app's Block
+# IPv6 switch is on.
 # Set NFT_DUMP=1 to print fltr's nftables table at the end.
 set -eu
 NETNS_V6ONLY=1
@@ -94,6 +95,15 @@ if [ "${NETNS_TOPO:-}" = bridge ]; then
   check quic www.example.com ok
   CHECK_SERVER='[64:ff9b::cb00:710b]' check client www.example.com blocked
   CHECK_SERVER='[64:ff9b::cb00:710b]' check quic www.example.com blocked
+
+  # The app's Block IPv6 switch (settings block_ipv6), written as the API
+  # does: IPv6 is then blocked, and allowed again.
+  printf '{"users":{},"block_ipv6":true}\n' > "$WORK/api/settings.json"
+  for i in $(seq 1 20); do grep -q 'ipv6: blocked on the home network' gk.log && break; sleep 0.5; done
+  check client www.example.com blocked
+  printf '{"users":{}}\n' > "$WORK/api/settings.json"
+  for i in $(seq 1 20); do grep -q 'ipv6: allowed again' gk.log && break; sleep 0.5; done
+  check client www.example.com ok
   gk_stop
 fi
 
