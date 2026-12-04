@@ -12,7 +12,10 @@
 #
 # usage: scripts/netns-ipv6-test.sh [bin/fltr-amd64] [fltr flags...]
 #        (default flags: -ip 2001:db8:1::10)
-# NETNS_TOPO=bridge runs it in bridge mode (sudo modprobe br_netfilter first).
+# NETNS_TOPO=bridge runs it in bridge mode (sudo modprobe br_netfilter first),
+# and then once more with network protection, which must let IPv6 through
+# (-ipv6=auto in bridge mode) and block an IPv4 address blocked with
+# -block-ips at its NAT64 address too.
 # Set NFT_DUMP=1 to print fltr's nftables table at the end.
 set -eu
 NETNS_V6ONLY=1
@@ -62,6 +65,37 @@ gk_stop KILL
 echo "fltr killed with SIGKILL; want new connections to stall"
 check client www.example.com stall
 check quic www.example.com stall
+
+if [ "${NETNS_TOPO:-}" = bridge ]; then
+  # A second server address, 203.0.113.11 through NAT64, to block. It's
+  # deprecated so the server never answers from it: its QUIC socket isn't
+  # bound to one address, so the kernel picks the source of its replies.
+  nsenter -t $SV -n ip -6 addr add 64:ff9b::cb00:710b/96 dev vs0 nodad preferred_lft 0
+  : > gk.log
+  gk_start -ip 2001:db8:1::10 "-network-args=-blocklists=http://203.0.113.10:8081/none.txt -allowlists=none \
+    -ip-blocklists=none -block-countries=false -block-vpn=false -refresh=0 -block-ips=203.0.113.11"
+  # Wait until network protection has set up everything (the DNS redirect
+  # comes last).
+  for i in $(seq 1 120); do
+    grep -q 'DNS (port 53) redirected' gk.log && break
+    sleep 0.5
+  done
+  if grep -q 'ipv6: allowed' gk.log && ! grep -q 'forwarded IPv6 dropped' gk.log; then
+    echo "PASS network protection lets IPv6 through in bridge mode"
+  else
+    echo "FAIL network protection didn't allow IPv6:"; grep -E 'ipv6|IPv6|network' gk.log | sed 's/^/  /'; fail=1
+  fi
+  if nft list set inet fltr_network blocked_v6 2>/dev/null | grep -q '64:ff9b::cb00:710b'; then
+    echo "PASS -block-ips=203.0.113.11 is blocked at its NAT64 address too"
+  else
+    echo "FAIL 64:ff9b::cb00:710b isn't in blocked_v6"; fail=1
+  fi
+  check client www.example.com ok
+  check quic www.example.com ok
+  CHECK_SERVER='[64:ff9b::cb00:710b]' check client www.example.com blocked
+  CHECK_SERVER='[64:ff9b::cb00:710b]' check quic www.example.com blocked
+  gk_stop
+fi
 
 netns_cleanup
 echo "--- fltr log"; cat gk.log

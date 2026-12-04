@@ -889,7 +889,9 @@ dials the server at its NAT64 address (`64:ff9b::cb00:710a`). TLS over TCP
 and QUIC must be filtered as on IPv4. So must QUIC whose Initial arrives as
 IPv6 fragments, which FLTR sees only after the kernel's conntrack has
 reassembled them. After `kill -9`, new connections must stall. It works with
-`NETNS_TOPO=bridge` too. The other tests run with an IPv6-only client when
+`NETNS_TOPO=bridge` too, and then also starts network protection, which must
+let IPv6 through in bridge mode and block an IPv4 address it blocks at its
+NAT64 address as well. The other tests run with an IPv6-only client when
 `NETNS_V6ONLY=1` is set (`netns-test.sh` also needs `-ip 2001:db8:1::10`).
 
 `scripts/netns-damaged-state-test.sh` replays a box rebooted soon after a

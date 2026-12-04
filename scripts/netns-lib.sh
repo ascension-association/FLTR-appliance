@@ -208,12 +208,14 @@ probe() { nsenter -t $C -n "$PROBE" "$@"; }
 
 # check MODE SNI WANT: MODE is client (TLS over TCP), quic or quic-frag
 # (QUIC with fragmented Initials); WANT is ok, reset, refused (ICMP error),
-# stall (timeout) or unreachable (no route at all, e.g. IPv4 from an
-# IPv6-only client). The server is $SERVER, or $CHECK_SERVER if set.
+# stall (timeout), unreachable (no route at all, e.g. IPv4 from an
+# IPv6-only client) or blocked (any of reset, refused, stall, or permission
+# denied, which is how Linux reports an ICMPv6 administratively-prohibited
+# error). The server is $SERVER, or $CHECK_SERVER if set.
 check() {
   out="$(probe "$1" "${CHECK_SERVER:-$SERVER}:443" "$2")"
   case "$3:$out" in
-    ok:*'"hello '*|reset:*'connection reset'*|refused:*'connection refused'*|refused:*'no route to host'*|stall:*timeout*|stall:*deadline*|unreachable:*'network is unreachable'*)
+    ok:*'"hello '*|reset:*'connection reset'*|refused:*'connection refused'*|refused:*'no route to host'*|stall:*timeout*|stall:*deadline*|unreachable:*'network is unreachable'*|blocked:*FAIL*)
       echo "PASS $1 $2 ($3): ${out#*: }" ;;
     *) echo "FAIL $1 $2: want $3, got: $out"; fail=1 ;;
   esac
