@@ -4,6 +4,7 @@
 //	tlsprobe server :443                                 (TLS over TCP and QUIC)
 //	tlsprobe client 203.0.113.10:443 www.youtube.com     (TLS over TCP)
 //	tlsprobe quic 203.0.113.10:443 www.youtube.com       (QUIC)
+//	tlsprobe quic-frag 203.0.113.10:443 www.youtube.com  (QUIC, Initials sent as IP fragments)
 //
 // The server also streams data endlessly on the next port (e.g. :444), like
 // a video. Stream clients read it for at most a duration:
@@ -41,7 +42,9 @@ func main() {
 	case "client":
 		tcpClient(os.Args[2], os.Args[3])
 	case "quic":
-		quicClient(os.Args[2], os.Args[3])
+		quicClient(os.Args[2], os.Args[3], false)
+	case "quic-frag":
+		quicClient(os.Args[2], os.Args[3], true)
 	case "stream", "quic-stream":
 		d, err := time.ParseDuration(os.Args[4])
 		if err != nil {
@@ -184,7 +187,7 @@ func quicStream(addr, sni string, max time.Duration) {
 		report(sni, start, 0, err)
 		return
 	}
-	ep, err := quic.NewEndpoint(connectedUDP{uc, func(err error) { report(sni, start, n.Load(), err); os.Exit(0) }}, nil)
+	ep, err := quic.NewEndpoint(connectedUDP{uc, func(err error) { report(sni, start, n.Load(), err); os.Exit(0) }, false}, nil)
 	if err != nil {
 		report(sni, start, 0, err)
 		return
@@ -231,10 +234,20 @@ func tcpClient(addr, sni string) {
 // connectedUDP adapts a connected UDP socket, as browsers use for QUIC, to
 // net.PacketConn. Unlike an unconnected socket it reports ICMP errors,
 // which it passes to onErr.
+//
+// With frag, every datagram carrying a QUIC Initial is padded past the
+// link MTU with zeros after the QUIC packet, which receivers ignore, so
+// the kernel sends it as IP fragments. A filter then sees the ClientHello
+// only after reassembly.
 type connectedUDP struct {
 	*net.UDPConn
 	onErr func(error)
+	frag  bool
 }
+
+// fragSize is the padded size of Initial datagrams in frag mode: about two
+// 1500-byte fragments' worth.
+const fragSize = 2500
 
 func (c connectedUDP) ReadFrom(b []byte) (int, net.Addr, error) {
 	for {
@@ -247,9 +260,20 @@ func (c connectedUDP) ReadFrom(b []byte) (int, net.Addr, error) {
 	}
 }
 
-func (c connectedUDP) WriteTo(b []byte, _ net.Addr) (int, error) { return c.Write(b) }
+func (c connectedUDP) WriteTo(b []byte, _ net.Addr) (int, error) {
+	// Long header (0x80), fixed bit (0x40), type Initial (0x00 in bits 0x30).
+	if c.frag && len(b) > 0 && b[0]&0xf0 == 0xc0 && len(b) < fragSize {
+		p := make([]byte, fragSize)
+		copy(p, b)
+		if _, err := c.Write(p); err != nil {
+			return 0, err
+		}
+		return len(b), nil
+	}
+	return c.Write(b)
+}
 
-func quicClient(addr, sni string) {
+func quicClient(addr, sni string, frag bool) {
 	start := time.Now()
 	fail := func(err error) {
 		fmt.Printf("%s: FAIL after %v: %v\n", sni, time.Since(start).Round(time.Millisecond), err)
@@ -265,7 +289,7 @@ func quicClient(addr, sni string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	ep, err := quic.NewEndpoint(connectedUDP{uc, fail}, nil)
+	ep, err := quic.NewEndpoint(connectedUDP{uc, fail, frag}, nil)
 	if err != nil {
 		fail(err)
 	}

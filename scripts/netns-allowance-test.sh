@@ -22,7 +22,7 @@ flags="-rules rules.txt -state state.json -block-log blocks.jsonl -usage-interva
 # stream KIND WANT_MIN WANT_MAX: stream YouTube for up to 20 s; it must be cut
 # off (reset / ICMP error) after between WANT_MIN and WANT_MAX seconds.
 stream() {
-  out="$(probe "$1" 203.0.113.10:444 www.youtube.com 20s)"
+  out="$(probe "$1" "$SERVER:444" www.youtube.com 20s)"
   secs=$(echo "$out" | sed -n 's/.*ended after \([0-9.]*\)s.*/\1/p')
   case "$out" in
     *'connection reset'*|*'connection refused'*|*'no route to host'*)

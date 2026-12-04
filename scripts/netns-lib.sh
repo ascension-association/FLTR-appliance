@@ -14,6 +14,14 @@
 #
 # Bridged traffic reaches fltr's rules only through br_netfilter, which the
 # test can't load itself: run `sudo modprobe br_netfilter` first.
+#
+# With NETNS_V6ONLY=1 (either topology), the client has no IPv4 at all, like
+# a phone or PC on an IPv6-only home network that reaches IPv4-only sites
+# through its CLAT and the ISP's NAT64 gateway: everything it sends past
+# FLTR is IPv6. The client is 2001:db8:1::10 behind router 2001:db8:1::1,
+# and the server is also 64:ff9b::cb00:710a, 203.0.113.10 in the NAT64
+# well-known prefix, as if the NAT64 gateway were past the router.
+# $SERVER is the server address to dial, bracketed for IPv6.
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
@@ -36,6 +44,7 @@ netns_init() {
   GK="$1"
   NETNS_SHIFT=1
   PROBE="$WORK/tlsprobe"
+  SERVER=203.0.113.10
   cd "$WORK"
   G=
   R=
@@ -60,7 +69,23 @@ netns_init() {
     ip addr add 192.168.1.10/24 dev vc0; ip link set vc0 up; ip route add default via 192.168.1.1'
   nsenter -t $SV -n sh -c 'ip link set lo up; ip addr add 203.0.113.10/24 dev vs0;
     ip link set vs0 up; ip route add default via 203.0.113.1'
+  if [ "${NETNS_V6ONLY:-}" = 1 ]; then
+    echo 1 > /proc/sys/net/ipv6/conf/all/forwarding
+    ip -6 addr add 2001:db8:1::1/64 dev vc nodad
+    ip -6 addr add 64:ff9b::cb00:7101/96 dev vs nodad
+    netns_v6only
+  fi
   nsenter -t $SV -n "$PROBE" server :443 >/dev/null 2>&1 & P=$!
+}
+
+# netns_v6only gives the client and server their IPv6 addresses and takes
+# the client's IPv4 away; the caller has set up the router's side.
+netns_v6only() {
+  SERVER='[64:ff9b::cb00:710a]'
+  nsenter -t $C -n sh -c 'ip -4 addr flush dev vc0; ip -4 route flush table main;
+    ip -6 addr add 2001:db8:1::10/64 dev vc0 nodad; ip -6 route add default via 2001:db8:1::1'
+  nsenter -t $SV -n sh -c 'ip -6 addr add 64:ff9b::cb00:710a/96 dev vs0 nodad;
+    ip -6 route add default via 64:ff9b::cb00:7101'
 }
 
 # netns_bridge builds the bridge-mode topology (see the top of this file).
@@ -94,6 +119,12 @@ netns_bridge() {
     ip addr add 192.168.1.10/24 dev vc0; ip link set vc0 up; ip route add default via 192.168.1.1'
   nsenter -t $SV -n sh -c 'ip link set lo up; ip addr add 203.0.113.10/24 dev vs0;
     ip link set vs0 up; ip route add default via 203.0.113.1'
+  if [ "${NETNS_V6ONLY:-}" = 1 ]; then
+    ip -6 addr add 2001:db8:1::2/64 dev br0 nodad
+    nsenter -t $R -n sh -c 'echo 1 > /proc/sys/net/ipv6/conf/all/forwarding;
+      ip -6 addr add 2001:db8:1::1/64 dev vr0 nodad; ip -6 addr add 64:ff9b::cb00:7101/96 dev vs nodad'
+    netns_v6only
+  fi
   nsenter -t $SV -n "$PROBE" server :443 >/dev/null 2>&1 & P=$!
   # Wait for the bridge ports to forward (no STP here, so it's quick).
   sleep 1
@@ -121,12 +152,14 @@ check_health() {
 # probe runs tlsprobe in the client namespace.
 probe() { nsenter -t $C -n "$PROBE" "$@"; }
 
-# check MODE SNI WANT: MODE is client (TLS over TCP) or quic; WANT is ok,
-# reset, refused (ICMP error) or stall (timeout).
+# check MODE SNI WANT: MODE is client (TLS over TCP), quic or quic-frag
+# (QUIC with fragmented Initials); WANT is ok, reset, refused (ICMP error),
+# stall (timeout) or unreachable (no route at all, e.g. IPv4 from an
+# IPv6-only client). The server is $SERVER, or $CHECK_SERVER if set.
 check() {
-  out="$(probe "$1" 203.0.113.10:443 "$2")"
+  out="$(probe "$1" "${CHECK_SERVER:-$SERVER}:443" "$2")"
   case "$3:$out" in
-    ok:*'"hello '*|reset:*'connection reset'*|refused:*'connection refused'*|refused:*'no route to host'*|stall:*timeout*|stall:*deadline*)
+    ok:*'"hello '*|reset:*'connection reset'*|refused:*'connection refused'*|refused:*'no route to host'*|stall:*timeout*|stall:*deadline*|unreachable:*'network is unreachable'*)
       echo "PASS $1 $2 ($3): ${out#*: }" ;;
     *) echo "FAIL $1 $2: want $3, got: $out"; fail=1 ;;
   esac

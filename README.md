@@ -882,6 +882,16 @@ block, the client must see it on the page, and the page must refuse other
 Host names, forms without a valid token and posts from other sites. It needs
 `curl`.
 
+`scripts/netns-ipv6-test.sh` tests an IPv6-only home network, where devices
+reach IPv4-only sites through their CLAT and the ISP's NAT64 gateway, so
+everything they send past FLTR is IPv6. The client has no IPv4 at all and
+dials the server at its NAT64 address (`64:ff9b::cb00:710a`). TLS over TCP
+and QUIC must be filtered as on IPv4. So must QUIC whose Initial arrives as
+IPv6 fragments, which FLTR sees only after the kernel's conntrack has
+reassembled them. After `kill -9`, new connections must stall. It works with
+`NETNS_TOPO=bridge` too. The other tests run with an IPv6-only client when
+`NETNS_V6ONLY=1` is set (`netns-test.sh` also needs `-ip 2001:db8:1::10`).
+
 ## Limitations
 
 - **Only forwarded traffic is seen.** This covers LAN-to-internet traffic. It
