@@ -45,6 +45,7 @@ import (
 
 	"github.com/ascension-association/FLTR-appliance/internal/api"
 	"github.com/ascension-association/FLTR-appliance/internal/blocklog"
+	"github.com/ascension-association/FLTR-appliance/internal/conntrack"
 	"github.com/ascension-association/FLTR-appliance/internal/devinfo"
 	"github.com/ascension-association/FLTR-appliance/internal/engine"
 	"github.com/ascension-association/FLTR-appliance/internal/firewall"
@@ -634,6 +635,9 @@ func run(args []string) error {
 	// IPv6 the router offers goes around FLTR; v6watch notices it.
 	v6 := v6watch.New(nil)
 	var v6Started time.Time // zero while not listening
+	// With network -steer6, which devices get around IPv6 steering (nil
+	// without it).
+	var steer6 atomic.Pointer[steer6Check]
 	// Bedtimes, by the box's clock and timezone only.
 	bt := newBedtimes(curPol.Load, tracker.Location, func() map[string]string {
 		set, err := settings.Load(c.settingsFile)
@@ -643,6 +647,7 @@ func run(args []string) error {
 		return set.Names
 	}, sink, prot)
 	var btErr string
+	var steer6Err string // the last IPv6 steering check error logged
 	if *networkMode == "off" {
 		prot.set(protOff)
 	}
@@ -710,7 +715,15 @@ func run(args []string) error {
 				// In bridge mode IPv6 crosses FLTR and is filtered: the
 				// router offering it is no way around FLTR, so no warning.
 				if r, on := v6.Report(); on && pr.State != protBridge {
-					pr.IPv6 = ipv6Report(r)
+					// Steering IPv6 too, only the devices that get around
+					// it are a way around FLTR.
+					if chk := steer6.Load(); chk != nil {
+						r.Devices = slices.DeleteFunc(r.Devices, func(d v6watch.Device) bool { return !chk.aroundMAC(d.MAC) })
+						on = len(r.Devices) > 0
+					}
+					if on {
+						pr.IPv6 = ipv6Report(r)
+					}
 				}
 				return pr, evs
 			},
@@ -894,6 +907,15 @@ func run(args []string) error {
 	if *networkMode != "off" && !ipv6Allowed(netArgs) {
 		v6Started = time.Now()
 		go v6.Run(ctx, uplinkIface, log.Printf)
+		if boolFlag(netArgs, "steer6") {
+			prot.setSteer6(true)
+			steer6.Store(newSteer6Check(conntrack.Dump, func(ip netip.Addr) string {
+				if mac := lookupARP(ip); mac != nil {
+					return mac.String()
+				}
+				return ""
+			}, time.Now()))
+		}
 	}
 	if *networkMode != "off" {
 		netDone := make(chan struct{})
@@ -1061,6 +1083,15 @@ func run(args []string) error {
 			prot.heartbeat()
 			if !v6Started.IsZero() {
 				r, on := v6.Report()
+				if chk := steer6.Load(); chk != nil {
+					if err := chk.update(now); err != nil && err.Error() != steer6Err {
+						steer6Err = err.Error()
+						log.Printf("checking IPv6 steering: %v", err)
+					} else if err == nil {
+						steer6Err = ""
+					}
+					r.Devices = chk.check(r.Devices, now)
+				}
 				checkIPv6(prot, r, on, now, now.Sub(v6Started))
 			}
 			if lastReset.Load().IsZero() {

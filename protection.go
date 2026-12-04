@@ -69,6 +69,16 @@ type protection struct {
 	aliveAt   time.Time // when the heartbeat was last written
 	offSince  time.Time // the heartbeat from before this start, until checked
 	routerMsg bool      // a router_side event was sent and the box hasn't been in bridge mode since
+	steer6    bool      // network protection steers IPv6 too (-steer6); see ipv6
+}
+
+// setSteer6 records that network protection steers IPv6 too when steering
+// (network -steer6), so ipv6's device count is then the devices that get
+// around it (see steer6Check), not all the devices using IPv6.
+func (p *protection) setSteer6(on bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.steer6 = on
 }
 
 func newProtection(dir string, now func() time.Time) *protection {
@@ -171,20 +181,30 @@ func (p *protection) ipv6(on bool, devices int) {
 		}
 	}
 	bridged := p.cur.State == protBridge
-	around := on && !bridged
+	// Steering IPv6, devices counts the ones that get around it: none, and
+	// IPv6 goes through FLTR.
+	steered := p.steer6 && !bridged && devices == 0
+	around := on && !bridged && !steered
 	if around == reported {
 		return
 	}
 	if !around {
 		msg := "Your router stopped offering IPv6, so devices can no longer use it to get around FLTR."
-		if on {
+		switch {
+		case on && bridged:
 			msg = "FLTR now sits between your router and your devices, so their IPv6 traffic goes through FLTR too, and is filtered."
+		case on:
+			msg = "Your devices' IPv6 traffic now goes through FLTR too, and is filtered."
 		}
 		p.addLocked(api.Event{Kind: eventIPv6Off, Message: msg})
 		return
 	}
 	msg := "Your router offers IPv6 on your home network. IPv6 doesn't go through FLTR, so devices can use it to get around FLTR."
 	switch {
+	case p.steer6 && devices == 1:
+		msg = "Your router offers IPv6, and 1 device uses it without going through FLTR, so it can get around FLTR."
+	case p.steer6:
+		msg = fmt.Sprintf("Your router offers IPv6, and %d devices use it without going through FLTR, so they can get around FLTR.", devices)
 	case devices == 1:
 		msg = "Your router offers IPv6, and 1 device is using it. IPv6 doesn't go through FLTR, so that device can get around FLTR."
 	case devices > 1:

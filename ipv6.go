@@ -51,17 +51,21 @@ func ipv6Report(r v6watch.Report) *api.IPv6 {
 
 // ipv6Allowed reports whether network protection's args allow IPv6
 // (-ipv6, -ipv6=true): then it's no way around FLTR to report.
-func ipv6Allowed(args []string) bool {
-	allowed := false
+func ipv6Allowed(args []string) bool { return boolFlag(args, "ipv6") }
+
+// boolFlag reports whether args set the boolean flag name (-name,
+// -name=true); the last setting wins.
+func boolFlag(args []string, name string) bool {
+	on := false
 	for _, a := range args {
-		name, val, hasVal := strings.Cut(strings.TrimLeft(a, "-"), "=")
-		if name != "ipv6" {
+		n, val, hasVal := strings.Cut(strings.TrimLeft(a, "-"), "=")
+		if n != name {
 			continue
 		}
-		allowed = true
+		on = true
 		if hasVal {
-			allowed, _ = strconv.ParseBool(val)
+			on, _ = strconv.ParseBool(val)
 		}
 	}
-	return allowed
+	return on
 }

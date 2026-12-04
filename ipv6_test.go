@@ -67,6 +67,48 @@ func TestCheckIPv6Bridge(t *testing.T) {
 	}
 }
 
+// With IPv6 steering (network -steer6), only devices that get around it
+// are a way around FLTR: none, no warning; one, a warning saying so; and
+// when it's steered again, an event taking the warning back.
+func TestCheckIPv6Steer6(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	p := newProtection(t.TempDir(), func() time.Time { return now })
+	p.setSteer6(true)
+	p.set(protSteering)
+	none := v6watch.Report{Since: now}
+	one := v6watch.Report{Since: now, Devices: []v6watch.Device{{MAC: "02:00:00:00:00:11"}}}
+
+	checkIPv6(p, none, true, now.Add(3*time.Minute), 3*time.Minute)
+	if _, evs := p.report(); kinds(evs) != "" {
+		t.Fatalf("all steered: events %s", kinds(evs))
+	}
+	checkIPv6(p, one, true, now.Add(4*time.Minute), 4*time.Minute)
+	_, evs := p.report()
+	if kinds(evs) != eventIPv6 || !strings.Contains(evs[0].Message, "1 device uses it without going through FLTR") {
+		t.Fatalf("one around: events %s %+v", kinds(evs), evs)
+	}
+	checkIPv6(p, none, true, now.Add(5*time.Minute), 5*time.Minute)
+	_, evs = p.report()
+	if kinds(evs) != eventIPv6Off+","+eventIPv6 || !strings.Contains(evs[0].Message, "now goes through FLTR") {
+		t.Fatalf("steered again: events %s %+v", kinds(evs), evs[0])
+	}
+	// The router stops offering IPv6: nothing more to say.
+	checkIPv6(p, v6watch.Report{}, false, now.Add(time.Hour), time.Hour)
+	if _, evs := p.report(); kinds(evs) != eventIPv6Off+","+eventIPv6 {
+		t.Fatalf("router stopped: events %s", kinds(evs))
+	}
+}
+
+func TestBoolFlag(t *testing.T) {
+	for args, want := range map[string]bool{
+		"": false, "-steer6": true, "--steer6=true": true, "-steer6=false": false, "-steer6-exempt=02:00:00:00:00:10": false,
+	} {
+		if got := boolFlag(strings.Fields(args), "steer6"); got != want {
+			t.Errorf("boolFlag(%q) = %v, want %v", args, got, want)
+		}
+	}
+}
+
 func TestIPv6Allowed(t *testing.T) {
 	for args, want := range map[string]bool{
 		"": false, "-ipv6": true, "-ipv6=auto": false, "--ipv6=true": true, "-ipv6=false": false, "-ipv6x": false, "-steer=false": false,
