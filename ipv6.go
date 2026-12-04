@@ -53,6 +53,31 @@ func ipv6Report(r v6watch.Report) *api.IPv6 {
 // (-ipv6, -ipv6=true): then it's no way around FLTR to report.
 func ipv6Allowed(args []string) bool { return boolFlag(args, "ipv6") }
 
+// steer6On reports whether network protection's args leave IPv6 steering
+// (network -steer6) on: it is on by default, and off with -steer6=false,
+// or with -ipv6=false, which blocks IPv6.
+func steer6On(args []string) bool {
+	return !setFalse(args, "steer6") && !setFalse(args, "ipv6")
+}
+
+// setFalse reports whether args last set the flag name to false (-ipv6=auto
+// is not false).
+func setFalse(args []string, name string) bool {
+	off := false
+	for _, a := range args {
+		n, val, hasVal := strings.Cut(strings.TrimLeft(a, "-"), "=")
+		if n != name {
+			continue
+		}
+		off = false
+		if hasVal {
+			b, err := strconv.ParseBool(val)
+			off = err == nil && !b
+		}
+	}
+	return off
+}
+
 // boolFlag reports whether args set the boolean flag name (-name,
 // -name=true); the last setting wins.
 func boolFlag(args []string, name string) bool {

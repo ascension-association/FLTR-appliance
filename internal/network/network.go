@@ -66,7 +66,7 @@ func Main(args []string) {
 	blockCountries := flag.Bool("block-countries", true, "block forwarded traffic to IP ranges of the full/partial U.S. entry-suspension countries (CRS IN12631; uses nftables)")
 	ipv6 := ipv6Flag("auto")
 	flag.Var(&ipv6, "ipv6", `IPv6: "auto" allows it in bridge mode (-steer=false), where it crosses this box and is filtered like IPv4, and blocks it when steering, where it would go around this box; true or false to force`)
-	steer6 := flag.Bool("steer6", false, "when steering, steer IPv6 too (experimental): advertise this host as the devices' preferred IPv6 router, drop ICMPv6 redirects, and masquerade forwarded IPv6 so replies come back here (see package ra); devices then can't take incoming IPv6 connections")
+	steer6 := flag.Bool("steer6", true, "when steering, steer IPv6 too (on by default; -steer6=false turns it off): advertise this host as the devices' preferred IPv6 router, drop ICMPv6 redirects, and masquerade forwarded IPv6 so replies come back here (see package ra); devices then can't take incoming IPv6 connections")
 	steer6Exempt := flag.String("steer6-exempt", "", "with -steer6, comma-separated MAC addresses of devices whose IPv6 isn't masqueraded, so they can take incoming connections (such as a NAS or game console); their outgoing TCP over IPv6 is then not filtered")
 	allowECH := flag.Bool("ech", false, "allow TLS 1.3 Encrypted Client Hello (blocked by default; it hides SNI from filtering)")
 	blockEncDNS := flag.Bool("block-encrypted-dns", true, "block DoT/DoQ (port 853), known DoH endpoints, and Tor relay ports (9001/9030) so clients can't bypass filtering (uses nftables)")

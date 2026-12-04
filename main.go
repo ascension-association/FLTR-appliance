@@ -907,7 +907,7 @@ func run(args []string) error {
 	if *networkMode != "off" && !ipv6Allowed(netArgs) {
 		v6Started = time.Now()
 		go v6.Run(ctx, uplinkIface, log.Printf)
-		if boolFlag(netArgs, "steer6") {
+		if steer6On(netArgs) {
 			prot.setSteer6(true)
 			steer6.Store(newSteer6Check(conntrack.Dump, func(ip netip.Addr) string {
 				if mac := lookupARP(ip); mac != nil {

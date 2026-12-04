@@ -99,6 +99,17 @@ func TestCheckIPv6Steer6(t *testing.T) {
 	}
 }
 
+func TestSteer6On(t *testing.T) {
+	for args, want := range map[string]bool{
+		"": true, "-steer6": true, "-steer6=true": true, "-steer6=false": false,
+		"-ipv6=false": false, "-ipv6=auto -steer6": true, "-steer6-exempt=02:00:00:00:00:10": true,
+	} {
+		if got := steer6On(strings.Fields(args)); got != want {
+			t.Errorf("steer6On(%q) = %v, want %v", args, got, want)
+		}
+	}
+}
+
 func TestBoolFlag(t *testing.T) {
 	for args, want := range map[string]bool{
 		"": false, "-steer6": true, "--steer6=true": true, "-steer6=false": false, "-steer6-exempt=02:00:00:00:00:10": false,

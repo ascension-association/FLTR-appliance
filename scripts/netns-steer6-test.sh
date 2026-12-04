@@ -1,5 +1,6 @@
 #!/bin/sh
-# End-to-end test of one-cable IPv6 steering (network -steer6), in
+# End-to-end test of one-cable IPv6 steering (network -steer6, on by
+# default), in
 # unprivileged network namespaces (no root needed); see netns_onecable
 # with NETNS_RA=1 in scripts/netns-lib.sh.
 #
@@ -76,7 +77,8 @@ CHECK_SERVER=203.0.113.10 check client www.youtube.com ok
 dns_check 2001:db8:1::1 router
 dns_check fe80::1%vc router
 
-gk_start -ip 2001:db8:1::10 -ip 192.168.1.10 -network on "-network-args=-i vb -steer6 \
+# No -steer6: it's on by default.
+gk_start -ip 2001:db8:1::10 -ip 192.168.1.10 -network on "-network-args=-i vb \
   -block=blocked6.test -blocklists=http://203.0.113.10:8081/none.txt -allowlists=none -ip-blocklists=none \
   -block-countries=false -block-vpn=false -refresh=0"
 echo "== with fltr"
