@@ -517,6 +517,12 @@ Browsers treat these as searches when they're typed on their own, so type
 `fltr.home/` or `http://fltr.home`; and some devices, or computers whose
 firewall drops multicast DNS, can't resolve `fltr.local` at all.
 
+On Android 17, apps can't reach the home network until they're allowed
+to: a browser without its **Nearby devices** permission (Settings → Apps →
+the browser → Permissions) can't open the page under any name or address,
+and Chromium-based ones (Brave, Chrome) say only `ERR_TOO_MANY_RETRIES`.
+The FLTR app's Household page card says so too.
+
 `-page-name` sets the names, comma-separated, the first being the one FLTR
 tells people to use (in its log and when the page is opened under another
 name).
