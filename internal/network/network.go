@@ -34,6 +34,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ascension-association/FLTR-appliance/internal/dnssteer"
 	"github.com/ascension-association/FLTR-appliance/internal/filter"
 	"github.com/ascension-association/FLTR-appliance/internal/netinfo"
 	"github.com/ascension-association/FLTR-appliance/internal/ra"
@@ -597,6 +598,25 @@ func Main(args []string) {
 			adv.Close()
 		}()
 		log.Printf("steering IPv6 via %s: advertising this host as the preferred router", *iface)
+		// The router's own DNS address is on the link, so devices' IPv6
+		// lookups would go straight to it. Bring them here, where the DNS
+		// redirect takes them; without the redirect they'd go unanswered.
+		if doRedirectDNS {
+			ds, err := dnssteer.New(dnssteer.Config{Interface: *iface, Logf: log.Printf})
+			if err != nil {
+				log.Fatalf("steer IPv6 DNS: %v", err)
+			}
+			dnsDone := make(chan struct{})
+			go func() {
+				defer close(dnsDone)
+				ds.Run(stop) // gives the addresses back to the router when stopped
+			}()
+			prev := raDone
+			raDone = make(chan struct{})
+			go func() { <-prev; <-dnsDone; close(raDone) }()
+		} else {
+			log.Print("steer IPv6: -redirect-dns is off, so lookups to the router's own IPv6 DNS address aren't filtered")
+		}
 	}
 
 	log.Printf("steering %d client(s) via %s through %s", s.Len(), *iface, gwIP)

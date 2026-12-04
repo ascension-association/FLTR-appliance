@@ -13,9 +13,10 @@
 //	tlsprobe quic-stream 203.0.113.10:444 www.youtube.com 20s  (QUIC)
 //
 // It also advertises itself as an IPv6 router on an interface, as a home
-// router does (medium preference, every 10 seconds), for 2 minutes:
+// router does (medium preference, every 10 seconds, with an on-link prefix
+// and DNS servers), for 5 minutes:
 //
-//	tlsprobe ra vr
+//	tlsprobe ra vr 2001:db8:1::/64 2001:db8:1::1,fe80::1
 package main
 
 import (
@@ -31,8 +32,10 @@ import (
 	"io"
 	"math/big"
 	"net"
+	"net/netip"
 	"os"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -52,8 +55,17 @@ func main() {
 	case "quic-frag":
 		quicClient(os.Args[2], os.Args[3], true)
 	case "ra":
-		time.AfterFunc(2*time.Minute, func() { os.Exit(0) })
-		a, err := ra.New(ra.Config{Interface: os.Args[2], Preference: ra.PrefMedium, Lifetime: 30 * time.Minute, Interval: 10 * time.Second})
+		time.AfterFunc(5*time.Minute, func() { os.Exit(0) })
+		cfg := ra.Config{Interface: os.Args[2], Preference: ra.PrefMedium, Lifetime: 30 * time.Minute, Interval: 10 * time.Second}
+		if len(os.Args) > 3 {
+			cfg.OnLink = []netip.Prefix{netip.MustParsePrefix(os.Args[3])}
+		}
+		if len(os.Args) > 4 {
+			for _, s := range strings.Split(os.Args[4], ",") {
+				cfg.DNS = append(cfg.DNS, netip.MustParseAddr(s))
+			}
+		}
+		a, err := ra.New(cfg)
 		if err != nil {
 			panic(err)
 		}

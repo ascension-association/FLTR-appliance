@@ -16,8 +16,12 @@
 #   router has no firewall, like a router with a port opened) break, TCP
 #   and UDP: the client's replies leave through fltr, which rewrites their
 #   source.
-# - When fltr stops, it withdraws its advertisements, and the client goes
-#   back to the router at once instead of waiting out the lifetime.
+# - The router advertises its own address as the DNS server, which is on
+#   the link, so lookups would go to it directly: fltr takes that address
+#   over (package dnssteer), and they reach fltr's resolver instead.
+# - When fltr stops, it withdraws its advertisements and gives the DNS
+#   address back, and the client goes back to the router at once instead
+#   of waiting out the lifetime.
 # - With the client exempted from NAT66 (-steer6-exempt), incoming
 #   connections work again, but its outgoing TCP over IPv6 isn't filtered.
 #
@@ -27,6 +31,22 @@ export NETNS_TOPO=onecable NETNS_RA=1
 . "$(dirname "$0")/netns-lib.sh"
 netns_init "$@"
 shift $NETNS_SHIFT
+
+# lookup SERVER asks SERVER (the router's DNS address, as the client would
+# from the router's advertisement) for the AAAA of a domain fltr blocks.
+lookup() { nsenter -t $C -n dig "@$1" +time=1 +tries=1 www.blocked6.test AAAA 2>&1 || true; }
+# dns_check SERVER WANT: WANT is fltr (fltr's resolver answered, sinkholing
+# the domain) or router (it reached the router, which runs no DNS server).
+dns_check() {
+  out=$(lookup "$1")
+  case "$2:$out" in
+    fltr:*'status: NXDOMAIN'*) echo "PASS DNS to $1 reached fltr's resolver" ;;
+    router:*'connection refused'*|router:*'timed out'*|router:*'no servers could be reached'*) echo "PASS DNS to $1 reached the router" ;;
+    *) echo "FAIL DNS to $1: want $2, got: $(echo "$out" | grep -E 'status|refused|timed out|reached' | head -2)"; fail=1 ;;
+  esac
+}
+# neigh ADDR prints the MAC address the client has for ADDR.
+neigh() { nsenter -t $C -n ip -6 neigh show "$1" dev vc | sed -n 's/.*lladdr \([^ ]*\).*/\1/p'; }
 
 # routes prints the client's IPv6 default routes.
 routes() { nsenter -t $C -n ip -6 route show default; }
@@ -51,9 +71,13 @@ check client www.youtube.com ok
 # other's addresses: Linux ignores ARP steering's replies for addresses it
 # hasn't looked up.
 CHECK_SERVER=203.0.113.10 check client www.youtube.com ok
+# The router advertises itself as the DNS server; without fltr, lookups go
+# to it (and get nothing: it runs no DNS server).
+dns_check 2001:db8:1::1 router
+dns_check fe80::1%vc router
 
 gk_start -ip 2001:db8:1::10 -ip 192.168.1.10 -network on "-network-args=-i vb -steer6 \
-  -blocklists=http://203.0.113.10:8081/none.txt -allowlists=none -ip-blocklists=none \
+  -block=blocked6.test -blocklists=http://203.0.113.10:8081/none.txt -allowlists=none -ip-blocklists=none \
   -block-countries=false -block-vpn=false -refresh=0"
 echo "== with fltr"
 # Network protection starts steering once its lists have loaded (here: have
@@ -82,6 +106,45 @@ if nft list chain inet fltr_network postrouting 2>/dev/null | grep -q 'masquerad
 else
   echo "FAIL nothing was masqueraded:"; nft list chain inet fltr_network postrouting 2>&1 | sed 's/^/  /'; fail=1
 fi
+
+echo "== IPv6 DNS to the router's own address"
+# fltr takes over the router's on-link DNS addresses once it has heard the
+# router's advertisement (it solicits one at start) and sent its own
+# (within 5 seconds), so lookups to them reach fltr's resolver.
+for i in $(seq 1 40); do
+  grep -q 'dnssteer: taking over' gk.log && break
+  sleep 0.5
+done
+for i in $(seq 1 20); do
+  [ "$(neigh 2001:db8:1::1)" = 02:00:00:00:00:0f ] && [ "$(neigh fe80::1)" = 02:00:00:00:00:0f ] && break
+  sleep 0.5
+done
+dns_check 2001:db8:1::1 fltr
+dns_check fe80::1%vc fltr
+# A client looking the address up afresh: fltr answers too, after the
+# router, so the client keeps fltr's answer.
+nsenter -t $C -n ip -6 neigh flush to 2001:db8:1::1 dev vc
+case $(lookup 2001:db8:1::1) in
+  *'status: NXDOMAIN'*) echo "  (the first lookup went to fltr too)" ;;
+  *) echo "  (the first lookup went to the router; fltr's answer came second)" ;;
+esac
+sleep 0.2
+if [ "$(neigh 2001:db8:1::1)" = 02:00:00:00:00:0f ]; then
+  echo "PASS after a fresh lookup, the client has the router's DNS address at fltr"
+else
+  echo "FAIL after a fresh lookup, the client has 2001:db8:1::1 at $(neigh 2001:db8:1::1)"; fail=1
+fi
+dns_check 2001:db8:1::1 fltr
+# The router takes its DNS address up again with a duplicate address check,
+# as after a reboot: fltr must not answer it, or the router loses the
+# address.
+nsenter -t $R -n sh -c 'ip -6 addr del 2001:db8:1::1/64 dev vr; ip -6 addr add 2001:db8:1::1/64 dev vr'
+sleep 3
+case $(nsenter -t $R -n ip -6 addr show dev vr to 2001:db8:1::1/128) in
+  *dadfailed*|*tentative*|'') echo "FAIL the router lost 2001:db8:1::1 to its duplicate address check:"
+     nsenter -t $R -n ip -6 addr show dev vr | sed 's/^/  /'; fail=1 ;;
+  *) echo "PASS the router's duplicate address check for 2001:db8:1::1 succeeded" ;;
+esac
 
 echo "== incoming connections to the client through an opened port"
 nsenter -t $C -n "$PROBE" server :443 >/dev/null 2>&1 & CP=$!
@@ -112,7 +175,18 @@ for i in $(seq 1 10); do
 done
 if [ $gone = 1 ]; then
   echo "PASS fltr withdrew its advertisement, and the client uses the router again"
+  # The client's first connection through the router after the switch waits
+  # for neighbor discovery, as its first connection of all did (about a
+  # second here): give it a few tries.
+  for i in 1 2 3; do
+    case $(probe client "$SERVER:443" www.youtube.com) in *'"hello '*) break ;; esac
+  done
   check client www.youtube.com ok
+  if [ "$(neigh 2001:db8:1::1)" = 02:00:00:00:00:01 ]; then
+    echo "PASS fltr gave the router's DNS address back"
+  else
+    echo "FAIL the client still has 2001:db8:1::1 at $(neigh 2001:db8:1::1)"; fail=1
+  fi
 else
   echo "FAIL the client still routes through fltr:"; routes | sed 's/^/  /'; fail=1
 fi

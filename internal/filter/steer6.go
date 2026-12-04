@@ -136,6 +136,21 @@ func (b *IPBlocker) SteerIPv6(iface string, exempt []net.HardwareAddr) error {
 		&expr.Counter{},
 		&expr.Masq{},
 	}})
+	// Neighbor discovery is never to be forwarded: a device's solicitation
+	// for the router's DNS address (package dnssteer) would otherwise reach
+	// the router, which would answer it. Routers and hosts reject forwarded
+	// ones anyway, since their hop limit is no longer 255.
+	// meta nfproto ipv6 meta l4proto ipv6-icmp icmpv6 type 133-137 drop
+	b.conn.AddRule(&nftables.Rule{Table: b.table, Chain: b.chain, Exprs: []expr.Any{
+		&expr.Meta{Key: expr.MetaKeyNFPROTO, Register: 1},
+		&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{10}},
+		&expr.Meta{Key: expr.MetaKeyL4PROTO, Register: 1},
+		&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{58}},
+		&expr.Payload{DestRegister: 1, Base: expr.PayloadBaseTransportHeader, Offset: 0, Len: 1},
+		&expr.Range{Op: expr.CmpOpEq, Register: 1, FromData: []byte{133}, ToData: []byte{137}},
+		&expr.Counter{},
+		&expr.Verdict{Kind: expr.VerdictDrop},
+	}})
 	if err := b.conn.Flush(); err != nil {
 		return fmt.Errorf("add IPv6 steering rules: %w", err)
 	}

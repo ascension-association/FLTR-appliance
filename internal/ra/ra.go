@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -54,6 +55,8 @@ const (
 	typeRouterAdvertisement = 134
 	typeRouterSolicitation  = 133
 	optSourceLinkLayer      = 1
+	optPrefix               = 3
+	optRDNSS                = 25
 
 	// DefaultLifetime is how long devices keep this host as a router after
 	// an advertisement. Android ignores lifetimes under 180 seconds.
@@ -76,6 +79,13 @@ var allNodes = &net.IPAddr{IP: net.ParseIP("ff02::1")}
 // mac as its source link-layer address option. Its checksum is left zero:
 // the kernel fills it in for ICMPv6 sockets.
 func Message(pref Preference, lifetime time.Duration, mac net.HardwareAddr) []byte {
+	return message(pref, lifetime, mac, nil, nil)
+}
+
+// message is Message with on-link prefixes (no address autoconfiguration)
+// and DNS servers, as a home router advertises them; the tests' router
+// sends them.
+func message(pref Preference, lifetime time.Duration, mac net.HardwareAddr, onLink []netip.Prefix, dns []netip.Addr) []byte {
 	b := make([]byte, 16, 24)
 	b[0] = typeRouterAdvertisement
 	// b[4]: current hop limit, 0 (unspecified). b[5]: M and O flags off,
@@ -89,6 +99,25 @@ func Message(pref Preference, lifetime time.Duration, mac net.HardwareAddr) []by
 		b = append(b, optSourceLinkLayer, 1)
 		b = append(b, mac...)
 	}
+	for _, p := range onLink {
+		o := make([]byte, 32)
+		o[0], o[1], o[2], o[3] = optPrefix, 4, byte(p.Bits()), 0x80 // on-link
+		binary.BigEndian.PutUint32(o[4:8], 86400)                   // valid
+		binary.BigEndian.PutUint32(o[8:12], 14400)                  // preferred
+		a := p.Masked().Addr().As16()
+		copy(o[16:32], a[:])
+		b = append(b, o...)
+	}
+	if len(dns) > 0 {
+		o := make([]byte, 8, 8+16*len(dns))
+		o[0], o[1] = optRDNSS, byte(1+2*len(dns))
+		binary.BigEndian.PutUint32(o[4:8], 1800)
+		for _, d := range dns {
+			a := d.As16()
+			o = append(o, a[:]...)
+		}
+		b = append(b, o...)
+	}
 	return b
 }
 
@@ -99,6 +128,12 @@ type Config struct {
 	Lifetime   time.Duration // default DefaultLifetime
 	Interval   time.Duration // default DefaultInterval
 	Logf       func(format string, args ...any)
+
+	// OnLink and DNS are advertised as a home router does: on-link
+	// prefixes and DNS servers. Steering sends neither, so devices keep the
+	// router's; the tests' router sends both.
+	OnLink []netip.Prefix
+	DNS    []netip.Addr
 }
 
 // Advertiser sends router advertisements on one interface: periodically,
@@ -179,7 +214,7 @@ func (a *Advertiser) send(lifetime time.Duration, force bool) {
 	if !force && time.Since(a.last) < minGap {
 		return
 	}
-	msg := Message(a.cfg.Preference, lifetime, a.ifi.HardwareAddr)
+	msg := message(a.cfg.Preference, lifetime, a.ifi.HardwareAddr, a.cfg.OnLink, a.cfg.DNS)
 	cm := &ipv6.ControlMessage{IfIndex: a.ifi.Index, HopLimit: 255}
 	dst := &net.IPAddr{IP: allNodes.IP, Zone: a.ifi.Name}
 	if _, err := a.pc.WriteTo(msg, cm, dst); err != nil {

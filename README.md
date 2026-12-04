@@ -899,6 +899,9 @@ NAT64 address as well. The other tests run with an IPv6-only client when
 link, and the router advertises itself as the IPv6 router as usual. With FLTR,
 the client must switch to FLTR as its IPv6 router, TLS and QUIC must be
 filtered over IPv6 and IPv4, and incoming connections to the client break.
+The router also hands out its own on-link address as the DNS server, and
+lookups to it must reach FLTR's resolver, while the router's duplicate address
+check for it still succeeds.
 When FLTR stops, the client must go back to the router at once. With the
 client in `-steer6-exempt`, its incoming connections work again.
 `scripts/netns-ra-experiment.sh` shows why masquerading is needed.
