@@ -1,8 +1,10 @@
 package api
 
 import (
+	"crypto/ecdsa"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -476,6 +478,41 @@ func TestCredentialsDamaged(t *testing.T) {
 	}
 	if c, created, err := LoadCredentials(dir); err != nil || !created || len(c.Token) != 64 {
 		t.Errorf("short token: created=%v err=%v", created, err)
+	}
+}
+
+// TestCredentialsP384: a P-384 certificate beside the P-256 one, served by
+// name (P384ServerName), with its own pin in the pairing code.
+func TestCredentialsP384(t *testing.T) {
+	dir := t.TempDir()
+	c, _, err := LoadCredentials(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Pin384 == "" || c.Pin384 == c.Pin || !strings.HasPrefix(c.Pin384, "sha256/") {
+		t.Fatalf("Pin384 = %q (Pin %q)", c.Pin384, c.Pin)
+	}
+	curve := func(cert *tls.Certificate) string {
+		leaf, err := x509.ParseCertificate(cert.Certificate[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return leaf.PublicKey.(*ecdsa.PublicKey).Curve.Params().Name
+	}
+	for name, want := range map[string]string{"": "P-256", "192.168.1.1": "P-256", P384ServerName: "P-384"} {
+		cert, err := c.ServerCertificate(&tls.ClientHelloInfo{ServerName: name})
+		if err != nil || curve(cert) != want {
+			t.Errorf("ServerCertificate(%q) = %s, %v; want %s", name, curve(cert), err, want)
+		}
+	}
+	u, _ := url.Parse(c.PairingURI("https://192.168.1.1:8443"))
+	if q := u.Query(); q.Get("pin") != c.Pin || q.Get("pin2") != c.Pin384 {
+		t.Errorf("PairingURI query = %v", q)
+	}
+	// Kept across restarts.
+	c2, _, err := LoadCredentials(dir)
+	if err != nil || c2.Pin384 != c.Pin384 || c2.Pin != c.Pin {
+		t.Errorf("reload: %v; pins changed", err)
 	}
 }
 
