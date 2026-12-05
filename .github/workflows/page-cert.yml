@@ -87,11 +87,13 @@ jobs:
           server=letsencrypt
           [ "${{ inputs.staging }}" = "true" ] && server=letsencrypt-staging
           # A fresh account and key each time: nothing to keep between runs.
+          # P-384, not P-256: the NSA's December 2026 advisory leaves P-256
+          # off its approved list.
           lego run \
             --server "$server" \
             --accept-tos \
             --email contact@fltr.us \
-            --key-type ec256 \
+            --key-type ec384 \
             --dns dreamhost \
             --domains "$DOMAIN" \
             --path "$RUNNER_TEMP/lego"
