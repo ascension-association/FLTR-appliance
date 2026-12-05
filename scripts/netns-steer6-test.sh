@@ -123,14 +123,17 @@ for i in $(seq 1 20); do
 done
 dns_check 2001:db8:1::1 fltr
 dns_check fe80::1%vc fltr
-# A client looking the address up afresh: fltr answers too, after the
-# router, so the client keeps fltr's answer.
+# A client that forgot the address: fltr seeds it again (a solicitation
+# from the address, with fltr's MAC, every 5 seconds), so the client has it
+# at fltr before it looks it up, and its first lookup reaches fltr too.
 nsenter -t $C -n ip -6 neigh flush to 2001:db8:1::1 dev vc
-case $(lookup 2001:db8:1::1) in
-  *'status: NXDOMAIN'*) echo "  (the first lookup went to fltr too)" ;;
-  *) echo "  (the first lookup went to the router; fltr's answer came second)" ;;
-esac
-sleep 0.2
+for i in $(seq 1 14); do [ "$(neigh 2001:db8:1::1)" = 02:00:00:00:00:0f ] && break; sleep 0.5; done
+if [ "$(neigh 2001:db8:1::1)" = 02:00:00:00:00:0f ]; then
+  echo "PASS fltr seeded the forgotten address before any lookup"
+else
+  echo "FAIL the client has 2001:db8:1::1 at '$(neigh 2001:db8:1::1)' after 7 seconds"; fail=1
+fi
+dns_check 2001:db8:1::1 fltr
 if [ "$(neigh 2001:db8:1::1)" = 02:00:00:00:00:0f ]; then
   echo "PASS after a fresh lookup, the client has the router's DNS address at fltr"
 else

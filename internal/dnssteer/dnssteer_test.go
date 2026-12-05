@@ -7,6 +7,8 @@ import (
 	"net/netip"
 	"testing"
 	"time"
+
+	"github.com/ascension-association/FLTR-appliance/internal/netinfo"
 )
 
 var (
@@ -179,5 +181,48 @@ func TestAdvertisement(t *testing.T) {
 	}
 	if got := advertisement(netip.MustParseAddr("fe80::1"), routerMAC, false); got[4] != 0xa0 {
 		t.Errorf("unsolicited flags = %#x, want 0xa0", got[4])
+	}
+}
+
+func TestSeed(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	s := newState(selfMAC)
+	s.handle(frame(routerMAC, "fe80::1", "ff02::1", 255, ra("2001:db8:1::/64", 3600, 600, "2001:db8:1::1")), now)
+	// A device shows itself (here asking for the router); the router doesn't count.
+	s.handle(frame(clientMAC, "fe80::10", "ff02::1:ff00:1", 255, ns("2001:db8:1::1")), now)
+	s.handle(frame(routerMAC, "fe80::1", "ff02::1:ff00:10", 255, ns("fe80::10")), now)
+	other := net.HardwareAddr{2, 0, 0, 0, 0, 0x11}
+	devs := s.seedable(now, []netinfo.Neighbor6{
+		{IP: netip.MustParseAddr("2001:db8:1::11"), MAC: other},    // known to the kernel
+		{IP: netip.MustParseAddr("2001:db8:1::1"), MAC: routerMAC}, // the router: not seeded
+	})
+	got := map[string]string{}
+	for _, d := range devs {
+		got[d.mac.String()] = d.addr.String()
+	}
+	if len(got) != 2 || got[clientMAC.String()] != "fe80::10" || got[other.String()] != "2001:db8:1::11" {
+		t.Fatalf("seedable = %v", got)
+	}
+	// Forgotten an hour after last seen.
+	if devs := s.seedable(now.Add(2*time.Hour), nil); len(devs) != 0 {
+		t.Errorf("after 2 hours: %v", devs)
+	}
+
+	f := nsFrame(selfMAC, clientMAC, netip.MustParseAddr("2001:db8:1::1"), netip.MustParseAddr("fe80::10"))
+	if !bytes.Equal(f[0:6], clientMAC) || !bytes.Equal(f[6:12], selfMAC) {
+		t.Errorf("Ethernet addresses % x", f[:12])
+	}
+	ip6, msg := f[14:54], f[54:]
+	if ip6[6] != 58 || ip6[7] != 255 || netip.AddrFrom16([16]byte(ip6[8:24])).String() != "2001:db8:1::1" ||
+		netip.AddrFrom16([16]byte(ip6[24:40])).String() != "fe80::10" {
+		t.Errorf("IPv6 header % x", ip6)
+	}
+	if msg[0] != typeNS || netip.AddrFrom16([16]byte(msg[8:24])).String() != "fe80::10" ||
+		msg[24] != optSLLA || !bytes.Equal(msg[26:32], selfMAC) {
+		t.Errorf("solicitation % x", msg)
+	}
+	// A correct checksum sums to zero over the message as sent.
+	if c := icmpv6Checksum([16]byte(ip6[8:24]), [16]byte(ip6[24:40]), msg); c != 0 {
+		t.Errorf("checksum doesn't verify: %#x", c)
 	}
 }

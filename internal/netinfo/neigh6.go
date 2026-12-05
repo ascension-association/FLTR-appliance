@@ -72,6 +72,32 @@ func neighbor6MAC(ip netip.Addr, iface string) net.HardwareAddr {
 	return nil
 }
 
+// Neighbor6 is an entry of the kernel's IPv6 neighbor table.
+type Neighbor6 struct {
+	IP  netip.Addr
+	MAC net.HardwareAddr
+}
+
+// Neighbors6 returns the kernel's IPv6 neighbors on iface that have a
+// usable link-layer address.
+func Neighbors6(iface string) ([]Neighbor6, error) {
+	ifi, err := net.InterfaceByName(iface)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := dumpNeigh6()
+	if err != nil {
+		return nil, err
+	}
+	var out []Neighbor6
+	for k, mac := range entries {
+		if k.ifindex == int32(ifi.Index) {
+			out = append(out, Neighbor6{IP: k.ip, MAC: mac})
+		}
+	}
+	return out, nil
+}
+
 // dumpNeigh6 reads the kernel's IPv6 neighbor table: the entries with a
 // usable link-layer address.
 func dumpNeigh6() (map[neigh6Key]net.HardwareAddr, error) {

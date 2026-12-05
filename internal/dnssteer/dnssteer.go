@@ -10,10 +10,11 @@
 // unsolicited neighbor advertisements and by answering devices' neighbor
 // solicitations for it a moment after the router does, so its answer is the
 // one they keep. It answers at once too, but the router is usually
-// quicker, so the one lookup a device queued while asking still goes to
-// the router. Devices only ask when they first use the address or have
-// forgotten it; otherwise they keep sending to this host, and check it is
-// still there with solicitations sent to it, which it answers. The lookups then reach this host, whose DNS redirect sends
+// quicker, so the one lookup a device queued while asking would still go
+// to the router. To spare devices from asking at all, this host also seeds
+// their caches with the addresses ahead of time (see seed.go), every
+// refresh; only a device that forgot an address and looks it up before the
+// next refresh still asks. The lookups then reach this host, whose DNS redirect sends
 // them to its resolver. When it stops, it advertises the router's real MAC
 // address again.
 //
@@ -41,6 +42,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ascension-association/FLTR-appliance/internal/netinfo"
 	"github.com/mdlayher/packet"
 	"golang.org/x/net/bpf"
 	"golang.org/x/net/ipv6"
@@ -103,6 +105,8 @@ type state struct {
 	// rivals are the router's link-local addresses it advertises from with
 	// high preference, as a rival to this host, until they expire.
 	rivals map[netip.Addr]time.Time
+	// devices are the devices seen on the link, by MAC address (see seed.go).
+	devices map[string]device
 }
 
 func newState(self net.HardwareAddr) *state {
@@ -144,6 +148,9 @@ func (s *state) handle(frame []byte, now time.Time) (r *reply, rival bool) {
 	}
 	if len(msg) < 8 {
 		return nil, false
+	}
+	if msg[0] != typeRA { // routers advertise; devices don't
+		s.sawDevice(srcMAC, src, now)
 	}
 	switch msg[0] {
 	case typeRA:
@@ -407,10 +414,16 @@ func (s *Steerer) Run(stop <-chan struct{}) {
 					s.cfg.Logf("dnssteer: taking over %s %s", what, a)
 				}
 			}
+			var devs []device
+			if len(targets) > 0 {
+				neighbors, _ := netinfo.Neighbors6(s.ifi.Name)
+				devs = s.st.seedable(time.Now(), neighbors)
+			}
 			s.mu.Unlock()
 			for _, a := range targets {
 				s.send(advertisement(a, s.ifi.HardwareAddr, false), allNodes)
 			}
+			s.seed(devs, targets)
 			if len(targets) == 0 && time.Since(asked) >= solicitEvery {
 				s.send(solicitation(s.ifi.HardwareAddr), allRouters)
 				asked = time.Now()
