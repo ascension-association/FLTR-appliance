@@ -144,9 +144,14 @@ func Neighbors() map[netip.Addr]net.HardwareAddr {
 	return out
 }
 
-// NeighborMAC returns the MAC address of the IPv4 neighbor ip from the
-// kernel's ARP table, on iface unless iface is "", or nil if it has none.
+// NeighborMAC returns the MAC address of the neighbor ip from the kernel's
+// ARP table (IPv4) or neighbor table (IPv6), on iface unless iface is "",
+// or nil if it has none.
 func NeighborMAC(ip netip.Addr, iface string) net.HardwareAddr {
+	ip = ip.Unmap()
+	if ip.Is6() {
+		return neighbor6MAC(ip, iface)
+	}
 	if !ip.Is4() {
 		return nil
 	}
