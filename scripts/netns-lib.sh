@@ -109,7 +109,8 @@ netns_v6only() {
 # router advertises itself as the IPv6 router (medium preference, every 10
 # seconds) instead of the client having a fixed default route, with the
 # on-link prefix 2001:db8:1::/64 and itself (2001:db8:1::1 and fe80::1) as
-# DNS servers, as home routers do. It runs no DNS server.
+# DNS servers, as home routers do. It runs no DNS server. NETNS_RA_PREF=high
+# makes it advertise high preference, competing with IPv6 steering.
 netns_onecable() {
   SERVER='[64:ff9b::cb00:710a]'
   ip link set lo up
@@ -152,7 +153,7 @@ netns_onecable() {
       ip addr add 192.168.1.1/24 dev vr; ip addr add 203.0.113.1/24 dev vs'
     nsenter -t $C -n sh -c 'ip addr add 192.168.1.10/24 dev vc; ip route add default via 192.168.1.1'
     nsenter -t $SV -n sh -c 'ip addr add 203.0.113.10/24 dev vs0; ip route add default via 203.0.113.1'
-    nsenter -t $R -n "$PROBE" ra vr 2001:db8:1::/64 2001:db8:1::1,fe80::1 >/dev/null 2>&1 & RA=$!
+    nsenter -t $R -n "$PROBE" ra vr 2001:db8:1::/64 2001:db8:1::1,fe80::1 ${NETNS_RA_PREF:-medium} >/dev/null 2>&1 & RA=$!
   else
     nsenter -t $C -n ip -6 route add default via fe80::1 dev vc
   fi

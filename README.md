@@ -904,7 +904,11 @@ lookups to it must reach FLTR's resolver, while the router's duplicate address
 check for it still succeeds.
 When FLTR stops, the client must go back to the router at once. With the
 client in `-steer6-exempt`, its incoming connections work again.
-`scripts/netns-ra-experiment.sh` shows why masquerading is needed.
+`scripts/netns-steer6-rival-test.sh` runs it with a router that advertises
+high preference too: FLTR must take the router's own address over, so the
+client's IPv6 is filtered even through the router's route, and give it back
+when it stops. `scripts/netns-ra-experiment.sh` shows why masquerading is
+needed.
 
 `scripts/netns-damaged-state-test.sh` replays a box rebooted soon after a
 factory reset, with every file FLTR saved since then back empty. FLTR must

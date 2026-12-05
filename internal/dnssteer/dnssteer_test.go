@@ -95,7 +95,7 @@ func TestState(t *testing.T) {
 		{"our own", frame(selfMAC, "2001:db8:1::2", "ff02::1:ff00:1", 255, ns("2001:db8:1::1")), nil},
 		{"truncated", frame(clientMAC, "2001:db8:1::10", "ff02::1:ff00:1", 255, ns("2001:db8:1::1"))[:14+40+4], nil},
 	} {
-		got := s.handle(tc.f, now)
+		got, _ := s.handle(tc.f, now)
 		if (got == nil) != (tc.want == nil) || (got != nil && *got != *tc.want) {
 			t.Errorf("%s: reply = %+v, want %+v", tc.name, got, tc.want)
 		}
@@ -114,6 +114,55 @@ func TestState(t *testing.T) {
 	s.handle(frame(routerMAC, "fe80::1", "ff02::1", 255, ra("2001:db8:1::/64", 0, 0)), now)
 	if got := s.targets(now); len(got) != 0 {
 		t.Errorf("after the prefix went: targets = %v", got)
+	}
+}
+
+// raPref builds a router advertisement with preference bits prf (0b01
+// high, 0b00 medium) and router lifetime life seconds.
+func raPref(prf byte, life uint16) []byte {
+	m := ra("", 0, 0)
+	m[5] = prf << 3
+	binary.BigEndian.PutUint16(m[6:8], life)
+	return m
+}
+
+func TestRival(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	s := newState(selfMAC)
+	// A router at medium preference is no rival: nothing taken over.
+	if _, rival := s.handle(frame(routerMAC, "fe80::1", "ff02::1", 255, raPref(0b00, 1800)), now); rival || len(s.targets(now)) != 0 {
+		t.Fatalf("medium preference: rival %v, targets %v", rival, s.targets(now))
+	}
+	// At high preference, its address is taken over, and the advertisement
+	// is to be answered.
+	if _, rival := s.handle(frame(routerMAC, "fe80::1", "ff02::1", 255, raPref(0b01, 1800)), now); !rival {
+		t.Fatal("high preference: not a rival")
+	}
+	if got := s.targets(now); len(got) != 1 || got[0] != netip.MustParseAddr("fe80::1") {
+		t.Fatalf("targets = %v", got)
+	}
+	r, _ := s.handle(frame(clientMAC, "fe80::10", "ff02::1:ff00:1", 255, ns("fe80::1")), now)
+	if r == nil || r.target != netip.MustParseAddr("fe80::1") {
+		t.Fatalf("a device asking for the router: reply %+v", r)
+	}
+	// Never a duplicate address check.
+	if r, _ := s.handle(frame(routerMAC, "::", "ff02::1:ff00:1", 255, ns("fe80::1")), now); r != nil {
+		t.Fatalf("the router's duplicate address check got a reply")
+	}
+	// Held for a while even with a short lifetime...
+	s.handle(frame(routerMAC, "fe80::1", "ff02::1", 255, raPref(0b01, 60)), now)
+	if len(s.targets(now.Add(5*time.Minute))) != 1 {
+		t.Error("a short lifetime let the address go too soon")
+	}
+	// ...and let go when the router stops competing.
+	s.handle(frame(routerMAC, "fe80::1", "ff02::1", 255, raPref(0b00, 1800)), now)
+	if got := s.targets(now); len(got) != 0 {
+		t.Errorf("back at medium preference: targets %v", got)
+	}
+	s.handle(frame(routerMAC, "fe80::1", "ff02::1", 255, raPref(0b01, 1800)), now)
+	s.handle(frame(routerMAC, "fe80::1", "ff02::1", 255, raPref(0b01, 0)), now)
+	if got := s.targets(now); len(got) != 0 {
+		t.Errorf("router lifetime 0: targets %v", got)
 	}
 }
 

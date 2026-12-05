@@ -17,6 +17,14 @@
 // them to its resolver. When it stops, it advertises the router's real MAC
 // address again.
 //
+// The same goes for the router's own link-local address when the router
+// advertises itself with high preference, as IPv6 steering (package ra)
+// does: devices then have two routers of equal preference and may pick the
+// router, around this host. Taking over the router's address too makes
+// either choice reach this host. Each of the router's advertisements
+// carries its real MAC address, which devices take, so this host answers
+// each one with its own advertisement at once.
+//
 // It never answers a duplicate address check (a solicitation from the
 // unspecified address): answering one would make the router give up its own
 // address when it next checks it, such as after a reboot. And it doesn't
@@ -92,11 +100,19 @@ type state struct {
 	router net.HardwareAddr // the router's, from its advertisements
 	dns    map[netip.Addr]time.Time
 	onLink map[netip.Prefix]time.Time
+	// rivals are the router's link-local addresses it advertises from with
+	// high preference, as a rival to this host, until they expire.
+	rivals map[netip.Addr]time.Time
 }
 
 func newState(self net.HardwareAddr) *state {
-	return &state{self: self, dns: map[netip.Addr]time.Time{}, onLink: map[netip.Prefix]time.Time{}}
+	return &state{self: self, dns: map[netip.Addr]time.Time{}, onLink: map[netip.Prefix]time.Time{},
+		rivals: map[netip.Addr]time.Time{}}
 }
+
+// rivalHold is the least time a rival router address is taken over after
+// an advertisement, whatever lifetime it gave.
+const rivalHold = 10 * time.Minute
 
 // reply is an answer to a neighbor solicitation: a solicited advertisement
 // of target at this host's MAC address, to dst.
@@ -106,18 +122,20 @@ type reply struct {
 
 // handle takes in one Ethernet frame seen at now: a router advertisement
 // updates what the router said, and a device's neighbor solicitation for
-// one of the router's on-link DNS addresses gets a reply.
-func (s *state) handle(frame []byte, now time.Time) *reply {
+// one of the router's addresses taken over gets a reply. rival reports a
+// rival advertisement (see rivals), which devices take the router's real
+// MAC address from: this host should answer it at once.
+func (s *state) handle(frame []byte, now time.Time) (r *reply, rival bool) {
 	if len(frame) < 14+40+8 || binary.BigEndian.Uint16(frame[12:14]) != etherTypeIPv6 {
-		return nil
+		return nil, false
 	}
 	srcMAC := net.HardwareAddr(frame[6:12])
 	if slices.Equal(srcMAC, s.self) {
-		return nil // our own
+		return nil, false // our own
 	}
 	ip6 := frame[14:]
 	if ip6[6] != 58 || ip6[7] != 255 { // ICMPv6 from the link itself
-		return nil
+		return nil, false
 	}
 	src := netip.AddrFrom16([16]byte(ip6[8:24]))
 	msg := ip6[40:]
@@ -125,29 +143,38 @@ func (s *state) handle(frame []byte, now time.Time) *reply {
 		msg = msg[:n]
 	}
 	if len(msg) < 8 {
-		return nil
+		return nil, false
 	}
 	switch msg[0] {
 	case typeRA:
-		s.advert(srcMAC, msg, now)
+		return nil, s.advert(srcMAC, src, msg, now)
 	case typeNS:
 		if len(msg) < 24 || src.IsUnspecified() || slices.Equal(srcMAC, s.router) {
-			return nil // a duplicate address check, or the router
+			return nil, false // a duplicate address check, or the router
 		}
 		target := netip.AddrFrom16([16]byte(msg[8:24]))
 		if s.steered(target, now) {
-			return &reply{dst: src, target: target}
+			return &reply{dst: src, target: target}, false
 		}
 	}
-	return nil
+	return nil, false
 }
 
-// advert takes in a router advertisement from mac.
-func (s *state) advert(mac net.HardwareAddr, msg []byte, now time.Time) {
+// advert takes in a router advertisement from mac and src, and reports
+// whether it's a rival one (high preference, from a link-local address).
+func (s *state) advert(mac net.HardwareAddr, src netip.Addr, msg []byte, now time.Time) (rival bool) {
 	if len(msg) < 16 {
-		return
+		return false
 	}
 	s.router = slices.Clone(mac)
+	prf := (msg[5] >> 3) & 0b11
+	lifetime := time.Duration(binary.BigEndian.Uint16(msg[6:8])) * time.Second
+	if prf == 0b01 && lifetime > 0 && src.IsLinkLocalUnicast() {
+		s.rivals[src] = now.Add(max(lifetime, rivalHold))
+		rival = true
+	} else {
+		delete(s.rivals, src)
+	}
 	opts := msg[16:]
 	for len(opts) >= 8 {
 		n := int(opts[1]) * 8
@@ -178,11 +205,15 @@ func (s *state) advert(mac net.HardwareAddr, msg []byte, now time.Time) {
 		}
 		opts = opts[n:]
 	}
+	return rival
 }
 
-// steered reports whether addr is a DNS server the router handed out that
-// is on the link, so this host takes it over.
+// steered reports whether this host takes addr over: a rival router
+// address, or a DNS server the router handed out that is on the link.
 func (s *state) steered(addr netip.Addr, now time.Time) bool {
+	if exp, ok := s.rivals[addr]; ok && now.Before(exp) {
+		return true
+	}
 	if exp, ok := s.dns[addr]; !ok || !now.Before(exp) {
 		return false
 	}
@@ -202,6 +233,11 @@ func (s *state) targets(now time.Time) []netip.Addr {
 	var out []netip.Addr
 	for a := range s.dns {
 		if s.steered(a, now) {
+			out = append(out, a)
+		}
+	}
+	for a, exp := range s.rivals {
+		if now.Before(exp) && !slices.Contains(out, a) {
 			out = append(out, a)
 		}
 	}
@@ -364,7 +400,11 @@ func (s *Steerer) Run(stop <-chan struct{}) {
 			for _, a := range targets {
 				if !s.logged[a] {
 					s.logged[a] = true
-					s.cfg.Logf("dnssteer: taking over the router's DNS address %s", a)
+					what := "the router's DNS address"
+					if _, ok := s.st.rivals[a]; ok {
+						what = "the router's address (it advertises itself with high preference too)"
+					}
+					s.cfg.Logf("dnssteer: taking over %s %s", what, a)
 				}
 			}
 			s.mu.Unlock()
@@ -411,11 +451,35 @@ func (s *Steerer) listen() {
 			continue
 		}
 		s.mu.Lock()
-		r := s.st.handle(buf[:n], time.Now())
+		r, rival := s.st.handle(buf[:n], time.Now())
 		if s.stopped {
-			r = nil
+			r, rival = nil, false
+		}
+		var rivals []netip.Addr
+		if rival {
+			now := time.Now()
+			for a, exp := range s.st.rivals {
+				if now.Before(exp) {
+					rivals = append(rivals, a)
+				}
+			}
 		}
 		s.mu.Unlock()
+		if len(rivals) > 0 {
+			// Devices just took the router's real MAC address from this
+			// advertisement: give them ours again, after the router's.
+			time.AfterFunc(replyDelay, func() {
+				s.mu.Lock()
+				stopped := s.stopped
+				s.mu.Unlock()
+				if stopped {
+					return
+				}
+				for _, a := range rivals {
+					s.send(advertisement(a, s.ifi.HardwareAddr, false), allNodes)
+				}
+			})
+		}
 		if r != nil {
 			msg := advertisement(r.target, s.ifi.HardwareAddr, true)
 			dst := r.dst

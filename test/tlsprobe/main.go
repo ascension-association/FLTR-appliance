@@ -16,7 +16,7 @@
 // router does (medium preference, every 10 seconds, with an on-link prefix
 // and DNS servers), for 5 minutes:
 //
-//	tlsprobe ra vr 2001:db8:1::/64 2001:db8:1::1,fe80::1
+//	tlsprobe ra vr 2001:db8:1::/64 2001:db8:1::1,fe80::1 [high]
 package main
 
 import (
@@ -64,6 +64,9 @@ func main() {
 			for _, s := range strings.Split(os.Args[4], ",") {
 				cfg.DNS = append(cfg.DNS, netip.MustParseAddr(s))
 			}
+		}
+		if len(os.Args) > 5 && os.Args[5] == "high" {
+			cfg.Preference = ra.PrefHigh // a router competing with IPv6 steering
 		}
 		a, err := ra.New(cfg)
 		if err != nil {
