@@ -45,3 +45,4 @@ go.work.sum
 # Local builds (make): binaries and the nDPI library from scripts/build-ndpi.sh
 /bin/
 /third_party/ndpi/
+/keys/old-p256/
