@@ -260,6 +260,14 @@ before can use it to tell the parent the box was reset, and when.
     }
     ```
 
+- `one_way` is there while FLTR masquerades some devices' IPv4 because
+  their replies went around it: with one cable, some routers send replies
+  straight back to devices (their fast path, NAT acceleration or Express
+  Forwarding, or ARP protection ignoring ARP steering), so connections
+  weren't all filtered. Each entry has the device's `ip`, `mac` (if known)
+  and `since`. While a device is listed, port forwards on the router to it
+  don't work. From FLTR 0.2.40.
+
 `events` are changes the parent should hear about, newest first, at most
 50. They survive restarts, and `id` keeps increasing, so the app can
 remember the last `id` it showed and notify about newer ones. `kind` is a
@@ -275,6 +283,9 @@ but grows as the night goes on: `user` is the person, `minutes` how many
 minutes they were online between `from` and `to`, `devices` the names of
 the devices, and `message` sums it up), or
 `signin` (someone signed in a new device as a person on FLTR's page),
+`one_way` (FLTR found a device whose replies the router sends straight
+back, around it, and now routes its traffic through itself both ways; see
+`protection.one_way`),
 `pin_locked` (5 wrong PINs for a person: signing in as them is locked for
 15 minutes), `ipv6` (the router has offered IPv6 for 2 minutes; the message counts the
 devices seen using it, and `protection.ipv6` has the details), `ipv6_off`

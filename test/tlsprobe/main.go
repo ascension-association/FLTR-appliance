@@ -87,8 +87,13 @@ func main() {
 }
 
 func server(addr string) {
-	// Never outlive the test that started us.
-	time.AfterFunc(2*time.Minute, func() { os.Exit(0) })
+	// Never outlive the test that started us: 2 minutes, or
+	// $TLSPROBE_SERVER_FOR for longer tests.
+	life := 2 * time.Minute
+	if d, err := time.ParseDuration(os.Getenv("TLSPROBE_SERVER_FOR")); err == nil {
+		life = d
+	}
+	time.AfterFunc(life, func() { os.Exit(0) })
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "x"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), DNSNames: []string{"*"}}
 	der, _ := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)

@@ -70,6 +70,14 @@ type Status struct {
 	TLSKeyExchange string `json:"tls_key_exchange,omitempty"`
 }
 
+// OneWayDevice is a device whose replies the router sent straight back,
+// around the box, so FLTR routes its traffic through itself both ways.
+type OneWayDevice struct {
+	IP    string    `json:"ip"`
+	MAC   string    `json:"mac,omitempty"`
+	Since time.Time `json:"since"`
+}
+
 // Protection is what network protection covers now, for GET /status.
 type Protection struct {
 	// State is "steering" (one cable: FLTR steers every device's traffic
@@ -86,6 +94,12 @@ type Protection struct {
 	// IPv6 is set while the home router offers IPv6, which lets devices
 	// reach the internet around FLTR (see v6watch).
 	IPv6 *IPv6 `json:"ipv6,omitempty"`
+	// OneWay lists devices whose replies the router was sending straight
+	// back to them, around the box (its fast path or ARP protection
+	// ignoring ARP steering): FLTR now masquerades their IPv4, so replies
+	// come back through it, and port forwards on the router to them don't
+	// work while it lasts.
+	OneWay []OneWayDevice `json:"one_way,omitempty"`
 }
 
 // IPv6 is what FLTR heard of the router offering IPv6.

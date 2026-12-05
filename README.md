@@ -910,6 +910,11 @@ client's IPv6 is filtered even through the router's route, and give it back
 when it stops. `scripts/netns-ra-experiment.sh` shows why masquerading is
 needed.
 
+`scripts/netns-oneway-test.sh` tests a router that sends replies straight
+back to devices, around ARP steering (its fast path or ARP protection): FLTR
+must notice within a few minutes and masquerade the device's IPv4, so its
+replies come back through FLTR and its connections are filtered again.
+
 `scripts/netns-damaged-state-test.sh` replays a box rebooted soon after a
 factory reset, with every file FLTR saved since then back empty. FLTR must
 still start and filter, replace its token and certificate (pairing opens, as

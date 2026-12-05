@@ -72,6 +72,16 @@ type protection struct {
 	steer6    bool      // network protection steers IPv6 too (-steer6); see ipv6
 }
 
+// state returns the state network protection is in.
+func (p *protection) state() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.cur.State
+}
+
+// eventOneWay is a device found with one-way traffic (see oneWay).
+const eventOneWay = "one_way"
+
 // setSteer6 records that network protection steers IPv6 too when steering
 // (network -steer6), so ipv6's device count is then the devices that get
 // around it (see steer6Check), not all the devices using IPv6.

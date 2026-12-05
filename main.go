@@ -639,6 +639,14 @@ func run(args []string) error {
 	// With network -steer6, which devices get around IPv6 steering (nil
 	// without it).
 	var steer6 atomic.Pointer[steer6Check]
+	// Devices whose replies go around ARP steering (see oneway.go).
+	oneway := newOneWay(conntrack.Dump, func(ip netip.Addr) bool { return home.Contains(ip) }, func(ip netip.Addr) string {
+		if mac := lookupARP(ip); mac != nil {
+			return mac.String()
+		}
+		return ""
+	}, func(ip netip.Addr, d time.Duration) error { return filter.AddSNAT4Host("fltr_network", ip, d) })
+	var onewayErr string
 	// Bedtimes, by the box's clock and timezone only.
 	bt := newBedtimes(curPol.Load, tracker.Location, func() map[string]string {
 		set, err := settings.Load(c.settingsFile)
@@ -715,6 +723,9 @@ func run(args []string) error {
 				pr, evs := prot.report()
 				// In bridge mode IPv6 crosses FLTR and is filtered: the
 				// router offering it is no way around FLTR, so no warning.
+				for _, d := range oneway.devices() {
+					pr.OneWay = append(pr.OneWay, api.OneWayDevice{IP: d.IP.String(), MAC: d.MAC, Since: d.Since})
+				}
 				if r, on := v6.Report(); on && pr.State != protBridge {
 					// Steering IPv6 too, only the devices that get around
 					// it are a way around FLTR.
@@ -1090,6 +1101,27 @@ func run(args []string) error {
 				return err
 			}
 			prot.heartbeat()
+			// Steering (or run with -network on, which may steer): in bridge
+			// mode replies always cross the box, and nothing is masqueraded.
+			if st := prot.state(); st == protSteering || st == protManual {
+				found, err := oneway.update(now)
+				if err != nil && err.Error() != onewayErr {
+					onewayErr = err.Error()
+					log.Printf("checking for one-way traffic: %v", err)
+				} else if err == nil {
+					onewayErr = ""
+				}
+				for _, d := range found {
+					name := d.IP.String()
+					if d.MAC != "" {
+						name += " (" + d.MAC + ")"
+					}
+					log.Printf("one-way traffic: the router sends %s's replies straight back; masquerading its IPv4", name)
+					prot.notice(eventOneWay, "FLTR wasn't seeing the replies to one device ("+name+"): your router was sending them straight back, "+
+						"around FLTR, so its connections weren't all filtered. FLTR now routes its traffic through itself both ways. "+
+						"Port forwards on your router to it won't work while this lasts.")
+				}
+			}
 			if !v6Started.IsZero() {
 				r, on := v6.Report()
 				if chk := steer6.Load(); chk != nil {

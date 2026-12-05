@@ -397,6 +397,13 @@ func Main(args []string) {
 				log.Fatalf("nft: %v", err)
 			}
 		}
+		if *steerOn {
+			// For devices whose replies the router sends straight back,
+			// around ARP steering: fltr fills the set (see filter.AddSNAT4).
+			if err := blocker.AddSNAT4(*iface); err != nil {
+				log.Fatalf("nft: %v", err)
+			}
+		}
 	}
 
 	// Safe-search DNS resolver. Clients whose DNS reaches this host get
