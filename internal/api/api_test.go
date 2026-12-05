@@ -2,6 +2,7 @@ package api
 
 import (
 	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
@@ -481,38 +482,36 @@ func TestCredentialsDamaged(t *testing.T) {
 	}
 }
 
-// TestCredentialsP384: a P-384 certificate beside the P-256 one, served by
-// name (P384ServerName), with its own pin in the pairing code.
+// TestCredentialsP384: the certificate's key is P-384, and one with
+// another key (such as a P-256 one from before) is replaced.
 func TestCredentialsP384(t *testing.T) {
 	dir := t.TempDir()
 	c, _, err := LoadCredentials(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Pin384 == "" || c.Pin384 == c.Pin || !strings.HasPrefix(c.Pin384, "sha256/") {
-		t.Fatalf("Pin384 = %q (Pin %q)", c.Pin384, c.Pin)
-	}
-	curve := func(cert *tls.Certificate) string {
+	curve := func(cert tls.Certificate) string {
 		leaf, err := x509.ParseCertificate(cert.Certificate[0])
 		if err != nil {
 			t.Fatal(err)
 		}
 		return leaf.PublicKey.(*ecdsa.PublicKey).Curve.Params().Name
 	}
-	for name, want := range map[string]string{"": "P-256", "192.168.1.1": "P-256", P384ServerName: "P-384"} {
-		cert, err := c.ServerCertificate(&tls.ClientHelloInfo{ServerName: name})
-		if err != nil || curve(cert) != want {
-			t.Errorf("ServerCertificate(%q) = %s, %v; want %s", name, curve(cert), err, want)
-		}
+	if got := curve(c.Cert); got != "P-384" {
+		t.Fatalf("new certificate: %s, want P-384", got)
 	}
-	u, _ := url.Parse(c.PairingURI("https://192.168.1.1:8443"))
-	if q := u.Query(); q.Get("pin") != c.Pin || q.Get("pin2") != c.Pin384 {
-		t.Errorf("PairingURI query = %v", q)
+	// A P-256 certificate from before is replaced, with a new pin.
+	if err := newCert(filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem"), elliptic.P256()); err != nil {
+		t.Fatal(err)
 	}
-	// Kept across restarts.
+	old, _ := tls.LoadX509KeyPair(filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem"))
+	oldPin, _ := spkiPin(old)
 	c2, _, err := LoadCredentials(dir)
-	if err != nil || c2.Pin384 != c.Pin384 || c2.Pin != c.Pin {
-		t.Errorf("reload: %v; pins changed", err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if curve(c2.Cert) != "P-384" || c2.Pin == oldPin || c2.Token != c.Token {
+		t.Errorf("after a P-256 certificate: curve %s, pin changed %v, token kept %v", curve(c2.Cert), c2.Pin != oldPin, c2.Token == c.Token)
 	}
 }
 

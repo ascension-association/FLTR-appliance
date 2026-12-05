@@ -33,19 +33,14 @@ type Credentials struct {
 	// Pin is the SHA-256 hash of the certificate's public key (SPKI), as
 	// "sha256/<base64>", the format OkHttp's CertificatePinner uses.
 	Pin string
-	// Cert384 and Pin384 are the same with a P-384 key, served to apps that
-	// ask for it by name (P384ServerName): the NSA's December 2026 advisory
-	// leaves P-256 off its approved list. Apps paired before learn Pin384
-	// from GET /status, over the connection pinned to Pin, and switch.
-	Cert384 tls.Certificate
-	Pin384  string
 	// Dir is the directory the credentials are kept in.
 	Dir string
 }
 
-// P384ServerName is the TLS server name (SNI) apps send to get the P-384
-// certificate. Apps that send none get the original P-256 one.
-const P384ServerName = "p384.fltr.internal"
+// certCurve is the certificate key's curve: P-384, since the NSA's December
+// 2026 advisory leaves P-256 off its approved list. A certificate with
+// another key is replaced (and apps must pair again).
+var certCurve = elliptic.P384()
 
 // spkiPin returns "sha256/<base64>" of cert's public key.
 func spkiPin(cert tls.Certificate) (string, error) {
@@ -57,14 +52,6 @@ func spkiPin(cert tls.Certificate) (string, error) {
 	return "sha256/" + base64.StdEncoding.EncodeToString(sum[:]), nil
 }
 
-// ServerCertificate picks the API's certificate for a TLS handshake: the
-// P-384 one for apps that ask for it by name, else the P-256 one.
-func (c *Credentials) ServerCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
-	if hello.ServerName == P384ServerName && len(c.Cert384.Certificate) > 0 {
-		return &c.Cert384, nil
-	}
-	return &c.Cert, nil
-}
 
 // pairOpenFile marks a token that no app has used yet. While it exists,
 // an app on the home network may pair without the QR code (see
@@ -132,17 +119,10 @@ func LoadCredentials(dir string) (c *Credentials, created bool, err error) {
 	}
 
 	certPath, keyPath := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
-	if c.Cert, err = loadCert(certPath, keyPath, elliptic.P256()); err != nil {
+	if c.Cert, err = loadCert(certPath, keyPath, certCurve); err != nil {
 		return nil, false, err
 	}
 	if c.Pin, err = spkiPin(c.Cert); err != nil {
-		return nil, false, err
-	}
-	cert384, key384 := filepath.Join(dir, "cert384.pem"), filepath.Join(dir, "key384.pem")
-	if c.Cert384, err = loadCert(cert384, key384, elliptic.P384()); err != nil {
-		return nil, false, err
-	}
-	if c.Pin384, err = spkiPin(c.Cert384); err != nil {
 		return nil, false, err
 	}
 	return c, created, nil
@@ -157,9 +137,10 @@ func validToken(t string) bool {
 	return err == nil
 }
 
-// loadCert loads the API's certificate and key, making new ones if they're
-// missing, or there but unusable (empty or not PEM). Other errors, such as
-// a disk that can't be read, are returned: the certificate may be fine.
+// loadCert loads the API's certificate and key, making new ones with a
+// curve key if they're missing, there but unusable (empty or not PEM), or
+// with another kind of key. Other errors, such as a disk that can't be
+// read, are returned: the certificate may be fine.
 func loadCert(certPath, keyPath string, curve elliptic.Curve) (tls.Certificate, error) {
 	crt, err1 := os.ReadFile(certPath)
 	key, err2 := os.ReadFile(keyPath)
@@ -170,10 +151,14 @@ func loadCert(certPath, keyPath string, curve elliptic.Curve) (tls.Certificate, 
 	}
 	if err1 == nil && err2 == nil {
 		c, err := tls.X509KeyPair(crt, key)
-		if err == nil {
+		switch {
+		case err != nil:
+			log.Printf("app API: %s or %s is damaged (%v); making a new certificate, so apps must pair again", certPath, keyPath, err)
+		case !hasCurve(c, curve):
+			log.Printf("app API: %s doesn't have a %s key; making a new certificate, so apps must pair again", certPath, curve.Params().Name)
+		default:
 			return c, nil
 		}
-		log.Printf("app API: %s or %s is damaged (%v); making a new certificate, so apps must pair again", certPath, keyPath, err)
 	} else if err1 == nil || err2 == nil {
 		log.Printf("app API: only one of %s and %s is there; making a new certificate, so apps must pair again", certPath, keyPath)
 	}
@@ -181,6 +166,12 @@ func loadCert(certPath, keyPath string, curve elliptic.Curve) (tls.Certificate, 
 		return tls.Certificate{}, fmt.Errorf("creating TLS certificate: %w", err)
 	}
 	return tls.LoadX509KeyPair(certPath, keyPath)
+}
+
+// hasCurve reports whether cert's key is an ECDSA key on curve.
+func hasCurve(cert tls.Certificate, curve elliptic.Curve) bool {
+	k, ok := cert.PrivateKey.(*ecdsa.PrivateKey)
+	return ok && k.Curve == curve
 }
 
 // newCert writes a long-lived self-signed certificate. Apps trust it by its
@@ -224,9 +215,7 @@ func newCert(certPath, keyPath string, curve elliptic.Curve) error {
 // PairingURI returns the URI an app scans to pair with gk-fltr at baseURL,
 // e.g. "fltr://pair?pin=sha256%2F...&token=...&url=https%3A%2F%2F192.168.1.1%3A8443".
 func (c *Credentials) PairingURI(baseURL string) string {
-	// pin2 is the P-384 key's pin, for apps that know to ask for it (see
-	// P384ServerName); older apps use pin.
-	return "fltr://pair?" + url.Values{"url": {baseURL}, "token": {c.Token}, "pin": {c.Pin}, "pin2": {c.Pin384}}.Encode()
+	return "fltr://pair?" + url.Values{"url": {baseURL}, "token": {c.Token}, "pin": {c.Pin}}.Encode()
 }
 
 // QRText renders text as a QR code for a terminal, two modules per

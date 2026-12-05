@@ -121,15 +121,9 @@ hashed with SHA-256 against the pin, together with a `HostnameVerifier` that
 returns true. Never use a trust-all manager without the pin check. On
 Android 9 and later, HTTPS needs no network security config change.
 
-The box has two certificates. The original has a P-256 key, and is what a
-handshake without a server name (SNI) gets. The second has a P-384 key, since
-the NSA's December 2026 advisory leaves P-256 off its approved list, and is
-what a handshake with the server name `p384.fltr.internal` gets. Its pin is
-`pin2` in the pairing code and `pin_p384` in `GET /status`. An app that knows
-about it pins `pin2` and sends that server name. An app paired with `pin`
-reads `pin_p384` over its pinned connection, then switches. Send the server
-name only once the P-384 pin is the one you check: older boxes ignore it, and
-newer ones answer it with the P-384 certificate.
+The certificate's key is P-384 (from FLTR 0.2.40; the NSA's December 2026
+advisory leaves P-256 off its approved list). A box with a P-256 certificate
+from before replaces it when it starts, so apps must pair again.
 
 ## Requests
 
@@ -180,7 +174,6 @@ newer ones answer it with the P-384 certificate.
   "timezone": "America/Denver",
   "timezone_source": "app",
   "page_https": true,
-  "pin_p384": "sha256/...",
   "tls_key_exchange": "X25519MLKEM768",
   "time": "2026-10-12T15:00:00Z",
   "uptime_seconds": 25200,
@@ -311,8 +304,7 @@ box has a trusted certificate for it (from FLTR 0.2.32). Apps should link
 to `https://my.fltr.us` when it's true, and `http://my.fltr.us` otherwise;
 `http://` always works.
 
-`pin_p384` is the pin of the box's P-384 certificate (see "TLS: trust by
-pin"; from FLTR 0.2.40). `tls_key_exchange` is the key exchange of the
+`tls_key_exchange` (from FLTR 0.2.40) is the key exchange of the
 connection the request came on: `X25519MLKEM768` is post-quantum (hybrid);
 `X25519` or `P-256` isn't.
 

@@ -62,9 +62,6 @@ type Status struct {
 	// PageHTTPS is whether FLTR's page answers https://my.fltr.us now (it
 	// has a trusted certificate); http:// always works.
 	PageHTTPS bool `json:"page_https"`
-	// PinP384 is the pin of the API's P-384 certificate, which apps get by
-	// asking for P384ServerName; apps paired with the P-256 pin switch to it.
-	PinP384 string `json:"pin_p384,omitempty"`
 	// TLSKeyExchange is the key exchange this request's connection used,
 	// e.g. "X25519MLKEM768" (post-quantum) or "X25519".
 	TLSKeyExchange string `json:"tls_key_exchange,omitempty"`
@@ -347,7 +344,7 @@ func (s *Server) Listen(addrs []string) error {
 	for _, ln := range lns {
 		hs := &http.Server{
 			Handler:           s.handler,
-			TLSConfig:         &tls.Config{GetCertificate: s.cfg.Credentials.ServerCertificate, MinVersion: tls.VersionTLS12},
+			TLSConfig:         &tls.Config{Certificates: []tls.Certificate{s.cfg.Credentials.Cert}, MinVersion: tls.VersionTLS12},
 			ReadHeaderTimeout: 10 * time.Second,
 			ReadTimeout:       30 * time.Second,
 			WriteTimeout:      30 * time.Second,
@@ -509,9 +506,6 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	now := s.cfg.Now()
 	st := s.cfg.Status()
 	st.PageHTTPS = s.pageCert() != nil
-	if s.cfg.Credentials != nil {
-		st.PinP384 = s.cfg.Credentials.Pin384
-	}
 	if r.TLS != nil {
 		st.TLSKeyExchange = r.TLS.CurveID.String()
 	}
