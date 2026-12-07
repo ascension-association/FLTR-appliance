@@ -16,6 +16,28 @@ import (
 // It is a fallback for packets that arrived without a link-layer address.
 func lookupARP(ip netip.Addr) net.HardwareAddr { return netinfo.NeighborMAC(ip, "") }
 
+// ipv4ForMAC returns the IPv4 address of the device with mac, from the
+// kernel's ARP table, or an invalid address.
+var ipv4ForMAC = netinfo.IPv4ForMAC
+
+// clientV4 returns the IPv4 address of the device at client, if client is
+// an IPv6 address and the device's IPv4 address is known (by its MAC
+// address mac, or else client's), or "".
+func clientV4(client, mac string) string {
+	ip, err := netip.ParseAddr(client)
+	if err != nil || ip.Unmap().Is4() {
+		return ""
+	}
+	hw, _ := net.ParseMAC(mac)
+	if hw == nil {
+		hw = lookupARP(ip)
+	}
+	if v4 := ipv4ForMAC(hw); v4.IsValid() {
+		return v4.String()
+	}
+	return ""
+}
+
 // defaultGateway returns the router (the IPv4 default gateway) and its MAC
 // address, if the neighbor table has it.
 func defaultGateway() (netip.Addr, net.HardwareAddr) {

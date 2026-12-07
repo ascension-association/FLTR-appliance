@@ -118,3 +118,26 @@ func TestNeighborMAC(t *testing.T) {
 		t.Errorf("incomplete entry = %v, want nil", m)
 	}
 }
+
+func TestIPv4ForMAC(t *testing.T) {
+	procfs = t.TempDir()
+	t.Cleanup(func() { procfs = "/proc" })
+	os.MkdirAll(filepath.Join(procfs, "net"), 0o755)
+	os.WriteFile(filepath.Join(procfs, "net", "arp"), []byte(
+		"IP address       HW type     Flags       HW address            Mask     Device\n"+
+			"192.168.1.10     0x1         0x2         02:00:00:00:00:10     *        eth0\n"+
+			"192.168.1.20     0x1         0x2         02:00:00:00:00:20     *        eth0\n"+
+			"192.168.1.21     0x1         0x2         02:00:00:00:00:20     *        eth0\n"), 0o644)
+	mac := func(s string) net.HardwareAddr { m, _ := net.ParseMAC(s); return m }
+	if got := IPv4ForMAC(mac("02:00:00:00:00:10")); got != netip.MustParseAddr("192.168.1.10") {
+		t.Errorf("IPv4ForMAC = %v, want 192.168.1.10", got)
+	}
+	for _, m := range []string{"02:00:00:00:00:20", "02:00:00:00:00:99"} {
+		if got := IPv4ForMAC(mac(m)); got.IsValid() {
+			t.Errorf("IPv4ForMAC(%s) = %v, want none (two addresses, or unknown)", m, got)
+		}
+	}
+	if IPv4ForMAC(nil).IsValid() {
+		t.Error("IPv4ForMAC(nil) found one")
+	}
+}

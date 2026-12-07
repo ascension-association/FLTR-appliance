@@ -748,6 +748,7 @@ func run(args []string) error {
 				return pc.get()
 			},
 			LookupMAC:  lookupARP,
+			IPv4ForMAC: func(mac net.HardwareAddr) netip.Addr { return ipv4ForMAC(mac) },
 			Notify:     prot.request,
 			AllowFile:  filepath.Join(*apiDir, "allows.json"),
 			BlockLog:   *blockLog,

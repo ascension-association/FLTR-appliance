@@ -2,6 +2,7 @@ package netinfo
 
 import (
 	"bufio"
+	"bytes"
 	"net"
 	"net/netip"
 	"os"
@@ -142,6 +143,26 @@ func Neighbors() map[netip.Addr]net.HardwareAddr {
 		}
 	}
 	return out
+}
+
+// IPv4ForMAC returns the IPv4 address the kernel's ARP table has for mac,
+// or an invalid address if it has none or more than one (a router or a
+// device that changed address, where any one could be wrong).
+func IPv4ForMAC(mac net.HardwareAddr) netip.Addr {
+	if len(mac) == 0 {
+		return netip.Addr{}
+	}
+	var found netip.Addr
+	for ip, hw := range Neighbors() {
+		if !bytes.Equal(hw, mac) || !ip.Is4() {
+			continue
+		}
+		if found.IsValid() {
+			return netip.Addr{}
+		}
+		found = ip
+	}
+	return found
 }
 
 // NeighborMAC returns the MAC address of the neighbor ip from the kernel's

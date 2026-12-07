@@ -547,7 +547,7 @@ func (s *Server) pageRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	req := Request{
 		ID: newRequestID(), Time: now, Status: StatusPending,
-		IP: d.IP.String(), MAC: d.MAC, User: d.User,
+		IP: s.preferIPv4(d.IP.String(), d.MAC), MAC: d.MAC, User: d.User,
 		Message: cleanMessage(r.PostForm.Get("message")),
 	}
 	if set, err := settings.Load(s.cfg.SettingsPath); err == nil {

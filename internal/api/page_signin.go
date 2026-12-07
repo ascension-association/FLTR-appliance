@@ -207,7 +207,7 @@ func (s *Server) pagePostSignIn(w http.ResponseWriter, r *http.Request) {
 		}
 		req := Request{
 			ID: newRequestID(), Time: now, Kind: RequestGuest, Status: StatusPending,
-			IP: d.IP.String(), MAC: d.MAC, Guest: name, Name: s.seenLabel(d),
+			IP: s.preferIPv4(d.IP.String(), d.MAC), MAC: d.MAC, Guest: name, Name: s.seenLabel(d),
 			Message: cleanMessage(r.PostForm.Get("message")),
 		}
 		if err := s.requests.add(req); err != nil {
