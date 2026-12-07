@@ -20,7 +20,7 @@ func TestBedtime(t *testing.T) {
 			t.Errorf("%02d:%02d active = %v, want %v", c.h, c.m, got, c.want)
 		}
 	}
-	// The box's timezone decides, whatever the instant is called elsewhere:
+	// The appliance's timezone decides, whatever the instant is called elsewhere:
 	// 22:30 in Phoenix is 05:30 UTC, outside a UTC reading of 22:00-05:00.
 	if !bt.Active(at(22, 30).UTC(), phoenix) {
 		t.Error("an instant written in UTC was judged by UTC, not the box's timezone")

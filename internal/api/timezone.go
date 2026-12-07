@@ -11,8 +11,8 @@ import (
 )
 
 // putTimeZone is PUT /timezone: {"timezone": "America/Denver"} sets the
-// box's timezone, used for the daily reset and every time of day FLTR
-// keeps; {"timezone": ""} goes back to -timezone. Only the box's own clock
+// appliance's timezone, used for the daily reset and every time of day FLTR
+// keeps; {"timezone": ""} goes back to -timezone. Only the appliance's own clock
 // and this setting count: what a device says its time or timezone is never
 // does.
 func (s *Server) putTimeZone(w http.ResponseWriter, r *http.Request) {
@@ -75,7 +75,7 @@ func (s *Server) putTimeZone(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.cfg.Status())
 }
 
-// loc is the box's timezone.
+// loc is the appliance's timezone.
 func (s *Server) loc() *time.Location {
 	if s.cfg.Location != nil {
 		if l := s.cfg.Location(); l != nil {

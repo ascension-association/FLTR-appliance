@@ -1,6 +1,6 @@
 // fltr blocks YouTube (or other nDPI-detected protocols) for sources matching
 // an IP address, MAC address or JA4 fingerprint. It runs as a Ramekin app
-// on a gokrazy device, either on the router or on a one-interface box next to
+// on a gokrazy device, either on the router or on a one-interface appliance next to
 // it (with its network protection steering the LAN's traffic through it). It is a port of
 // gk-fltr.
 //
@@ -320,7 +320,7 @@ func run(args []string) error {
 		apiAddrs     listFlag
 		apiDir       = fs.String("api-dir", defaultAPIDir, "where the app API keeps its token, TLS certificate and settings.json")
 		apiURL       = fs.String("api-url", "", "URL the app uses to reach the API, for the pairing QR code (default: from the first -api address)")
-		networkMode  = fs.String("network", "auto", "run network protection (ARP steering, safe-search DNS): auto (only on a one-interface box next to the router), on or off")
+		networkMode  = fs.String("network", "auto", "run network protection (ARP steering, safe-search DNS): auto (only on a one-interface appliance next to the router), on or off")
 		networkArgs  = fs.String("network-args", "", "options for network protection, space-separated, e.g. \"-targets=192.168.1.50,192.168.1.51 -ech\"")
 		readyFile    = fs.String("ready-file", defaultReadyFile, "file written once filtering has started, which fltr health checks")
 		unpair       = fs.String("unpair", "", "unpair every app once per distinct value (e.g. a date) by replacing the API token; later starts with the same value keep the token")
@@ -330,7 +330,7 @@ func run(args []string) error {
 		pageName     = fs.String("page-name", strings.Join(api.DefaultPageNames, ","), "comma-separated names FLTR's page answers to, the first being the one to tell people; network protection's resolver answers them, and .local names are announced with multicast DNS")
 		autoPair     = fs.Bool("auto-pair", true, "until an app has paired, let the first app on the home network pair without the QR code")
 		logPairing   = fs.String("log-pairing", "new", "when to log the app pairing QR code: new (when the token is created), always (at every start) or never")
-		resetButton  = fs.Bool("reset-button", true, "factory reset (forget paired apps, settings, allowance use and the block log) when the box's RST button is held while it powers on, and stays held 5s after fltr starts")
+		resetButton  = fs.Bool("reset-button", true, "factory reset (forget paired apps, settings, allowance use and the block log) when the appliance's RST button is held while it powers on, and stays held 5s after fltr starts")
 		deviceInfo   = fs.Bool("device-info", true, "learn what devices are (manufacturer, model, name) from their DHCP requests, mDNS and SSDP/UPnP announcements on the home network, for the app")
 	)
 	fs.Var(&apiAddrs, "api", "address for the app API (HTTPS), or off; connections from outside the home network are refused (repeatable; default :8443)")
@@ -374,7 +374,7 @@ func run(args []string) error {
 		return fmt.Errorf("invalid -network %q (want auto, on or off)", *networkMode)
 	}
 
-	var resetMono time.Time // when this start reset the box, if it did
+	var resetMono time.Time // when this start reset the appliance, if it did
 	if *resetButton {
 		files := []string{*statePath}
 		if *blockLog != "" {
@@ -382,7 +382,7 @@ func run(args []string) error {
 		}
 		resetMono = factoryReset(*apiDir, files)
 	}
-	// lastReset is when the RST button last reset the box, once known.
+	// lastReset is when the RST button last reset the appliance, once known.
 	var lastReset atomic.Pointer[time.Time]
 	settleReset := func() {
 		var ago time.Duration
@@ -442,7 +442,7 @@ func run(args []string) error {
 	curLabels.Store(lbls)
 
 	// The timezone: the app's choice (settings.json) over -timezone. Only the
-	// box's clock and this count; devices' own clocks and timezones never do.
+	// appliance's clock and this count; devices' own clocks and timezones never do.
 	tzSource := "box"
 	if *timezone == "Local" && os.Getenv("TZ") == "" {
 		tzSource = "default"
@@ -542,7 +542,7 @@ func run(args []string) error {
 	// fw is set once capture has started; no decisions happen before that.
 	var fw *firewall.Firewall
 	// apiSrv is set before capture starts, if the API is enabled.
-	// The box's own MAC addresses, to leave it out of GET /devices.
+	// The appliance's own MAC addresses, to leave it out of GET /devices.
 	selfMACs := localMACs()
 	var apiSrv *api.Server
 	eng := engine.New(engine.Config{
@@ -649,7 +649,7 @@ func run(args []string) error {
 		return ""
 	}, func(ip netip.Addr, d time.Duration) error { return filter.AddSNAT4Host("fltr_network", ip, d) })
 	var onewayErr string
-	// Bedtimes, by the box's clock and timezone only.
+	// Bedtimes, by the appliance's clock and timezone only.
 	bt := newBedtimes(curPol.Load, tracker.Location, func() map[string]string {
 		set, err := settings.Load(c.settingsFile)
 		if err != nil {
@@ -891,7 +891,7 @@ func run(args []string) error {
 				md := &mdns.Responder{Name: name, Addr: func() netip.Addr { return firstIPv4(home.Addrs()) }, Interface: uplinkIface, Logf: log.Printf}
 				go func() {
 					if err := md.Run(ctx); err != nil {
-						log.Printf("mdns: %v (http://%s/ won't resolve by multicast DNS; http://%s/ and the box's address still work)", err, name, pageNames[0])
+						log.Printf("mdns: %v (http://%s/ won't resolve by multicast DNS; http://%s/ and the appliance's address still work)", err, name, pageNames[0])
 					}
 				}()
 			}
@@ -1106,7 +1106,7 @@ func run(args []string) error {
 			}
 			prot.heartbeat()
 			// Steering (or run with -network on, which may steer): in bridge
-			// mode replies always cross the box, and nothing is masqueraded.
+			// mode replies always cross the appliance, and nothing is masqueraded.
 			if st := prot.state(); st == protSteering || st == protManual {
 				found, err := oneway.update(now)
 				if err != nil && err.Error() != onewayErr {

@@ -46,7 +46,7 @@ func TestBedtimeDevices(t *testing.T) {
 	if macs, addrs, _ := b.devices(time.Date(2026, 11, 28, 15, 0, 0, 0, phoenix), neighbors); len(macs)+len(addrs) != 0 {
 		t.Errorf("afternoon: %v %v", macs, addrs)
 	}
-	// 23:00 in Phoenix is 06:00 UTC: still bedtime, by the box's timezone.
+	// 23:00 in Phoenix is 06:00 UTC: still bedtime, by the appliance's timezone.
 	if macs, _, _ := b.devices(night.UTC(), neighbors); len(macs) != 1 {
 		t.Error("judged by UTC instead of the box's timezone")
 	}

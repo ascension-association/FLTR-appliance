@@ -11,7 +11,7 @@ import (
 const (
 	// EventSteerConflict: another device (MAC) claims the router's address
 	// while the router still answers: something else steers traffic the
-	// way FLTR does, such as another filtering box.
+	// way FLTR does, such as another filtering device.
 	EventSteerConflict = "steer_conflict"
 	// EventLargeNetwork: the home network (Subnet) is larger than FLTR
 	// scans, or has more devices (Hosts) than it steers.

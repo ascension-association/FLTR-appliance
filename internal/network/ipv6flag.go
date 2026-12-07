@@ -27,7 +27,7 @@ func (f *ipv6Flag) Set(s string) error {
 }
 
 // allowed reports whether IPv6 is let through. With auto, it is in bridge
-// mode (not steering): every packet already crosses the box, IPv6 as well,
+// mode (not steering): every packet already crosses the appliance, IPv6 as well,
 // and is filtered like IPv4. When steering, ARP brings only IPv4 traffic
 // here and IPv6 would go straight to the router, around FLTR, so it's
 // blocked (see the -ipv6 flag).

@@ -7,14 +7,14 @@ import (
 	"testing"
 )
 
-// The box isn't one of the devices listed.
+// The appliance isn't one of the devices listed.
 func TestDevicesLeaveOutBox(t *testing.T) {
 	f := newFixture(t)
 	boxMAC, _ := net.ParseMAC("02:00:00:00:00:fe")
 	phone, _ := net.ParseMAC("02:00:00:00:00:31")
 	box := netip.MustParseAddr("192.168.1.2")
 
-	// Recorded before the box was left out, as from an older release.
+	// Recorded before the appliance was left out, as from an older release.
 	f.srv.Seen(box, boxMAC, "", "", "", f.now)
 	f.srv.cfg.Self = func(ip netip.Addr, mac net.HardwareAddr) bool {
 		return ip == box || mac.String() == boxMAC.String()

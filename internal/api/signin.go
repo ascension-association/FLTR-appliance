@@ -75,7 +75,7 @@ const (
 	heldFor      = 24 * time.Hour
 	maxHeld      = 256
 	recentlySeen = 10 * time.Minute
-	// Guest requests: per device a day, box-wide pending, and how long one
+	// Guest requests: per device a day, appliance-wide pending, and how long one
 	// waits for an answer.
 	guestRequestsPerDay = 3
 	maxPendingGuests    = 10
@@ -435,7 +435,7 @@ func (s *Server) noteParent(ip netip.Addr) {
 	s.release(m)
 }
 
-// nextMidnight is the next midnight in the box's timezone after t.
+// nextMidnight is the next midnight in the appliance's timezone after t.
 func (s *Server) nextMidnight(t time.Time) time.Time {
 	l := t.In(s.loc())
 	return time.Date(l.Year(), l.Month(), l.Day()+1, 0, 0, 0, 0, s.loc())

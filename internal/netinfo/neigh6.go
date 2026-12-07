@@ -11,7 +11,7 @@ import (
 )
 
 // IPv6 neighbors aren't in /proc/net/arp: they're read from the kernel's
-// neighbor table over rtnetlink (RTM_GETNEIGH). The box has an entry for
+// neighbor table over rtnetlink (RTM_GETNEIGH). The appliance has an entry for
 // each device whose IPv6 it forwards replies to, which with IPv6 steered
 // or bridged is every device using IPv6 through it.
 

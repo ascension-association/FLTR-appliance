@@ -16,7 +16,7 @@ import (
 //
 // A host whose only addressed interfaces are uplinks sits on the home LAN
 // itself, as with network protection steering traffic through a one-armed
-// box, so then the uplinks' subnets are home.
+// appliance, so then the uplinks' subnets are home.
 //
 // Interfaces change (DHCP, interfaces coming up after fltr), so the view
 // is refreshed every few seconds.

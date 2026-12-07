@@ -17,7 +17,7 @@ type Entry struct {
 	Proto  string    `json:"proto"` // "tcp" or "udp"
 	Client string    `json:"client"`
 	// ClientV4 is the device's IPv4 address when Client is its IPv6 one
-	// and the box knows it: easier to read, and how parents know it.
+	// and the appliance knows it: easier to read, and how parents know it.
 	ClientV4   string `json:"client_v4,omitempty"`
 	ClientPort uint16 `json:"client_port"`
 	Server     string `json:"server"`
@@ -69,7 +69,7 @@ const (
 	ChangeAllowRemoved   = "allowlist_remove" // taken back
 	ChangeSiteAllowed    = "site_allowed"     // a device's site request allowed
 	ChangeSiteDisallowed = "site_disallowed"  // an allowed site request taken back
-	ChangeTimeZone       = "timezone"         // the box's timezone
+	ChangeTimeZone       = "timezone"         // the appliance's timezone
 	ChangeBedtime        = "bedtime"          // a user's bedtime
 )
 

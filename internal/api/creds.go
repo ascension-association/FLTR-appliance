@@ -81,7 +81,7 @@ const tokenLen = 64
 // details can be shown.
 //
 // A token or certificate that is there but damaged (typically empty: the
-// box lost power before a write reached the disk, as can happen right after
+// appliance lost power before a write reached the disk, as can happen right after
 // a factory reset) is replaced as if it were missing, with a log line,
 // rather than keeping fltr from starting. No app can use it anyway. A new
 // token opens pairing, as after a factory reset.

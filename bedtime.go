@@ -23,7 +23,7 @@ const (
 	// bedtimeLogEvery is how often a device's tries during bedtime are logged.
 	bedtimeLogEvery = 15 * time.Minute
 	// Night activity: a person's devices moving this much in a minute between
-	// nightFrom and nightTo (box time) count as a minute online late at night,
+	// nightFrom and nightTo (appliance time) count as a minute online late at night,
 	// worth telling the parent unless the person has a bedtime.
 	nightBytes = 1 << 20
 	nightFrom  = 22 * time.Hour
@@ -31,7 +31,7 @@ const (
 )
 
 // bedtimes keeps the firewall's bedtime sets in step with the users'
-// bedtimes, by the box's clock and timezone only, and reports devices that
+// bedtimes, by the appliance's clock and timezone only, and reports devices that
 // try to go online during bedtime, or are busy late at night without one.
 type bedtimes struct {
 	pol   func() *policy.Policy
@@ -211,7 +211,7 @@ func (b *bedtimes) busy(now time.Time, moved map[[2]string]int64) {
 	}
 }
 
-// nightOf names the night t (box time) falls in by its evening's date, or
+// nightOf names the night t (appliance time) falls in by its evening's date, or
 // reports that t isn't late at night.
 func nightOf(t time.Time) (string, bool) {
 	m := time.Duration(t.Hour())*time.Hour + time.Duration(t.Minute())*time.Minute

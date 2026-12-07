@@ -1,10 +1,10 @@
-// Package reset is FLTR's factory reset by button: hold the box's RST
+// Package reset is FLTR's factory reset by button: hold the appliance's RST
 // button while powering it on, and keep holding it until the power LED,
 // after flashing fast, goes out. FLTR then forgets its paired apps,
-// settings, allowance use and block log, and starts as a new box.
+// settings, allowance use and block log, and starts as a new appliance.
 //
 // The button counts only if it is already held when FLTR starts, so a
-// press while the box is running does nothing. Letting go before the LED
+// press while the appliance is running does nothing. Letting go before the LED
 // goes out cancels. The signal to let go is the LED off, not on: the
 // board's power LED is on steadily for a moment at power-on.
 package reset
@@ -101,7 +101,7 @@ func Run(ctx context.Context, c Config) (bool, error) {
 // reset happened.
 const MarkerFile = "reset.json"
 
-// Marker is MarkerFile's content. A reset happens as the box starts, often
+// Marker is MarkerFile's content. A reset happens as the appliance starts, often
 // before its clock is set after a power cut, so Time may be unknown at
 // first: it is filled in (see Settle) once the clock is past After, the
 // last time the clock was known to be right before the reset.

@@ -8,12 +8,12 @@ import (
 	"github.com/ascension-association/FLTR-appliance/internal/conntrack"
 )
 
-// Devices whose replies go around the box (see filter.AddSNAT4): with one
+// Devices whose replies go around the appliance (see filter.AddSNAT4): with one
 // cable, some routers send replies straight back to devices, around ARP
-// steering. The box sees the devices' connections but never a reply, and
+// steering. The appliance sees the devices' connections but never a reply, and
 // TCP then goes unfiltered. oneWay spots them in the conntrack table and has
 // network protection masquerade their IPv4, so replies come back through
-// the box.
+// the appliance.
 
 const (
 	// oneWayEvery is how often the conntrack table is read.

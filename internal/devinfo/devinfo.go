@@ -2,7 +2,7 @@
 // say about themselves on it: the manufacturer of their MAC address (the
 // IEEE registry), their DHCP requests (host name, vendor class, parameter
 // list), multicast DNS (names, models) and SSDP/UPnP (manufacturer, model,
-// friendly name). Everything stays on the box: FLTR only listens on the
+// friendly name). Everything stays on the appliance: FLTR only listens on the
 // home network, asks it with mDNS and SSDP queries, and reads UPnP
 // descriptions from the devices that offer them.
 package devinfo

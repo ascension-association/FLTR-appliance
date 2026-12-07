@@ -34,7 +34,7 @@ import (
 // time, what was blocked today), and lets it ask a parent to unblock a site
 // or for more time. A device sees only its own blocks and requests; nothing
 // about other devices, people, or pairing. It's HTTP, and HTTPS for
-// my.fltr.us once the box has its certificate (ListenPageTLS). It guards
+// my.fltr.us once the appliance has its certificate (ListenPageTLS). It guards
 // against other sites using it through the
 // visitor's browser: it answers only to its own name or address (against
 // DNS rebinding) and requires a token in forms (against cross-site posts).

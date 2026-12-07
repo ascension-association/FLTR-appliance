@@ -123,7 +123,7 @@ func HexLEToIP(h string) (netip.Addr, error) {
 // interface, next to the router rather than being it: exactly one interface
 // has a routable address, and it has the IPv4 default gateway. It returns
 // that interface. A bridge with one linked port counts (it behaves like that
-// port); one with two or more doesn't, since the box is then in the wire (see
+// port); one with two or more doesn't, since the appliance is then in the wire (see
 // Bridging).
 func OneArmed() (iface string, ok bool) {
 	iface, ok = oneArmedIface()

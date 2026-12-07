@@ -6,7 +6,7 @@ import (
 )
 
 // Bedtime is the time of day when a user's devices get no internet at all,
-// from From until To (time since midnight, in the box's timezone). To
+// from From until To (time since midnight, in the appliance's timezone). To
 // before From spans midnight, e.g. 22:00 to 05:00.
 type Bedtime struct {
 	From, To time.Duration
@@ -33,7 +33,7 @@ func sinceMidnight(t time.Time) time.Duration {
 	return time.Duration(t.Hour())*time.Hour + time.Duration(t.Minute())*time.Minute
 }
 
-// Active reports whether t, in loc, is within the bedtime. Only the box's
+// Active reports whether t, in loc, is within the bedtime. Only the appliance's
 // clock and timezone count: what a device says its time is never does.
 func (b Bedtime) Active(t time.Time, loc *time.Location) bool {
 	l := t.In(loc)

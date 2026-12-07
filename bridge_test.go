@@ -133,7 +133,7 @@ func TestTopology(t *testing.T) {
 	now = now.Add(routerSideHold)
 	check("held long enough", true)
 
-	// A device moving behind the box doesn't wait out the hold.
+	// A device moving behind the appliance doesn't wait out the hold.
 	fdb[phone] = "eth0"
 	check("phone back on the router's side", false, phone)
 	fdb[phone] = "eth1"

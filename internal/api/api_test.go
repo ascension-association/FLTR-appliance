@@ -424,7 +424,7 @@ func TestBlocks(t *testing.T) {
 }
 
 // TestCredentialsDamaged: files left empty by a power cut, as happened to a
-// box rebooted soon after a factory reset, must not keep fltr from
+// appliance rebooted soon after a factory reset, must not keep fltr from
 // starting. LoadCredentials replaces them and opens pairing, as after a
 // reset; files it can use are kept.
 func TestCredentialsDamaged(t *testing.T) {
