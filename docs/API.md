@@ -652,9 +652,51 @@ and for a user's managed time:
   devices at home isn't counted.
 - An entry with `user` and no `device` has the user's managed time:
   `used_seconds` in the hour and `used_today_seconds` by its end.
+- `app_seconds` (from FLTR 0.3.3) is how long each app was in use in the
+  hour, by nDPI protocol name, e.g. `{"Roblox": 2400, "YouTube": 600}`:
+  on the user's entry (no `device`) for someone's devices, whichever device
+  it was, and on the device's entry for devices that aren't anyone's. An
+  app was in use during a usage interval (`-usage-interval`) when its
+  connections moved at least `-active-bytes`, as for managed time. `TLS`,
+  `QUIC` and `HTTP` are sites nDPI doesn't know as an app. Use
+  `GET /protocols` to group apps by category.
 - `device` is `mac ...` when FLTR knows the device's MAC address, else
   `ip ...`; `user` is missing for devices that aren't anyone's.
 - The hour in progress is written when it ends (or when FLTR stops).
+
+### `GET /api/v1/metrics`
+
+From FLTR 0.3.3. What network protection blocks, and the internet's speed:
+
+```json
+{
+  "blocked_domains": {"Ads": 310000, "Adult content": 950000, "Gambling": 180000, "Other": 1200},
+  "blocked_domains_total": 1441200,
+  "speed_test": {
+    "available": true,
+    "running": false,
+    "last": {"time": "2026-12-07T23:10:00Z", "download_mbps": 312.4, "upload_mbps": 21.7, "latency_ms": 11.8, "server": "DEN"}
+  }
+}
+```
+
+- `blocked_domains` counts the domains on network protection's lists by
+  kind of site (each domain once), `Other` for lists FLTR doesn't know. It's
+  `null` until the lists have loaded, or without network protection, and
+  is updated each time they're fetched again.
+- `speed_test.last` is the last speed test since FLTR started (`null` if
+  none), and `error` why a newer one failed. Use over time is in
+  `GET /history` (`bytes` and `app_seconds`).
+
+### `POST /api/v1/speedtest`
+
+From FLTR 0.3.3. Starts a speed test of the home internet connection from
+the appliance and answers `202` at once, with `speed_test` as in
+`GET /metrics`; poll that for the result. A test takes about 20 seconds:
+median latency of 10 empty requests, then 10 seconds each of download and
+upload over 4 connections, of which the first 2 seconds aren't counted.
+It uses Cloudflare's public speed test (`speed.cloudflare.com`), the only
+time FLTR contacts it. `409` while a test is running.
 
 ### `GET /api/v1/blocks`
 

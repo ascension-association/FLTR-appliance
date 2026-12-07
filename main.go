@@ -60,6 +60,7 @@ import (
 	"github.com/ascension-association/FLTR-appliance/internal/quota"
 	"github.com/ascension-association/FLTR-appliance/internal/reset"
 	"github.com/ascension-association/FLTR-appliance/internal/settings"
+	"github.com/ascension-association/FLTR-appliance/internal/speedtest"
 	"github.com/ascension-association/FLTR-appliance/internal/v6watch"
 )
 
@@ -518,6 +519,8 @@ func run(args []string) error {
 	}
 	// Bandwidth per device and site, for the history (nil without it).
 	var bw *bandwidth
+	// Domains network protection blocks by kind of site, for GET /metrics.
+	var blockedDomains atomic.Pointer[map[string]int]
 	var bwErr string
 	if sink.hourly != nil {
 		bw = newBandwidth(sink.hourly, home.Contains, func(ip netip.Addr) (string, string) {
@@ -529,6 +532,7 @@ func run(args []string) error {
 			m, _ := curPol.Load().Match(ip, mac, "")
 			return m.User, device
 		})
+		bw.activeBytes, bw.every = *activeBytes, *usageEvery
 	}
 
 	var inj *firewall.Injector
@@ -757,6 +761,13 @@ func run(args []string) error {
 			Home:       home.Contains,
 			Self:       func(ip netip.Addr, mac net.HardwareAddr) bool { return isSelf(home.Addrs(), selfMACs, ip, mac) },
 			DeviceInfo: devices.Lookup,
+			BlockedDomains: func() map[string]int {
+				if m := blockedDomains.Load(); m != nil {
+					return *m
+				}
+				return nil
+			},
+			SpeedTest: speedtest.Test{}.Run,
 			Audit: func(e blocklog.Entry) {
 				if err := sink.Write(e); err != nil {
 					log.Printf("writing block log: %v", err)
@@ -945,7 +956,13 @@ func run(args []string) error {
 		netDone := make(chan struct{})
 		go func() {
 			defer close(netDone)
-			superviseNetwork(ctx, *networkMode == "auto", netArgs, topo, prot.set, dnsBlockLogger(sink, curPol.Load), prot.network)
+			superviseNetwork(ctx, *networkMode == "auto", netArgs, topo, prot.set, dnsBlockLogger(sink, curPol.Load), func(e network.NetEvent) {
+				if e.Kind == network.EventBlocklist {
+					blockedDomains.Store(&e.Domains)
+					return
+				}
+				prot.network(e)
+			})
 		}()
 		defer func() {
 			cancel()

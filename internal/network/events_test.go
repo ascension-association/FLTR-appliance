@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -18,11 +19,12 @@ func TestNetEventLine(t *testing.T) {
 		{Kind: EventSteerConflict, MAC: "02:00:00:00:00:99"},
 		{Kind: EventLargeNetwork, Subnet: "10.0.0.0/16", Hosts: 65534},
 		{Kind: EventLargeNetwork, Hosts: 1024, Full: true},
+		{Kind: EventBlocklist, Domains: map[string]int{"Ads": 300000, "Adult content": 900000}},
 	} {
 		var b bytes.Buffer
 		writeNetEvent(&b, want)
 		got, ok := parseNetEvent(strings.TrimSuffix(b.String(), "\n"))
-		if !ok || got != want {
+		if !ok || !reflect.DeepEqual(got, want) {
 			t.Errorf("round trip of %q = %+v, %v", b.String(), got, ok)
 		}
 		if _, ok := parseBlockEvent(strings.TrimSuffix(b.String(), "\n")); ok {

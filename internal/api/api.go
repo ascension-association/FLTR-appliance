@@ -42,6 +42,7 @@ import (
 	"github.com/ascension-association/FLTR-appliance/internal/policy"
 	"github.com/ascension-association/FLTR-appliance/internal/quota"
 	"github.com/ascension-association/FLTR-appliance/internal/settings"
+	"github.com/ascension-association/FLTR-appliance/internal/speedtest"
 )
 
 // Status is the part of GET /status that the caller knows about.
@@ -166,6 +167,11 @@ type Config struct {
 	// address (e.g. the ARP table), so devices that also use IPv6 are shown
 	// by their IPv4 address, which people know.
 	IPv4ForMAC func(net.HardwareAddr) netip.Addr
+	// BlockedDomains, if set, counts the domains network protection blocks
+	// by kind of site, nil until known (GET /metrics).
+	BlockedDomains func() map[string]int
+	// SpeedTest, if set, measures the internet connection (POST /speedtest).
+	SpeedTest func(context.Context) (speedtest.Result, error)
 	// Notify, if set, tells the parent about a new request from FLTR's page,
 	// in message (see Event.RequestID).
 	Notify func(message, requestID string)
@@ -235,6 +241,8 @@ type Server struct {
 	seen      map[string]*Device
 	seenPath  string // devices.json in the API directory; "" keeps them in memory
 	seenDirty bool
+
+	speed speed
 
 	failMu sync.Mutex
 	fails  map[netip.Addr]*failWindow
@@ -319,6 +327,8 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("PUT /api/v1/protocols", s.putProtocols)
 	mux.HandleFunc("PUT /api/v1/timezone", s.putTimeZone)
 	mux.HandleFunc("GET /api/v1/history", s.getHistory)
+	mux.HandleFunc("GET /api/v1/metrics", s.getMetrics)
+	mux.HandleFunc("POST /api/v1/speedtest", s.postSpeedTest)
 	mux.HandleFunc("GET /api/v1/allowlist", s.getAllowlist)
 	mux.HandleFunc("PUT /api/v1/allowlist/{domain}", s.putAllowed)
 	mux.HandleFunc("DELETE /api/v1/allowlist/{domain}", s.deleteAllowed)

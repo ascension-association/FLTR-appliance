@@ -516,7 +516,7 @@ func Main(args []string) {
 				}
 			}
 		}
-		logTotals(bl, blocker, len(seedIPs))
+		logTotals(bl, blocker, len(seedIPs), report)
 	}()
 	if *steerOn {
 		// Steered clients get the full lists from the start. Until then they
@@ -541,7 +541,7 @@ func Main(args []string) {
 						}
 					}
 				}
-				logTotals(bl, blocker, len(seedIPs))
+				logTotals(bl, blocker, len(seedIPs), report)
 			}
 		}()
 		log.Printf("blocklist refresh every %s", *refresh)
@@ -753,11 +753,13 @@ func prepareSteering(iface, gw, targetsCSV string, all bool) (gwIP netip.Addr, t
 
 // logTotals logs one summary line with everything currently blocked: domains
 // in the DNS sinkhole, plus IP ranges and individual IPs in the nftables sets.
-// bl and blocker may be nil when that layer is off.
-func logTotals(bl *filter.Blocklist, blocker *filter.IPBlocker, seedIPs int) {
+// bl and blocker may be nil when that layer is off. It reports the domains
+// by kind of site to fltr (EventBlocklist).
+func logTotals(bl *filter.Blocklist, blocker *filter.IPBlocker, seedIPs int, report func(NetEvent)) {
 	domains := 0
 	if bl != nil {
 		domains = bl.Len()
+		report(NetEvent{Kind: EventBlocklist, Domains: bl.Categories()})
 	}
 	var ranges4, ranges6 int
 	var addrs4 uint64

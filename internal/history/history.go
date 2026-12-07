@@ -55,6 +55,10 @@ type Entry struct {
 	// Managed time the user used in the hour, and by its end, that day.
 	UsedSeconds      int64 `json:"used_seconds,omitempty"`
 	UsedTodaySeconds int64 `json:"used_today_seconds,omitempty"`
+	// AppSeconds is the time in the hour each app was in use (see Active),
+	// by nDPI protocol name, e.g. {"YouTube": 1200, "Roblox": 2400}: on the
+	// user's entry (no device) for someone's devices, else on the device's.
+	AppSeconds map[string]int64 `json:"app_seconds,omitempty"`
 	// Bandwidth: bytes the device moved in the hour (both directions, all
 	// traffic), and the sites that moved the most, most first. Sites are
 	// named by their registrable domain ("googlevideo.com"), or the server's
@@ -266,6 +270,24 @@ func (h *Hourly) Bytes(user, device, domain string, n int64, t time.Time) {
 		b.domains = map[string]int64{}
 	}
 	b.domains[domain] += n
+}
+
+// Active records that user's devices (or, for nobody's, device) used app for
+// d up to t.
+func (h *Hourly) Active(user, device, app string, d time.Duration, t time.Time) {
+	if d <= 0 || app == "" {
+		return
+	}
+	if user != "" {
+		device = ""
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	b := h.bucket(t, user, device)
+	if b.AppSeconds == nil {
+		b.AppSeconds = map[string]int64{}
+	}
+	b.AppSeconds[app] += int64(d / time.Second)
 }
 
 // NewDay forgets the use so far: the daily reset cleared it.
