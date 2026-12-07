@@ -1,0 +1,29 @@
+# Renovate bumps NDPI_VERSION but can't compute the tarball's SHA-256, so the
+# build would fail its checksum check. On Renovate's branches, refresh
+# NDPI_SHA256 in scripts/build-ndpi.sh to match NDPI_VERSION.
+name: Renovate checksums
+on:
+  push:
+    branches: ["renovate/**"]
+
+permissions:
+  contents: write
+
+jobs:
+  ndpi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Refresh nDPI tarball checksum
+        run: |
+          set -eu
+          f=scripts/build-ndpi.sh
+          v=$(sed -n 's/^NDPI_VERSION="\${NDPI_VERSION:-\([0-9.]*\)}"$/\1/p' "$f")
+          [ -n "$v" ] || { echo "NDPI_VERSION not found in $f" >&2; exit 1; }
+          sum=$(curl -fsSL "https://github.com/ntop/nDPI/archive/refs/tags/$v.tar.gz" | sha256sum | cut -d' ' -f1)
+          sed -i "s/^NDPI_SHA256=\"\${NDPI_SHA256:-[0-9a-f]*}\"$/NDPI_SHA256=\"\${NDPI_SHA256:-$sum}\"/" "$f"
+          if git diff --quiet; then echo "checksum already matches nDPI $v"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Update nDPI $v tarball checksum"
+          git push
