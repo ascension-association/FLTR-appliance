@@ -901,7 +901,7 @@ func run(args []string) error {
 		}
 		apiSrv.SyncAllows()
 		if apiSrv.PairOpen() {
-			log.Printf("app API: no app has paired yet, so the first phone on the home network that taps \"Find my FLTR box\" in the app pairs without the QR code (-auto-pair=false turns this off)")
+			log.Printf("app API: no app has paired yet, so the first phone on the home network that taps \"Find my FLTR appliance\" in the app pairs without the QR code (-auto-pair=false turns this off)")
 		}
 	}
 	if c.labelsFile != "" {
