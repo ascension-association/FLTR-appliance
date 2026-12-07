@@ -48,7 +48,7 @@ func factoryReset(apiDir string, files []string) (at time.Time) {
 	case err != nil:
 		log.Printf("reset: %v", err)
 	case did:
-		log.Printf("reset: FLTR is back to factory settings: no apps are paired, and the first app to tap \"Find my FLTR box\" pairs")
+		log.Printf("reset: FLTR is back to factory settings: no apps are paired, and the first app to tap \"Find my FLTR appliance\" pairs")
 		return at
 	}
 	return time.Time{}

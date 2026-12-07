@@ -92,7 +92,7 @@ func (p *protection) network(e network.NetEvent) {
 	switch e.Kind {
 	case network.EventSteerConflict:
 		msg = "Another device on your home network (" + e.MAC + ") is also redirecting devices' traffic through itself, the way FLTR does: " +
-			"perhaps another filtering box or parental-control device, or a router or extender feature. " +
+			"perhaps another filtering or parental-control device, or a router or extender feature. " +
 			"FLTR leaves that device alone and keeps protecting the others, but devices it steers may go around FLTR. " +
 			"Turn off the other device's filtering, or connect FLTR between your router and your devices."
 	case network.EventLargeNetwork:
