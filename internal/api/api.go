@@ -182,6 +182,10 @@ type Config struct {
 	// Home reports whether a client address is on the home network
 	// (default: a HomeNet).
 	Home func(netip.Addr) bool
+	// Self, if set, reports whether an address or MAC address (either may
+	// be unset) is this box's own. The box isn't listed in GET /devices: it
+	// isn't anyone's device, and parents would only wonder what it is.
+	Self func(netip.Addr, net.HardwareAddr) bool
 	Now  func() time.Time
 	// AutoPair lets the first app on the home network get the token from
 	// POST /pair, without the QR code, until an app has paired.
@@ -854,7 +858,7 @@ func (s *Server) Seen(ip netip.Addr, mac net.HardwareAddr, label, ja4, host stri
 	// server's reply when steering starts mid-conversation (the request
 	// went straight to the router), so the "client" is a server on the
 	// internet, with the router's MAC address.
-	if !s.cfg.Home(ip.Unmap()) {
+	if !s.cfg.Home(ip.Unmap()) || s.isSelf(ip, mac) {
 		return
 	}
 	d := Device{IP: ip.Unmap().String(), Label: label, JA4: ja4, Host: host, LastSeen: t}
@@ -961,7 +965,7 @@ func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
 	now := s.cfg.Now()
 	ds := make([]Device, 0, len(s.seen))
 	for _, d := range s.seen {
-		if now.Sub(d.LastSeen) > seenFor {
+		if now.Sub(d.LastSeen) > seenFor || s.isSelfDevice(d) {
 			continue
 		}
 		dev := *d

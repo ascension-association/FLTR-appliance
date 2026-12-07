@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"log"
 	"net"
@@ -36,6 +37,31 @@ func clientV4(client, mac string) string {
 		return v4.String()
 	}
 	return ""
+}
+
+// isSelf reports whether ip is one of this host's addresses (addrs, its
+// addresses on the home network) or mac one of its interfaces' MAC
+// addresses (macs).
+func isSelf(addrs []netip.Addr, macs []net.HardwareAddr, ip netip.Addr, mac net.HardwareAddr) bool {
+	if ip.IsValid() && slices.Contains(addrs, ip) {
+		return true
+	}
+	return len(mac) > 0 && slices.ContainsFunc(macs, func(m net.HardwareAddr) bool { return bytes.Equal(m, mac) })
+}
+
+// localMACs returns the MAC addresses of this host's interfaces.
+func localMACs() []net.HardwareAddr {
+	ifs, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	var out []net.HardwareAddr
+	for _, ifi := range ifs {
+		if len(ifi.HardwareAddr) > 0 {
+			out = append(out, ifi.HardwareAddr)
+		}
+	}
+	return out
 }
 
 // defaultGateway returns the router (the IPv4 default gateway) and its MAC

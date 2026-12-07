@@ -27,3 +27,25 @@ func TestClientV4(t *testing.T) {
 		}
 	}
 }
+
+func TestIsSelf(t *testing.T) {
+	addrs := []netip.Addr{netip.MustParseAddr("192.168.1.2"), netip.MustParseAddr("fd00::2")}
+	mac := func(s string) net.HardwareAddr { m, _ := net.ParseMAC(s); return m }
+	macs := []net.HardwareAddr{mac("02:00:00:00:00:fe")}
+	for _, tc := range []struct {
+		ip   string
+		mac  string
+		want bool
+	}{
+		{"192.168.1.2", "", true},
+		{"fd00::2", "", true},
+		{"192.168.1.9", "02:00:00:00:00:fe", true},
+		{"192.168.1.9", "02:00:00:00:00:09", false},
+		{"", "", false},
+	} {
+		ip, _ := netip.ParseAddr(tc.ip)
+		if got := isSelf(addrs, macs, ip, mac(tc.mac)); got != tc.want {
+			t.Errorf("isSelf(%q, %q) = %v, want %v", tc.ip, tc.mac, got, tc.want)
+		}
+	}
+}

@@ -465,6 +465,8 @@ device in the list it is. This helps the app pick devices for a user.
 ```
 
 - `mac` is missing when unknown.
+- The FLTR box itself isn't listed (by its addresses or MAC addresses):
+  it isn't anyone's device. The router is, marked `router`.
 - `ip` is the device's IPv4 address whenever the box knows it, even if its
   latest connection used IPv6; a device seen only over IPv6 with no known
   IPv4 address shows its IPv6 one.

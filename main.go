@@ -542,6 +542,8 @@ func run(args []string) error {
 	// fw is set once capture has started; no decisions happen before that.
 	var fw *firewall.Firewall
 	// apiSrv is set before capture starts, if the API is enabled.
+	// The box's own MAC addresses, to leave it out of GET /devices.
+	selfMACs := localMACs()
 	var apiSrv *api.Server
 	eng := engine.New(engine.Config{
 		Module:     mod,
@@ -753,6 +755,7 @@ func run(args []string) error {
 			AllowFile:  filepath.Join(*apiDir, "allows.json"),
 			BlockLog:   *blockLog,
 			Home:       home.Contains,
+			Self:       func(ip netip.Addr, mac net.HardwareAddr) bool { return isSelf(home.Addrs(), selfMACs, ip, mac) },
 			DeviceInfo: devices.Lookup,
 			Audit: func(e blocklog.Entry) {
 				if err := sink.Write(e); err != nil {
