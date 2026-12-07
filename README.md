@@ -621,7 +621,7 @@ network. Most home routers allow that, but some setups don't:
   through itself both ways (`one_way` events), but turning acceleration off
   avoids it.
 - **Another device that steers traffic.** Another filtering or
-  parental-control device (Circle, Firewalla, or a second FLTR), or a router
+  parental-control device (including a second FLTR), or a router
   feature that does the same. Two of them fight over the same devices.
   When FLTR hears another device claim the router's address while the
   router still answers, it stops steering that device, fixes its own entry
