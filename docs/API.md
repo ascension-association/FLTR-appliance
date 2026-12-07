@@ -284,8 +284,15 @@ back, around it, and now routes its traffic through itself both ways; see
 devices seen using it, and `protection.ipv6` has the details), `ipv6_off`
 (after an `ipv6`, IPv6 no longer gets around FLTR: the router stopped
 offering it, which FLTR says only after listening for 30 minutes, so a
-restart doesn't report it, or the box moved to bridge mode), or
-`offline` (the box was
+restart doesn't report it, or the box moved to bridge mode),
+`steer_conflict` (another device, named by MAC in the message, claims the
+router's address while the router still answers: another filtering box or
+a router feature steering traffic too. FLTR stops steering it and keeps its
+own traffic going straight to the router), `large_network` (the home
+network is larger than a /22, so FLTR doesn't scan it and steers devices
+only as they join or reconnect; or it already steers 1,024 devices, the
+most it does; both are reported once per device or network, even though
+network protection restarts), or `offline` (the box was
 off or unplugged for 5 minutes or more between `from` and `to`; it's
 reported once the box is back and its clock is set). `message` is for the
 parent, in plain words.
@@ -831,6 +838,18 @@ cables (bridge mode) or one (it steers devices' IPv6 through itself). While
 it's on, network protection rejects the IPv6 it forwards (with one cable it
 keeps steering IPv6, to reject it) and its resolver answers no IPv6
 addresses, so devices use IPv4. It takes effect within seconds.
+
+### `GET /api/v1/steer-exclude` and `PUT /api/v1/steer-exclude`
+
+`{"devices": ["192.168.1.3", "aa:bb:cc:dd:ee:ff"]}`: the devices, by IPv4
+or MAC address, network protection never steers through FLTR, such as Wi-Fi
+extenders and access points, or another router or filtering box. They
+aren't protected. `PUT` replaces the list (at most 256), writing each
+address one way (`AA-BB-CC-DD-EE-FF` becomes `aa:bb:cc:dd:ee:ff`) and
+dropping repeats; anything else is a 400. A steered device added to the
+list is handed back to the router within seconds; one removed is steered
+again when it next announces itself or the next scan finds it. The box's
+`-exclude` option adds to this list.
 
 ### `PUT /api/v1/users/{name}/pin` and `DELETE /api/v1/users/{name}/pin`
 

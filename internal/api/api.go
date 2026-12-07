@@ -294,6 +294,8 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("PUT /api/v1/signin", s.putSignIn)
 	mux.HandleFunc("GET /api/v1/ipv6", s.getIPv6)
 	mux.HandleFunc("PUT /api/v1/ipv6", s.putIPv6)
+	mux.HandleFunc("GET /api/v1/steer-exclude", s.getSteerExclude)
+	mux.HandleFunc("PUT /api/v1/steer-exclude", s.putSteerExclude)
 	mux.HandleFunc("GET /api/v1/sessions", s.listSessions)
 	mux.HandleFunc("PUT /api/v1/sessions/{id}", s.putSession)
 	mux.HandleFunc("DELETE /api/v1/sessions/{id}", s.deleteSession)

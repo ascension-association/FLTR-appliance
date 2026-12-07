@@ -28,6 +28,9 @@ type Supervisor struct {
 	// Blocks, if set, receives the DNS lookups network protection blocked,
 	// which are then left out of the log.
 	Blocks func(BlockEvent)
+	// Events, if set, receives what network protection reports about the
+	// home network, which is also left out of the log.
+	Events func(NetEvent)
 }
 
 const (
@@ -67,6 +70,12 @@ func (s *Supervisor) Run(ctx context.Context) {
 				if e, ok := parseBlockEvent(line); ok {
 					if s.Blocks != nil {
 						s.Blocks(e)
+					}
+					continue
+				}
+				if e, ok := parseNetEvent(line); ok {
+					if s.Events != nil {
+						s.Events(e)
 					}
 					continue
 				}

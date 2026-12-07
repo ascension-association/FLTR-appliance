@@ -59,8 +59,9 @@ func currentPlace(t *topology) func() (place, bool) {
 // when the box moves from one to the other: a second cable plugged in, or
 // one pulled. report, if set, is told what runs: protSteering, protBridge,
 // protWaiting while it can't start, or protManual without auto. blocks, if
-// set, receives the DNS lookups it blocks.
-func superviseNetwork(ctx context.Context, auto bool, args []string, t *topology, report func(state string), blocks func(network.BlockEvent)) {
+// set, receives the DNS lookups it blocks, and events what it reports about
+// the home network.
+func superviseNetwork(ctx context.Context, auto bool, args []string, t *topology, report func(state string), blocks func(network.BlockEvent), events func(network.NetEvent)) {
 	if report == nil {
 		report = func(string) {}
 	}
@@ -71,7 +72,7 @@ func superviseNetwork(ctx context.Context, auto bool, args []string, t *topology
 	}
 	if !auto {
 		report(protManual)
-		runNetwork(ctx, exe, args, blocks)
+		runNetwork(ctx, exe, args, blocks, events)
 		return
 	}
 	cur := currentPlace(t)
@@ -100,7 +101,7 @@ func superviseNetwork(ctx context.Context, auto bool, args []string, t *topology
 				stop()
 			}
 		}()
-		runNetwork(runCtx, exe, a, blocks)
+		runNetwork(runCtx, exe, a, blocks, events)
 		stop()
 		if ctx.Err() != nil {
 			return
@@ -113,7 +114,7 @@ func superviseNetwork(ctx context.Context, auto bool, args []string, t *topology
 	}
 }
 
-func runNetwork(ctx context.Context, exe string, args []string, blocks func(network.BlockEvent)) {
+func runNetwork(ctx context.Context, exe string, args []string, blocks func(network.BlockEvent), events func(network.NetEvent)) {
 	log.Printf("starting network protection %s", strings.Join(args, " "))
 	s := network.Supervisor{
 		Socket: network.SocketName,
@@ -123,6 +124,7 @@ func runNetwork(ctx context.Context, exe string, args []string, blocks func(netw
 		Logf:    log.Printf,
 		Backoff: 10 * time.Second,
 		Blocks:  blocks,
+		Events:  events,
 	}
 	s.Run(ctx)
 }

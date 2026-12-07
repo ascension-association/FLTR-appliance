@@ -50,6 +50,7 @@ func Main(args []string) {
 	gw := flag.String("gw", "auto", `existing gateway/router IP, or "auto" to detect the default route`)
 	targetsCSV := flag.String("targets", "all", `comma-separated client IPs to manage, or "all" to steer every LAN host, including ones that join later`)
 	steerOn := flag.Bool("steer", true, "steer clients' traffic through this host with targeted ARP; false in bridge mode, where it already crosses the box (DNS and IP blocking still apply)")
+	excludeCSV := flag.String("exclude", "", "comma-separated IP or MAC addresses of devices never steered, such as Wi-Fi extenders and access points or another router or filter (added to the app's list in -settings-file); they aren't protected")
 	rescan := flag.Duration("rescan", 10*time.Minute, `with -targets=all, how often to scan the LAN for hosts that joined without being noticed (0 disables; new hosts are also picked up as they announce themselves)`)
 	dnsAddr := flag.String("dns", ":53", `address for the safe-search DNS resolver, or "" to disable`)
 	// Default to Safe Surfer's family-filtering resolvers (safesurfer.io).
@@ -295,12 +296,29 @@ func Main(args []string) {
 		close(stop)
 	}()
 
+	// What network protection tells fltr about the home network; run by
+	// hand, the log says it.
+	report := func(e NetEvent) {
+		if *supervised {
+			writeNetEvent(ctl, e)
+		}
+	}
+	flagExclude, err := steer.ParseExclusions(*excludeCSV)
+	if err != nil {
+		log.Fatalf("-exclude: %v", err)
+	}
+
 	var gwIP netip.Addr
 	var targets []netip.Addr
 	var discovered []steer.Target
+	var tooLarge *steer.TooLargeError
 	all := strings.TrimSpace(*targetsCSV) == "all"
 	if *steerOn {
-		gwIP, targets, discovered = prepareSteering(*iface, *gw, *targetsCSV, all)
+		gwIP, targets, discovered, tooLarge = prepareSteering(*iface, *gw, *targetsCSV, all)
+		if tooLarge != nil {
+			log.Printf("steer: %v; steering only the devices that announce themselves or were steered before", tooLarge)
+			report(NetEvent{Kind: EventLargeNetwork, Subnet: tooLarge.Prefix.Masked().String(), Hosts: tooLarge.Hosts})
+		}
 		if steerIPv6 {
 			if err := filter.EnableIPv6Forwarding(*iface); err != nil {
 				log.Fatalf("%v; refusing to steer IPv6 (would black-hole it)", err)
@@ -552,16 +570,34 @@ func Main(args []string) {
 		}
 	}
 
+	excl := &excludeWatch{path: *settingsFile, flags: flagExclude}
+	exclude, _ := excl.load()
 	s, err := steer.New(steer.Config{
 		Interface: *iface,
 		Gateway:   gwIP,
 		Targets:   targets,
 		Known:     discovered,
+		Exclude:   exclude,
 	})
 	if err != nil {
 		log.Fatalf("steer: %v", err)
 	}
 	defer s.Close()
+	if *settingsFile != "" {
+		go excl.watch(s, 2*time.Second)
+	}
+	s.Rival = func(mac net.HardwareAddr) {
+		report(NetEvent{Kind: EventSteerConflict, MAC: mac.String()})
+	}
+	s.Full = func() {
+		report(NetEvent{Kind: EventLargeNetwork, Hosts: steer.MaxClients, Full: true})
+	}
+	s.PinGateway = func(ip netip.Addr, mac net.HardwareAddr) error {
+		return netinfo.PinNeighbor(*iface, ip, mac)
+	}
+	s.UnpinGateway = func(ip netip.Addr) error {
+		return netinfo.UnpinNeighbor(*iface, ip)
+	}
 	if known != nil {
 		s.Seen = known.Saw
 		if err := known.Save(); err != nil {
@@ -582,7 +618,8 @@ func Main(args []string) {
 		// Steer hosts that join later too: at once when they announce
 		// themselves, and by a periodic scan for any that were missed.
 		go s.Watch()
-		if *rescan > 0 {
+		// A network too large to scan isn't scanned again.
+		if *rescan > 0 && tooLarge == nil {
 			go func() {
 				t := time.NewTicker(*rescan)
 				defer t.Stop()
@@ -654,8 +691,9 @@ func Main(args []string) {
 // "auto") and the clients to steer (discovered on iface when all), and turns
 // on forwarding with ICMP redirects off. It exits the process if any of that
 // fails, since steering then would black-hole clients or let them bypass
-// the filters.
-func prepareSteering(iface, gw, targetsCSV string, all bool) (gwIP netip.Addr, targets []netip.Addr, discovered []steer.Target) {
+// the filters. A subnet too large to scan isn't: tooLarge says so, and
+// devices are steered as they announce themselves.
+func prepareSteering(iface, gw, targetsCSV string, all bool) (gwIP netip.Addr, targets []netip.Addr, discovered []steer.Target, tooLarge *steer.TooLargeError) {
 	if gw == "auto" {
 		var err error
 		gwIP, err = netinfo.Gateway(iface)
@@ -675,7 +713,7 @@ func prepareSteering(iface, gw, targetsCSV string, all bool) (gwIP netip.Addr, t
 	if all {
 		var err error
 		discovered, err = steer.DiscoverClients(iface, gwIP, 0)
-		if err != nil {
+		if !errors.As(err, &tooLarge) && err != nil {
 			log.Fatalf("discover clients: %v", err)
 		}
 	} else {
@@ -710,7 +748,7 @@ func prepareSteering(iface, gw, targetsCSV string, all bool) (gwIP netip.Addr, t
 		log.Fatal("send_redirects did not take effect; refusing to steer (clients would be redirected past the filters)")
 	}
 	log.Print("ICMP redirects disabled")
-	return gwIP, targets, discovered
+	return gwIP, targets, discovered, tooLarge
 }
 
 // logTotals logs one summary line with everything currently blocked: domains
