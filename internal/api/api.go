@@ -162,6 +162,10 @@ type Config struct {
 	// LookupMAC finds a device's MAC address from its IP address when the
 	// devices seen don't have it (e.g. the neighbor table).
 	LookupMAC func(netip.Addr) net.HardwareAddr
+	// IPv4ForMAC, if set, finds a device's IPv4 address from its MAC
+	// address (e.g. the ARP table), so devices that also use IPv6 are shown
+	// by their IPv4 address, which people know.
+	IPv4ForMAC func(net.HardwareAddr) netip.Addr
 	// Notify, if set, tells the parent about a new request from FLTR's page,
 	// in message (see Event.RequestID).
 	Notify func(message, requestID string)
@@ -861,6 +865,10 @@ func (s *Server) Seen(ip netip.Addr, mac net.HardwareAddr, label, ja4, host stri
 	}
 	s.seenMu.Lock()
 	defer s.seenMu.Unlock()
+	// A device using IPv6 too keeps the IPv4 address it was seen with.
+	if prev, ok := s.seen[key]; ok && ip.Unmap().Is6() && isIPv4(prev.IP) {
+		d.IP = prev.IP
+	}
 	if prev, ok := s.seen[key]; ok && d.JA4 == "" {
 		// Keep what we know from TLS/QUIC flows over flows without a JA4.
 		d.Label, d.JA4 = prev.Label, prev.JA4
@@ -958,6 +966,7 @@ func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
 		}
 		dev := *d
 		dev.Active = now.Sub(d.LastSeen) <= activeWindow
+		dev.IP = s.preferIPv4(dev.IP, dev.MAC)
 		ds = append(ds, dev)
 	}
 	s.seenMu.Unlock()
@@ -1124,6 +1133,15 @@ func (s *Server) blocks(w http.ResponseWriter, r *http.Request) {
 		if es, err = readBlocks(s.cfg.BlockLog, since, user, limit); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
+		}
+	}
+	// Entries from before client_v4 was recorded, or written while the
+	// device's IPv4 address wasn't known yet.
+	for i := range es {
+		if es[i].ClientV4 == "" && !isIPv4(es[i].Client) {
+			if v4 := s.preferIPv4(es[i].Client, es[i].MAC); v4 != es[i].Client {
+				es[i].ClientV4 = v4
+			}
 		}
 	}
 	writeJSON(w, http.StatusOK, es)

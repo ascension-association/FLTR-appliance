@@ -13,19 +13,22 @@ import (
 
 // Entry is one blocked flow.
 type Entry struct {
-	Time       time.Time `json:"time"`
-	Proto      string    `json:"proto"` // "tcp" or "udp"
-	Client     string    `json:"client"`
-	ClientPort uint16    `json:"client_port"`
-	Server     string    `json:"server"`
-	ServerPort uint16    `json:"server_port"`
-	MAC        string    `json:"mac,omitempty"`
-	Class      string    `json:"class"` // nDPI classification, e.g. "TLS.YouTube"
-	Host       string    `json:"host,omitempty"`
-	JA4        string    `json:"ja4,omitempty"`
-	Label      string    `json:"client_label,omitempty"` // client software, from the labels file
-	Rule       Rule      `json:"rule,omitzero"`          // missing for reason "blocklist"
-	User       string    `json:"user,omitempty"`
+	Time   time.Time `json:"time"`
+	Proto  string    `json:"proto"` // "tcp" or "udp"
+	Client string    `json:"client"`
+	// ClientV4 is the device's IPv4 address when Client is its IPv6 one
+	// and the box knows it: easier to read, and how parents know it.
+	ClientV4   string `json:"client_v4,omitempty"`
+	ClientPort uint16 `json:"client_port"`
+	Server     string `json:"server"`
+	ServerPort uint16 `json:"server_port"`
+	MAC        string `json:"mac,omitempty"`
+	Class      string `json:"class"` // nDPI classification, e.g. "TLS.YouTube"
+	Host       string `json:"host,omitempty"`
+	JA4        string `json:"ja4,omitempty"`
+	Label      string `json:"client_label,omitempty"` // client software, from the labels file
+	Rule       Rule   `json:"rule,omitzero"`          // missing for reason "blocklist"
+	User       string `json:"user,omitempty"`
 	// Reason is "rule" for a rule without allowance, "allowance_exhausted"
 	// when the source's daily allowance was used up, "paused" while it is
 	// paused, "blocklist" for a DNS lookup a domain list blocks, or

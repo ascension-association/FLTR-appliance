@@ -27,6 +27,9 @@ func (s *blockSink) Write(e blocklog.Entry) error {
 	if s == nil {
 		return nil
 	}
+	if e.ClientV4 == "" {
+		e.ClientV4 = clientV4(e.Client, e.MAC)
+	}
 	var err error
 	if s.log != nil {
 		err = s.log.Write(e)

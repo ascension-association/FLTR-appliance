@@ -465,6 +465,9 @@ device in the list it is. This helps the app pick devices for a user.
 ```
 
 - `mac` is missing when unknown.
+- `ip` is the device's IPv4 address whenever the box knows it, even if its
+  latest connection used IPv6; a device seen only over IPv6 with no known
+  IPv4 address shows its IPv6 one.
 - `client_label` comes from FLTR's `-labels` file (`labels.txt` in the image).
 - `user` and `rule` show what the device matches now.
 - `host` is from the device's most recent connection and may be any site.
@@ -717,6 +720,11 @@ Lists that block all day in the background, without anyone noticing, aren't
 logged: ads and trackers (OISD), device and app tracking (HaGeZi's native
 tracker lists) and pop-up ads. `fltr network -check=<domain>` still shows
 every list that has a domain.
+
+`client` is the address the device used, which can be IPv6. Then
+`client_v4` is its IPv4 address, if the box knows it (by its MAC address,
+from its ARP table). Apps should show `client_v4` when it's there: it's the
+address parents know the device by, and the one names are given under.
 
 `routine` is true for blocks nobody asked for, such as a browser or phone
 checking on its own for an encrypted DNS resolver (Google, Cloudflare,
