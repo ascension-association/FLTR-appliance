@@ -105,3 +105,22 @@ func TestBlocklistAddCanary(t *testing.T) {
 		t.Error("unrelated domain blocked")
 	}
 }
+
+func TestBlocklistCategories(t *testing.T) {
+	b := NewBlocklist()
+	b.AddFrom("https://nsfw.oisd.nl/", "adult.example")
+	b.AddFrom("https://nsfw.oisd.nl/", "adult2.example")
+	b.AddFrom(SourceVPNDomains, "vpn.example")
+	b.AddFrom("https://lists.example/mine.txt", "other.example")
+	b.Add("plain.example")
+	got := b.Categories()
+	want := map[string]int{"Adult content": 2, "VPNs & proxies": 1, "Other": 2}
+	if len(got) != len(want) {
+		t.Fatalf("Categories() = %v, want %v", got, want)
+	}
+	for k, n := range want {
+		if got[k] != n {
+			t.Errorf("Categories()[%q] = %d, want %d (all: %v)", k, got[k], n, got)
+		}
+	}
+}

@@ -364,6 +364,28 @@ func (b *Blocklist) AddFrom(source, domain string) {
 	b.mu.Unlock()
 }
 
+// Categories counts the loaded domains by the category of the list each is
+// attributed to (ListInfo.Category), "Other" for lists without one.
+func (b *Blocklist) Categories() map[string]int {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	cat := make([]string, len(b.blockedSrc.names))
+	for i, n := range b.blockedSrc.names {
+		if cat[i] = DescribeList(n).Category; cat[i] == "" {
+			cat[i] = "Other"
+		}
+	}
+	out := map[string]int{}
+	for _, i := range b.blocked {
+		c := "Other"
+		if int(i) < len(cat) {
+			c = cat[i]
+		}
+		out[c]++
+	}
+	return out
+}
+
 // Len reports how many base domains are loaded.
 func (b *Blocklist) Len() int {
 	b.mu.RLock()

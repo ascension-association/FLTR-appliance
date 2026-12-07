@@ -17,7 +17,9 @@ import (
 // bandwidth measures what each home device moves, from the conntrack
 // table's byte counters (all traffic, not just what FLTR manages), and
 // credits it to the device, its user and the site, in the history's hourly
-// metrics.
+// metrics. It also times the apps in use: an app whose connections moved at
+// least activeBytes for a person (or nobody's device) since the last tick
+// was in use for that while, as with managed time.
 type bandwidth struct {
 	hourly *history.Hourly
 	// home reports whether an address is on the home network; whose finds
@@ -26,11 +28,16 @@ type bandwidth struct {
 	home  func(netip.Addr) bool
 	whose func(netip.Addr) (user, device string)
 	dump  func() ([]conntrack.Conn, error)
+	// activeBytes is what an app must move in a tick to count as in use;
+	// every is how often tick runs, the most time one tick credits.
+	activeBytes uint64
+	every       time.Duration
 
 	mu      sync.Mutex
 	started bool
 	counted map[connKey]uint64     // bytes already credited, per connection
-	hosts   map[engine.Tuple]named // the name FLTR saw for a connection
+	hosts   map[engine.Tuple]named // the name and app FLTR saw for a connection
+	last    time.Time              // the last tick
 }
 
 type connKey struct {
@@ -40,6 +47,7 @@ type connKey struct {
 
 type named struct {
 	host string
+	app  string // nDPI protocol, e.g. "YouTube" from "TLS.YouTube"
 	seen time.Time
 }
 
@@ -50,19 +58,33 @@ const hostTTL = 10 * time.Minute
 func newBandwidth(h *history.Hourly, home func(netip.Addr) bool, whose func(netip.Addr) (string, string)) *bandwidth {
 	return &bandwidth{
 		hourly: h, home: home, whose: whose, dump: conntrack.Dump,
+		activeBytes: 64 << 10, every: time.Minute,
 		counted: map[connKey]uint64{}, hosts: map[engine.Tuple]named{},
 	}
 }
 
 // note remembers the site name FLTR saw for a connection (from TLS SNI,
-// HTTP Host or QUIC).
+// HTTP Host or QUIC), and its app.
 func (b *bandwidth) note(d engine.Decision, now time.Time) {
-	if b == nil || d.Host == "" {
+	app := appOf(d.Class)
+	if b == nil || (d.Host == "" && app == "") {
 		return
 	}
 	b.mu.Lock()
-	b.hosts[d.Tuple] = named{d.Host, now}
+	b.hosts[d.Tuple] = named{d.Host, app, now}
 	b.mu.Unlock()
+}
+
+// appOf names the app of an nDPI classification: "YouTube" for
+// "TLS.YouTube", "TLS" for a TLS connection to no app nDPI knows.
+func appOf(class string) string {
+	if i := strings.LastIndexByte(class, '.'); i >= 0 {
+		class = class[i+1:]
+	}
+	if class == "Unknown" {
+		return ""
+	}
+	return class
 }
 
 // tick credits the bytes moved since the last tick, and returns them per
@@ -82,6 +104,8 @@ func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
 	counted := make(map[connKey]uint64, len(conns))
 	type credit struct{ user, device, domain string }
 	sums := map[credit]int64{}
+	type use struct{ user, device, app string }
+	apps := map[use]uint64{}
 	whose := map[netip.Addr][2]string{}
 	for _, c := range conns {
 		client, server := c.Client.Addr(), c.Server.Addr()
@@ -113,12 +137,35 @@ func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
 		}
 		domain := server.String()
 		if n, ok := b.hosts[t]; ok {
-			domain = siteOf(n.host)
-			b.hosts[t] = named{n.host, now}
+			if n.host != "" {
+				domain = siteOf(n.host)
+			}
+			if n.app != "" {
+				u := use{w[0], w[1], n.app}
+				if u.user != "" {
+					u.device = "" // a person's time, whichever device
+				}
+				apps[u] += uint64(delta)
+			}
+			n.seen = now
+			b.hosts[t] = n
 		}
 		sums[credit{w[0], w[1], domain}] += delta
 	}
-	b.counted, b.started = counted, true
+	// The time since the last tick, at most one interval: after a pause
+	// (FLTR busy, or the clock jumped) the apps weren't watched.
+	since := now.Sub(b.last)
+	if b.last.IsZero() || since > b.every {
+		since = b.every
+	}
+	if b.started && since > 0 {
+		for u, n := range apps {
+			if n >= b.activeBytes {
+				b.hourly.Active(u.user, u.device, u.app, since, now)
+			}
+		}
+	}
+	b.counted, b.started, b.last = counted, true, now
 	for k, n := range b.hosts {
 		if now.Sub(n.seen) > hostTTL {
 			delete(b.hosts, k)

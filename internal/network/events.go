@@ -16,6 +16,10 @@ const (
 	// EventLargeNetwork: the home network (Subnet) is larger than FLTR
 	// scans, or has more devices (Hosts) than it steers.
 	EventLargeNetwork = "large_network"
+	// EventBlocklist: the domain lists (re)loaded, with how many domains are
+	// blocked by kind of site (Domains). Not for the parent: fltr reports it
+	// in GET /metrics.
+	EventBlocklist = "blocklist"
 )
 
 // NetEvent is something about the home network network protection tells
@@ -28,6 +32,8 @@ type NetEvent struct {
 	// Full: EventLargeNetwork because Hosts devices are steered already,
 	// rather than because the subnet is too large to scan.
 	Full bool `json:"full,omitempty"`
+	// Domains: EventBlocklist, domains blocked by list category.
+	Domains map[string]int `json:"domains,omitempty"`
 }
 
 // eventPrefix marks a NetEvent line in the log stream on the control socket.

@@ -21,6 +21,7 @@ func TestBandwidth(t *testing.T) {
 		}
 		return "", "ip " + a.String()
 	})
+	b.activeBytes, b.every = 64<<10, time.Minute
 	video := conntrack.Conn{ID: 1, Proto: 6, Client: netip.MustParseAddrPort("192.168.1.10:5000"), Server: netip.MustParseAddrPort("142.250.1.1:443")}
 	local := conntrack.Conn{ID: 2, Proto: 6, Client: netip.MustParseAddrPort("192.168.1.10:5001"), Server: netip.MustParseAddrPort("192.168.1.20:80")}
 	tv := conntrack.Conn{ID: 3, Proto: 17, Client: netip.MustParseAddrPort("192.168.1.31:6000"), Server: netip.MustParseAddrPort("8.8.8.8:443")}
@@ -28,7 +29,8 @@ func TestBandwidth(t *testing.T) {
 	b.dump = func() ([]conntrack.Conn, error) { return conns, nil }
 
 	at := time.Date(2026, 11, 28, 20, 0, 0, 0, time.UTC)
-	b.note(engine.Decision{Tuple: engine.Tuple{Proto: 6, Client: video.Client, Server: video.Server}, Host: "rr3---sn-abc.googlevideo.com"}, at)
+	b.note(engine.Decision{Tuple: engine.Tuple{Proto: 6, Client: video.Client, Server: video.Server}, Host: "rr3---sn-abc.googlevideo.com", Class: "TLS.YouTube"}, at)
+	b.note(engine.Decision{Tuple: engine.Tuple{Proto: 17, Client: tv.Client, Server: tv.Server}, Class: "QUIC.Netflix"}, at)
 
 	// The first tick only takes stock.
 	video.BytesIn = 5000
@@ -53,5 +55,13 @@ func TestBandwidth(t *testing.T) {
 	}
 	if tvE := got["ip 192.168.1.31"]; tvE.Bytes != 300 || tvE.TopDomains[0].Domain != "8.8.8.8" {
 		t.Errorf("the TV = %+v (want 300 bytes to 8.8.8.8)", tvE)
+	}
+	// Alice's video moved more than activeBytes in the minute: a minute of
+	// YouTube, on her own entry. The TV's 300 bytes aren't use.
+	if a := got[""]; a.User != "alice" || a.AppSeconds["YouTube"] != 60 || len(a.AppSeconds) != 1 {
+		t.Errorf("alice's time = %+v (want 60 s of YouTube)", a)
+	}
+	if tvE := got["ip 192.168.1.31"]; tvE.AppSeconds != nil {
+		t.Errorf("the TV's time = %v (want none)", tvE.AppSeconds)
 	}
 }
