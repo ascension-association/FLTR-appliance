@@ -2,6 +2,10 @@
 {
   $schema: 'https://docs.renovatebot.com/renovate-schema.json',
   extends: ['github>ascension-association/FLTR'],
+  // The renovate-checksums workflow commits to Renovate's branches as
+  // github-actions[bot]. Without this, Renovate treats that commit as
+  // someone else's edit and stops rebasing the pull request.
+  gitIgnoredAuthors: ['41898283+github-actions[bot]@users.noreply.github.com'],
   customManagers: [
     {
       // NDPI_VERSION=6.0 NDPI_DIR=/cache/ndpi-6.0
