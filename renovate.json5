@@ -1,0 +1,34 @@
+// Update policy: github.com/ascension-association/FLTR (default.json).
+{
+  $schema: 'https://docs.renovatebot.com/renovate-schema.json',
+  extends: ['github>ascension-association/FLTR'],
+  customManagers: [
+    {
+      // NDPI_VERSION=6.0 NDPI_DIR=/cache/ndpi-6.0
+      customType: 'regex',
+      managerFilePatterns: ['/^fltr\\.def$/'],
+      matchStrings: ['NDPI_VERSION=(?<currentValue>\\S+) NDPI_DIR=/cache/ndpi-\\S+'],
+      autoReplaceStringTemplate: 'NDPI_VERSION={{{newValue}}} NDPI_DIR=/cache/ndpi-{{{newValue}}}',
+      depNameTemplate: 'ntop/nDPI',
+      datasourceTemplate: 'github-tags',
+      versioningTemplate: 'loose',
+    },
+    {
+      // NDPI_VERSION="${NDPI_VERSION:-6.0}"; the renovate-checksums workflow
+      // then refreshes NDPI_SHA256 on the pull request's branch.
+      customType: 'regex',
+      managerFilePatterns: ['/^scripts/build-ndpi\\.sh$/'],
+      matchStrings: ['NDPI_VERSION="\\$\\{NDPI_VERSION:-(?<currentValue>[^}]+)\\}"'],
+      depNameTemplate: 'ntop/nDPI',
+      datasourceTemplate: 'github-tags',
+      versioningTemplate: 'loose',
+    },
+  ],
+  packageRules: [
+    {
+      // Skip tags like 6.1-qubitowl.
+      matchDepNames: ['ntop/nDPI'],
+      allowedVersions: '/^\\d+\\.\\d+(\\.\\d+)?$/',
+    },
+  ],
+}
