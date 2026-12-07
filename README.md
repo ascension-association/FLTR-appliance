@@ -597,6 +597,44 @@ Filtering and network protection work together:
   for all of them until it restarts, not just for restricted users.
   `-fail-open` avoids that.
 
+### Router compatibility
+
+ARP steering needs devices to talk to each other directly on the home
+network. Most home routers allow that, but some setups don't:
+
+- **Wi-Fi extenders that rewrite MAC addresses.** Many range extenders
+  (for example the NETGEAR EX series in extender mode) show every device
+  behind them to the rest of the network with the extender's own MAC. FLTR
+  can't tell those devices apart, and steering one steers them all
+  through the extender. Use the extender in access-point mode with a cable,
+  use a mesh system, or exclude the extender (`-exclude` or the app's
+  list) and accept that devices behind it aren't protected.
+- **Client isolation, "Block ARP broadcast", or AP isolation.** With
+  these, the router or access point won't let devices hear FLTR. Turn
+  them off for the network your devices use.
+- **Guest networks.** Devices on the router's guest Wi-Fi are usually
+  isolated or on another subnet, so FLTR can't reach them. Put devices you
+  want protected on the main network.
+- **Hardware NAT acceleration.** Some routers (often "NAT acceleration",
+  "Flow offload", "Runner" or "CTF") send replies straight back to the
+  device, around FLTR. FLTR finds these devices and routes their traffic
+  through itself both ways (`one_way` events), but turning acceleration off
+  avoids it.
+- **Another device that steers traffic.** Another filtering or
+  parental-control box (Circle, Firewalla, or a second FLTR), or a router
+  feature that does the same. Two of them fight over the same devices.
+  When FLTR hears another device claim the router's address while the
+  router still answers, it stops steering that device, fixes its own entry
+  for the router so its traffic can't loop back through the other device,
+  and reports `steer_conflict`. Turn one of them off.
+- **Large networks.** FLTR scans networks of up to a /22 (1,022
+  addresses) for devices and steers up to 1,024. On a larger network, it
+  steers devices as they join or reconnect instead, and reports
+  `large_network`. A /24 (`255.255.255.0`) is enough for most homes.
+
+[Bridge mode](#bridge-mode) avoids all of these: with FLTR in the wire
+between the router and the devices, nothing needs steering.
+
 ### Bridge mode
 
 On the NanoPi R76S, the firmware puts both ethernet ports in a bridge,
@@ -944,6 +982,11 @@ of older releases, or a failing disk, can still come back like that.
   heard when a device joins or renews by broadcast; a device that renews
   straight with the router is named from mDNS or UPnP only. A device on a
   different subnet (behind another router) isn't heard at all.
+- **Some networks can't be steered.** Extenders that rewrite MAC
+  addresses, client isolation, guest networks and another steering box
+  keep devices out of reach, or partly so (see
+  [Router compatibility](#router-compatibility)). Excluded devices aren't
+  protected.
 - **No files on the device to edit.** Ramekin devices have no shell, so the
   rules and labels files ship in the image. Per-device rules go in the app or
   `FLTR_RULES`.

@@ -51,6 +51,11 @@ type Settings struct {
 	// so as to reject it), and its resolver answers no IPv6 addresses, so
 	// devices use IPv4. Off by default: IPv6 is filtered like IPv4.
 	BlockIPv6 bool `json:"block_ipv6,omitempty"`
+	// SteerExclude lists devices, by IP or MAC address, network protection
+	// never steers through FLTR with one cable: Wi-Fi extenders and access
+	// points, another router or filter, or anything that must keep
+	// talking to the router directly. They aren't protected.
+	SteerExclude []string `json:"steer_exclude,omitempty"`
 }
 
 // NameKey is the key of a device's entry in Names, given a normalized
@@ -126,7 +131,7 @@ func (s *Settings) Save(path string) error {
 
 // Clone returns a deep copy of s.
 func (s *Settings) Clone() *Settings {
-	c := &Settings{Users: make(map[string]User, len(s.Users)), Names: maps.Clone(s.Names), Protocols: slices.Clone(s.Protocols), Allow: slices.Clone(s.Allow), TimeZone: s.TimeZone, SignIn: s.SignIn, Blocked: slices.Clone(s.Blocked)}
+	c := &Settings{Users: make(map[string]User, len(s.Users)), Names: maps.Clone(s.Names), Protocols: slices.Clone(s.Protocols), Allow: slices.Clone(s.Allow), TimeZone: s.TimeZone, SignIn: s.SignIn, Blocked: slices.Clone(s.Blocked), BlockIPv6: s.BlockIPv6, SteerExclude: slices.Clone(s.SteerExclude)}
 	if c.Names == nil {
 		c.Names = map[string]string{}
 	}

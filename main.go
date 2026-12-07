@@ -941,7 +941,7 @@ func run(args []string) error {
 		netDone := make(chan struct{})
 		go func() {
 			defer close(netDone)
-			superviseNetwork(ctx, *networkMode == "auto", netArgs, topo, prot.set, dnsBlockLogger(sink, curPol.Load))
+			superviseNetwork(ctx, *networkMode == "auto", netArgs, topo, prot.set, dnsBlockLogger(sink, curPol.Load), prot.network)
 		}()
 		defer func() {
 			cancel()

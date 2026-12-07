@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -68,5 +69,44 @@ func TestSaveLoadApply(t *testing.T) {
 	bad := &Settings{Users: map[string]User{"carol": {Devices: []Device{{"ja4", "t13*"}}}}}
 	if err := bad.Apply(&policy.Builder{}); err == nil {
 		t.Error("ja4 device: no error")
+	}
+}
+
+// Clone copies every field: one it leaves out is reset whenever the app
+// changes any other setting.
+func TestCloneComplete(t *testing.T) {
+	allowance := int64(3600)
+	s := &Settings{
+		Users: map[string]User{"kid": {
+			AllowanceSeconds: &allowance,
+			Devices:          []Device{{Type: "mac", Value: "aa:bb:cc:dd:ee:01"}},
+			Bedtime:          &Bedtime{From: "21:00", To: "07:00"},
+			PIN:              "x",
+		}},
+		Names:        map[string]string{"mac aa:bb:cc:dd:ee:01": "Tablet"},
+		Protocols:    []string{"bittorrent"},
+		Allow:        []string{"example.com"},
+		TimeZone:     "America/Denver",
+		SignIn:       true,
+		Blocked:      []string{"aa:bb:cc:dd:ee:02"},
+		BlockIPv6:    true,
+		SteerExclude: []string{"192.168.1.3"},
+	}
+	// Every field is set above, so a new one can't be forgotten here.
+	v := reflect.ValueOf(*s)
+	for i := range v.NumField() {
+		if v.Field(i).IsZero() {
+			t.Fatalf("set %s in this test", v.Type().Field(i).Name)
+		}
+	}
+	c := s.Clone()
+	if !reflect.DeepEqual(c, s) {
+		t.Errorf("Clone() = %+v, want %+v", c, s)
+	}
+	c.Users["kid"].Devices[0].Value = "changed"
+	*c.Users["kid"].AllowanceSeconds = 1
+	c.SteerExclude[0] = "changed"
+	if s.Users["kid"].Devices[0].Value == "changed" || *s.Users["kid"].AllowanceSeconds == 1 || s.SteerExclude[0] == "changed" {
+		t.Error("Clone shares memory with the original")
 	}
 }

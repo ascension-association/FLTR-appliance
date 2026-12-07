@@ -1,0 +1,53 @@
+package network
+
+import (
+	"encoding/json"
+	"io"
+	"strings"
+)
+
+// Event kinds network protection reports to fltr (see Supervisor.Events),
+// which tells the parent.
+const (
+	// EventSteerConflict: another device (MAC) claims the router's address
+	// while the router still answers: something else steers traffic the
+	// way FLTR does, such as another filtering box.
+	EventSteerConflict = "steer_conflict"
+	// EventLargeNetwork: the home network (Subnet) is larger than FLTR
+	// scans, or has more devices (Hosts) than it steers.
+	EventLargeNetwork = "large_network"
+)
+
+// NetEvent is something about the home network network protection tells
+// fltr, for the parent.
+type NetEvent struct {
+	Kind   string `json:"kind"`
+	MAC    string `json:"mac,omitempty"`    // EventSteerConflict: the other device
+	Subnet string `json:"subnet,omitempty"` // EventLargeNetwork
+	Hosts  int    `json:"hosts,omitempty"`  // EventLargeNetwork: addresses, or devices steered
+	// Full: EventLargeNetwork because Hosts devices are steered already,
+	// rather than because the subnet is too large to scan.
+	Full bool `json:"full,omitempty"`
+}
+
+// eventPrefix marks a NetEvent line in the log stream on the control socket.
+const eventPrefix = "@event "
+
+// writeNetEvent writes e to w as one control-socket line.
+func writeNetEvent(w io.Writer, e NetEvent) {
+	b, err := json.Marshal(e)
+	if err != nil {
+		return
+	}
+	w.Write(append(append([]byte(eventPrefix), b...), '\n'))
+}
+
+// parseNetEvent decodes a control-socket line, if it is a NetEvent.
+func parseNetEvent(line string) (NetEvent, bool) {
+	var e NetEvent
+	rest, ok := strings.CutPrefix(line, eventPrefix)
+	if !ok || json.Unmarshal([]byte(rest), &e) != nil || e.Kind == "" {
+		return NetEvent{}, false
+	}
+	return e, true
+}

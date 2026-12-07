@@ -34,3 +34,38 @@ func TestParseNeigh6(t *testing.T) {
 		t.Errorf("parseNeigh6 = %v", got)
 	}
 }
+
+func TestNeighMsg(t *testing.T) {
+	mac := net.HardwareAddr{2, 0, 0, 0, 0, 1}
+	b, err := neighMsg(7, netip.MustParseAddr("192.168.1.1"), mac, nudPermanent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b[0] != afInet || binary.NativeEndian.Uint32(b[4:8]) != 7 || binary.NativeEndian.Uint16(b[8:10]) != nudPermanent {
+		t.Errorf("ndmsg header % x", b[:ndmsgLen])
+	}
+	ad, err := netlink.NewAttributeDecoder(b[ndmsgLen:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dst, ll []byte
+	for ad.Next() {
+		switch ad.Type() {
+		case ndaDst:
+			dst = ad.Bytes()
+		case ndaLLAddr:
+			ll = ad.Bytes()
+		}
+	}
+	if net.IP(dst).String() != "192.168.1.1" || net.HardwareAddr(ll).String() != mac.String() {
+		t.Errorf("attributes dst %v lladdr %v", dst, ll)
+	}
+	// Unpinning names only the address.
+	b, _ = neighMsg(7, netip.MustParseAddr("192.168.1.1"), nil, 0)
+	if len(b) != ndmsgLen+8 {
+		t.Errorf("delete message is %d bytes, want the header and the address", len(b))
+	}
+	if err := PinNeighbor("lo", netip.MustParseAddr("2001:db8::1"), mac); err == nil {
+		t.Error("IPv6 pin accepted")
+	}
+}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/ascension-association/FLTR-appliance/internal/api"
 	"github.com/ascension-association/FLTR-appliance/internal/atomicfile"
+	"github.com/ascension-association/FLTR-appliance/internal/network"
 )
 
 // Protection states, as GET /status reports them (see api.Protection).
@@ -81,6 +82,34 @@ func (p *protection) state() string {
 
 // eventOneWay is a device found with one-way traffic (see oneWay).
 const eventOneWay = "one_way"
+
+// network turns what network protection reports about the home network
+// into an event. It restarts now and then and reports the same again, so
+// an event already there with the same message is kept as it is, not
+// repeated.
+func (p *protection) network(e network.NetEvent) {
+	var msg string
+	switch e.Kind {
+	case network.EventSteerConflict:
+		msg = "Another device on your home network (" + e.MAC + ") is also redirecting devices' traffic through itself, the way FLTR does: " +
+			"perhaps another filtering box or parental-control device, or a router or extender feature. " +
+			"FLTR leaves that device alone and keeps protecting the others, but devices it steers may go around FLTR. " +
+			"Turn off the other device's filtering, or connect FLTR between your router and your devices."
+	case network.EventLargeNetwork:
+		if e.Full {
+			msg = fmt.Sprintf("FLTR is protecting %d devices, the most it can. Devices that join beyond that aren't protected.", e.Hosts)
+			break
+		}
+		msg = fmt.Sprintf("Your home network (%s) has %d addresses, more than FLTR searches for devices. "+
+			"FLTR protects each device once it joins the network or reconnects, so some may go unprotected until then. "+
+			"Setting your router's network to 255.255.255.0 (254 addresses), or connecting FLTR between your router and your devices, protects every device at once.",
+			e.Subnet, e.Hosts)
+	default:
+		log.Printf("network protection reported an unknown event %q", e.Kind)
+		return
+	}
+	p.update(e.Kind, func(old api.Event) bool { return old.Message == msg }, func(ev *api.Event) { ev.Message = msg })
+}
 
 // setSteer6 records that network protection steers IPv6 too when steering
 // (network -steer6), so ipv6's device count is then the devices that get
