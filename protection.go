@@ -48,7 +48,7 @@ var protMessages = map[string]string{
 const (
 	maxEvents = 50
 	// aliveEvery is how often the heartbeat file is rewritten, and
-	// offlineMin how long a gap in it must be to report the box was off:
+	// offlineMin how long a gap in it must be to report the appliance was off:
 	// longer than a restart for an update takes.
 	aliveEvery = time.Minute
 	offlineMin = 5 * time.Minute
@@ -56,7 +56,7 @@ const (
 
 // protection keeps what network protection covers, and the events worth
 // telling the parent about, for the app API. With a directory, events
-// survive restarts, and a heartbeat file there shows how long the box was
+// survive restarts, and a heartbeat file there shows how long the appliance was
 // off or unplugged.
 type protection struct {
 	dir string // "" keeps everything in memory
@@ -69,7 +69,7 @@ type protection struct {
 	placed    bool      // network protection has run somewhere since start
 	aliveAt   time.Time // when the heartbeat was last written
 	offSince  time.Time // the heartbeat from before this start, until checked
-	routerMsg bool      // a router_side event was sent and the box hasn't been in bridge mode since
+	routerMsg bool      // a router_side event was sent and the appliance hasn't been in bridge mode since
 	steer6    bool      // network protection steers IPv6 too (-steer6); see ipv6
 }
 
@@ -181,7 +181,7 @@ func (p *protection) set(state string) {
 }
 
 // routerSide records that both ports are in use while devices are
-// connected straight to the router, once until the box is next in bridge
+// connected straight to the router, once until the appliance is next in bridge
 // mode.
 func (p *protection) routerSide(s bridgeState) {
 	p.mu.Lock()
@@ -206,7 +206,7 @@ func (p *protection) request(message, requestID string) {
 
 // ipv6 records whether the router offers IPv6 (on), and how many devices
 // were seen using it: an event when that lets devices around FLTR, and when
-// it stops. In bridge mode it doesn't: IPv6 crosses the box and is filtered
+// it stops. In bridge mode it doesn't: IPv6 crosses the appliance and is filtered
 // like IPv4 (see the network -ipv6 flag). Whether it was last reported comes
 // from the saved events, so a restart doesn't repeat it.
 func (p *protection) ipv6(on bool, devices int) {
@@ -260,7 +260,7 @@ func (p *protection) notice(kind, message string) {
 }
 
 // heartbeat keeps the heartbeat file current, and on the first call after
-// a start, reports how long the box was off. A clock behind the last
+// a start, reports how long the appliance was off. A clock behind the last
 // heartbeat (not yet set after boot) defers both until it catches up.
 func (p *protection) heartbeat() {
 	if p.dir == "" {

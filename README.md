@@ -19,8 +19,8 @@ day, measured in active minutes and shared by a user's devices. See
 [Daily allowances](#daily-allowances).
 
 FLTR also provides **network protection**: safe-search DNS and malware, VPN
-and country blocking. On a box with one network interface next to your
-existing router, it steers the LAN's traffic through the box, so FLTR can
+and country blocking. On an appliance with one network interface next to your
+existing router, it steers the LAN's traffic through the appliance, so FLTR can
 filter it. See [Network protection](#network-protection).
 
 **Important:** FLTR is a _network packet inspection appliance_, not a _router_ —
@@ -214,30 +214,30 @@ On the NanoPi R76S, the RST button resets FLTR to factory settings:
 
 FLTR then forgets every paired app, its people, rules, names and allowed
 sites (`/data/api`), the allowance use (`/data/state.json`) and the block
-log, and starts as a new box. The first app to tap **Find my FLTR box**
+log, and starts as a new appliance. The first app to tap **Find my FLTR appliance**
 pairs with it.
 
 Before that, SYS is on steadily for a moment at power-on, blinks slowly
-while the box starts, then blinks quickly for 5 seconds once FLTR sees the
+while the appliance starts, then blinks quickly for 5 seconds once FLTR sees the
 button: quick blinking means "keep holding". It is off for 4 seconds while
 FLTR resets, then blinks slowly again. The reset happens as soon as the
 4 seconds start, so letting go any time after SYS goes dark is fine.
 Letting go while it is still blinking cancels the reset, and pressing RST
-while the box is running does nothing. FLTR only checks the button as it
+while the appliance is running does nothing. FLTR only checks the button as it
 starts, so a long press can't be an accident. The reset leaves alone the
-box's Ramekin identity and updates, and the settings given with `ramekin
+appliance's Ramekin identity and updates, and the settings given with `ramekin
 device set` (`FLTR_ARGS`, `FLTR_RULES`, `TZ`); `ramekin device release`
 resets those. `GET /api/v1/status` reports the last reset as `last_reset`.
 `-reset-button=false` turns the button off.
 
 FLTR logs `reset: RST button held at start` when it sees the button. The
-reset happens before the box has set its clock after the power cut, so
+reset happens before the appliance has set its clock after the power cut, so
 `last_reset` appears once the clock is set, with the time of the reset.
 
 The power LED is driven through Ramekin: firmware with ramekind v0.3.15 or
 later (r76s firmware 1.0.18 or later) lets apps light the board's LEDs, so
 it needs no setting. On older firmware, the reset works without the LED,
-unless the box has the board's LEDs bound writable into the container:
+unless the appliance has the board's LEDs bound writable into the container:
 
 ```sh
 ramekin device set fltr \
@@ -245,7 +245,7 @@ ramekin device set fltr \
   --apply
 ```
 
-Only set that bind on R76S boxes: Ramekin won't start the app if the path
+Only set that bind on R76S appliances: Ramekin won't start the app if the path
 doesn't exist on the board. FLTR logs which way it lights the LED
 (`reset: showing progress on LED red:power (Ramekin agent)`).
 
@@ -389,7 +389,7 @@ Ramekin credentials, which already allow replacing its software; to keep the
 QR code out of the log after pairing, set `FLTR_ARGS=-log-pairing=never`.
 
 Setting up doesn't need the log at all: until an app has paired, the app's
-**Find my FLTR box** button finds FLTR on the home Wi-Fi and pairs without
+**Find my FLTR appliance** button finds FLTR on the home Wi-Fi and pairs without
 the QR code. After the first app pairs (either way), this stops, and only a
 new token from `-unpair` opens it again. During setup, any device on the home
 network could pair first. If that worries you, set `-auto-pair=false`.
@@ -431,7 +431,7 @@ itself on the home network:
   it over plain HTTP from the device that announced it, and from no other
   address.
 
-All of this stays on the box; FLTR contacts nothing outside the home network
+All of this stays on the appliance; FLTR contacts nothing outside the home network
 for it. It is kept in memory only, and `-device-info=false` turns off
 everything but the MAC address manufacturer. `GET /api/v1/devices` returns
 it (see [docs/API.md](docs/API.md#get-apiv1devices)), and FLTR's page uses
@@ -439,7 +439,7 @@ a device's own name for a device that hasn't been given one.
 
 ## FLTR's page
 
-Anyone on the home network can open **http://my.fltr.us** (or the box's
+Anyone on the home network can open **http://my.fltr.us** (or the appliance's
 address) to see what FLTR does for the device they're using:
 
 - whether network protection is active, how long FLTR has been running and
@@ -473,7 +473,7 @@ A device a parent blocked in the app (no internet at all, see
 which says it's blocked.
 
 The page is HTTP on port 80 (`-page`), and HTTPS on port 443
-(`-page-tls`) once the box has the certificate for `my.fltr.us` (below).
+(`-page-tls`) once the appliance has the certificate for `my.fltr.us` (below).
 It's part of the app API, so `-api=off` turns it off too. It's for the home network only, and shows each
 device only its own blocks and requests, nothing about other devices,
 people or pairing. Since another site could try to use it through a
@@ -483,33 +483,33 @@ checks their origin, and sends a strict content security policy. A device
 can make 10 requests a day, one pending per site.
 
 `my.fltr.us` is the name to give people. Network protection's resolver
-answers it with the box's address for every device whose DNS goes through
+answers it with the appliance's address for every device whose DNS goes through
 FLTR, which includes every steered or bridged device, whatever DNS server
 it's set to use. Because `.us` is a real top-level domain, browsers open
 `my.fltr.us` typed on its own instead of searching for it.
 
 Browsers try HTTPS first, and strict ones (Brave, Vanadium, Chrome with
 "Always use secure connections") warn before, or refuse, an HTTP-only page.
-So the box serves `https://my.fltr.us` with a publicly trusted certificate,
+So the appliance serves `https://my.fltr.us` with a publicly trusted certificate,
 for that name alone. The
 [`page-cert` workflow](.github/workflows/page-cert.yml) gets one from
 Let's Encrypt every couple of months (proving the domain through DreamHost's
 DNS API), with a fresh key each time, and publishes it on the `page-cert`
-branch with the key encrypted to `keys/page-cert.recipient`. Boxes fetch it
+branch with the key encrypted to `keys/page-cert.recipient`. Appliances fetch it
 at start and every 12 hours, decrypt the key with
 `/etc/fltr/page-cert.agekey` (built into the image from
 `keys/page-cert.agekey`, which isn't in git: releases are encrypted, so only
-boxes have it), and take it only if it's trusted for `my.fltr.us`, current,
+appliances have it), and take it only if it's trusted for `my.fltr.us`, current,
 matches its key and is newer than theirs. The last good one is kept in the
-API directory and served while GitHub can't be reached. Until a box has one
+API directory and served while GitHub can't be reached. Until an appliance has one
 (or with `-page-cert=""`), port 443 fails the handshake and browsers fall
-back to HTTP. Every box holds the key, so someone with a box could
+back to HTTP. Every appliance holds the key, so someone with an appliance could
 impersonate `my.fltr.us` on a network they're on; if a key ever gets out,
-run the workflow by hand with *force* and boxes take the new certificate
+run the workflow by hand with *force* and appliances take the new certificate
 within 12 hours.
 
 A device whose DNS doesn't go through FLTR (another network, mobile data,
-a VPN, Private DNS or a browser's secure DNS, or a box that's off) gets
+a VPN, Private DNS or a browser's secure DNS, or an appliance that's off) gets
 the public `my.fltr.us` instead: a page saying the network isn't
 protected by FLTR, and what to check. Its source is
 [`subdomain/my/index.html`](https://github.com/ascension-association/FLTR-website/blob/main/subdomain/my/index.html)
@@ -517,8 +517,8 @@ in the FLTR-website repository. That site serves HTTPS too (DreamHost's
 own certificate), but must stay reachable over plain HTTP: no redirect from
 HTTP to HTTPS and no HSTS on `my.fltr.us`, nor HSTS with
 `includeSubDomains` on `fltr.us`. Browsers remember both, and would then
-insist on HTTPS for `my.fltr.us` at home, where a box that has no
-certificate yet (or an older box) serves only HTTP.
+insist on HTTPS for `my.fltr.us` at home, where an appliance that has no
+certificate yet (or an older appliance) serves only HTTP.
 
 The page also answers to `fltr.home`, `fltr.internal` (ICANN reserved
 `.internal` for private networks) and `fltr.local`, which FLTR also
@@ -539,21 +539,21 @@ name).
 
 ## Network protection
 
-FLTR runs on a box with one network interface next to the existing router,
+FLTR runs on an appliance with one network interface next to the existing router,
 which it requires. There, FLTR's network protection uses ARP to steer the
-LAN's traffic through the box for inspection, passes it on to the router,
+LAN's traffic through the appliance for inspection, passes it on to the router,
 and FLTR filters that traffic as it passes through. Network protection also answers the LAN's DNS with
 safe search and blocklists, and blocks malware, VPNs, encrypted DNS and some
-countries. On a box with two ports, FLTR can instead sit in the wire between
+countries. On an appliance with two ports, FLTR can instead sit in the wire between
 the router and the LAN, with no ARP steering (see [Bridge mode](#bridge-mode)).
 
 - **When it starts.** With `-network=auto` (the default), FLTR starts
-  network protection once the box has had one routable interface, with the
+  network protection once the appliance has had one routable interface, with the
   default gateway, on two checks 15 seconds apart. In bridge mode, it starts
-  the same way on the bridge, without steering, and restarts whenever the box
-  moves in or out of bridge mode. On a box with more than
-  one routable interface, it never starts. Such a box can look like a
-  one-interface box briefly at boot, and steering there would redirect the
+  the same way on the bridge, without steering, and restarts whenever the appliance
+  moves in or out of bridge mode. On an appliance with more than
+  one routable interface, it never starts. Such an appliance can look like a
+  one-interface appliance briefly at boot, and steering there would redirect the
   uplink's network instead of the LAN.
   `-network=on` starts it regardless, and `-network=off` never does.
 - **Settings.** `-network-args` passes options to network protection,
@@ -581,15 +581,15 @@ Filtering and network protection work together:
 - **They strengthen each other.** Network protection blocks Encrypted Client
   Hello, which would hide the host name FLTR needs, and blocks VPNs and
   encrypted DNS that could get around it.
-- **The app API still works.** On a box whose only interface carries the
+- **The app API still works.** On an appliance whose only interface carries the
   default route, that interface's subnet counts as the home network.
 - **Only steered devices are filtered.** Traffic that doesn't pass through
-  the box never reaches FLTR.
+  the appliance never reaches FLTR.
 - **The app hears about changes.** `GET /status` reports whether network
   protection is steering, in bridge mode or not protecting, how many devices
   FLTR saw traffic from in the last 15 minutes, and events such as a mode
   change, both ports in use while devices are on the router's side, or the
-  box having been off or unplugged (from a heartbeat file in `-api-dir`,
+  appliance having been off or unplugged (from a heartbeat file in `-api-dir`,
   rewritten every minute; gaps under 5 minutes, such as a restart for an
   update, aren't reported). See [the API](docs/API.md#get-apiv1status).
 - **Failing closed covers the whole LAN.** Every steered device's traffic
@@ -621,7 +621,7 @@ network. Most home routers allow that, but some setups don't:
   through itself both ways (`one_way` events), but turning acceleration off
   avoids it.
 - **Another device that steers traffic.** Another filtering or
-  parental-control box (Circle, Firewalla, or a second FLTR), or a router
+  parental-control device (Circle, Firewalla, or a second FLTR), or a router
   feature that does the same. Two of them fight over the same devices.
   When FLTR hears another device claim the router's address while the
   router still answers, it stops steering that device, fixes its own entry
@@ -638,7 +638,7 @@ between the router and the devices, nothing needs steering.
 ### Bridge mode
 
 On the NanoPi R76S, the firmware puts both ethernet ports in a bridge,
-`br0`, which has the box's address (from the router's DHCP) and `eth0`'s
+`br0`, which has the appliance's address (from the router's DHCP) and `eth0`'s
 MAC address. Spanning tree is on, so plugging both ports into the same switch
 doesn't create a loop.
 
@@ -646,25 +646,25 @@ doesn't create a loop.
   interface, and network protection steers the LAN with ARP as usual.
 - **Two cables**: connect one port to a LAN port on the router, and the other
   to the switch or access point the household's devices use. All of their
-  traffic then crosses the box, with no ARP steering. FLTR logs
+  traffic then crosses the appliance, with no ARP steering. FLTR logs
   `bridge mode: br0 bridges eth0 and eth1, with the router alone on eth0`,
   and network protection restarts with `-steer=false`. It still answers DNS
   with safe search and blocklists, and keeps the IP, VPN and encrypted-DNS
   blocking, since those rules see bridged traffic too. Unplugging a cable
   switches back to ARP steering within about 30 seconds.
 - **Two cables, but devices on the router's side**: a second cable alone
-  doesn't mean the box sits in the wire. A laptop plugged into the spare
+  doesn't mean the appliance sits in the wire. A laptop plugged into the spare
   port while the household stays on the router would otherwise end steering
   and leave everyone but that laptop unfiltered. So FLTR uses bridge mode
   only while the bridge's forwarding table shows nothing but the router on
   the router's port. If it sees any other device there (wired to the router,
   or on the router's Wi-Fi), it keeps steering every device, on both ports,
   and logs `br0 bridges eth0 and eth1, but devices are connected on the
-  router's side (eth0)`. A device seen there keeps the box steering for a
+  router's side (eth0)`. A device seen there keeps the appliance steering for a
   day after it was last seen, since a quiet device ages out of the table in
   minutes but could still talk to the router directly when it wakes. A
-  device that shows up behind the box (on the other port) stops counting
-  at once. If the box can't tell which port the router is on, it asks the
+  device that shows up behind the appliance (on the other port) stops counting
+  at once. If the appliance can't tell which port the router is on, it asks the
   router (one ARP request), and steers until it knows.
 - **Changing modes**: network protection's resolver answers DNS again
   within seconds of the restart. Its blocklists take a minute or more to
@@ -672,18 +672,18 @@ doesn't create a loop.
   `-block`, still with safe search. In ARP steering, it waits for the
   blocklists before it steers anyone, so devices use the router meanwhile.
 
-Don't connect the box to the ISP's modem. The box needs its own address,
+Don't connect the appliance to the ISP's modem. The appliance needs its own address,
 and devices behind the router all reach the modem from one address, so
 per-device rules would stop working. Devices that connect to the router
-directly, including over the router's own Wi-Fi, keep the box steering (see
+directly, including over the router's own Wi-Fi, keep the appliance steering (see
 above), which protects them but gives up bridge mode. Turn the router's
-Wi-Fi off, or put an access point behind the box, to keep bridge mode.
+Wi-Fi off, or put an access point behind the appliance, to keep bridge mode.
 
 Bridged traffic reaches FLTR's rules only through the kernel's bridge
 netfilter (`CONFIG_BRIDGE_NETFILTER`). In bridge mode, FLTR
 turns on `net.bridge.bridge-nf-call-iptables` and `-ip6tables`, and
 checks that they took effect. If it can't, FLTR refuses to run, and its
-health check fails, because the box would otherwise pass that traffic
+health check fails, because the appliance would otherwise pass that traffic
 unfiltered while looking healthy. Unlike FLTR being down in queue mode,
 that would not fail closed.
 
@@ -705,7 +705,7 @@ are gone.
 
 Parents can choose from the app (FLTR tab, "What FLTR manages"): a list set
 there is kept in `settings.json` and replaces `-protocols` until it is reset
-to the box's default in the app. `-protocols` is the default.
+to the appliance's default in the app. `-protocols` is the default.
 
 `-protocols` takes a comma-separated list of nDPI protocol names, and
 `category:NAME` for every protocol in a category. The default is
@@ -809,13 +809,13 @@ Pass flags through `FLTR_ARGS` (or the `%runscript` in `fltr.def`).
 | `-unpair` | | Replace the API token, unpairing every app, once per distinct value |
 | `-auto-pair` | `true` | Until an app has paired, let the first app on the home network pair without the QR code |
 | `-page` | `:80` | Address of [FLTR's page](#fltrs-page) for everyone on the home network (with the app API); `""` for none |
-| `-page-tls` | `:443` | Address of FLTR's page over HTTPS, once the box has the certificate for `my.fltr.us`; `""` for none |
+| `-page-tls` | `:443` | Address of FLTR's page over HTTPS, once the appliance has the certificate for `my.fltr.us`; `""` for none |
 | `-page-cert` | the `page-cert` branch | URL the certificate for `my.fltr.us` and its encrypted key are published under; `""` for none (the page is HTTP only) |
 | `-page-name` | `my.fltr.us,fltr.home,fltr.internal,fltr.local` | Names FLTR's page answers to, comma-separated, the first being the one to tell people; `.local` names are announced with multicast DNS |
-| `-reset-button` | `true` | [Factory reset](#factory-reset) when the RST button is held while the box powers on |
+| `-reset-button` | `true` | [Factory reset](#factory-reset) when the RST button is held while the appliance powers on |
 | `-device-info` | `true` | [Learn what devices are](#what-fltr-learns-about-devices) from their DHCP, mDNS and SSDP/UPnP announcements |
 | `-log-pairing` | `new` (`always`*) | When to log the pairing QR code: `new` (when the token is created), `always` or `never` |
-| `-network` | `auto` | Run [network protection](#network-protection): `auto` (only on a one-interface box next to the router), `on` or `off` |
+| `-network` | `auto` | Run [network protection](#network-protection): `auto` (only on a one-interface appliance next to the router), `on` or `off` |
 | `-network-args` | | Options for network protection, separated by spaces |
 | `-allowance` | `0` | Daily allowance for rules and users without `allow=`; 0 means always blocked |
 | `-state` | `/data/state.json`* | File where allowance use is kept across restarts |
@@ -953,7 +953,7 @@ back to devices, around ARP steering (its fast path or ARP protection): FLTR
 must notice within a few minutes and masquerade the device's IPv4, so its
 replies come back through FLTR and its connections are filtered again.
 
-`scripts/netns-damaged-state-test.sh` replays a box rebooted soon after a
+`scripts/netns-damaged-state-test.sh` replays an appliance rebooted soon after a
 factory reset, with every file FLTR saved since then back empty. FLTR must
 still start and filter, replace its token and certificate (pairing opens, as
 after a reset), and keep the new ones at the next start. FLTR syncs each file
@@ -983,7 +983,7 @@ of older releases, or a failing disk, can still come back like that.
   straight with the router is named from mDNS or UPnP only. A device on a
   different subnet (behind another router) isn't heard at all.
 - **Some networks can't be steered.** Extenders that rewrite MAC
-  addresses, client isolation, guest networks and another steering box
+  addresses, client isolation, guest networks and another steering device
   keep devices out of reach, or partly so (see
   [Router compatibility](#router-compatibility)). Excluded devices aren't
   protected.

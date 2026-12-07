@@ -12,7 +12,7 @@ import (
 	"github.com/ascension-association/FLTR-appliance/internal/network"
 )
 
-// oneArmedCheck is how long the box must keep looking like it sits next
+// oneArmedCheck is how long the appliance must keep looking like it sits next
 // to the router (or in the wire, bridging) before -network=auto starts
 // network protection there. A router can look one-armed briefly at boot,
 // before its LAN interface has an address, and network protection there
@@ -24,8 +24,8 @@ var oneArmedCheck = 15 * time.Second
 const stuckChecks = 4
 
 // place is where network protection runs: on which interface, and whether
-// it steers the LAN's traffic there with ARP (a one-interface box) or finds
-// it already crossing the box (bridge mode).
+// it steers the LAN's traffic there with ARP (a one-interface appliance) or finds
+// it already crossing the appliance (bridge mode).
 type place struct {
 	iface string
 	steer bool
@@ -33,7 +33,7 @@ type place struct {
 
 func (p place) String() string {
 	if p.steer {
-		return "one-interface box on " + p.iface
+		return "one-interface appliance on " + p.iface
 	}
 	return "bridge mode on " + p.iface
 }
@@ -53,10 +53,10 @@ func currentPlace(t *topology) func() (place, bool) {
 }
 
 // superviseNetwork runs network protection until ctx ends. With auto, it
-// first waits until this box is a one-interface box next to the router or a
+// first waits until this appliance is a one-interface appliance next to the router or a
 // bridge in the wire (according to t), runs it there (on that interface
 // unless args name one, without ARP steering when bridging), and restarts it
-// when the box moves from one to the other: a second cable plugged in, or
+// when the appliance moves from one to the other: a second cable plugged in, or
 // one pulled. report, if set, is told what runs: protSteering, protBridge,
 // protWaiting while it can't start, or protManual without auto. blocks, if
 // set, receives the DNS lookups it blocks, and events what it reports about
@@ -108,7 +108,7 @@ func superviseNetwork(ctx context.Context, auto bool, args []string, t *topology
 		}
 		select {
 		case np := <-moved:
-			log.Printf("network protection: the box changed from %s to %s; restarting it", p, np)
+			log.Printf("network protection: the appliance changed from %s to %s; restarting it", p, np)
 		default:
 		}
 	}
@@ -132,7 +132,7 @@ func runNetwork(ctx context.Context, exe string, args []string, blocks func(netw
 // waitPlace returns where network protection belongs once two checks
 // oneArmedCheck apart agree, or false if ctx ends first. It calls stuck, if
 // set, once stuckChecks checks in a row have found nowhere it belongs:
-// longer than a box takes to get its address at boot.
+// longer than an appliance takes to get its address at boot.
 func waitPlace(ctx context.Context, cur func() (place, bool), stuck func()) (place, bool) {
 	logged := false
 	misses := 0
@@ -150,7 +150,7 @@ func waitPlace(ctx context.Context, cur func() (place, bool), stuck func()) (pla
 				stuck()
 			}
 			if !logged {
-				log.Printf("network protection not started: this box doesn't look like a one-interface box next to the router, or a bridge between the router and the LAN (-network=on starts it anyway)")
+				log.Printf("network protection not started: this appliance doesn't look like a one-interface appliance next to the router, or a bridge between the router and the LAN (-network=on starts it anyway)")
 				logged = true
 			}
 		}
@@ -160,7 +160,7 @@ func waitPlace(ctx context.Context, cur func() (place, bool), stuck func()) (pla
 	}
 }
 
-// waitMove returns once the box has been somewhere other than p (and
+// waitMove returns once the appliance has been somewhere other than p (and
 // somewhere network protection belongs) on two checks in a row. Losing its
 // place entirely, for example while the default route is briefly gone, isn't
 // a move: network protection keeps running.

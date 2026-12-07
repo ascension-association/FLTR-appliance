@@ -21,7 +21,7 @@ func TestBlockReporter(t *testing.T) {
 	r.report(filter.Block{Client: kid, Name: "bet.example", List: gambling, Entry: "bet.example"}) // same entry: repeat
 	r.report(filter.Block{Client: netip.MustParseAddr("192.168.1.11"), Name: "bet.example", List: gambling, Entry: "bet.example"})
 	r.report(filter.Block{Client: kid, Name: "ads.example", List: "https://small.oisd.nl/", Entry: "ads.example"}) // quiet
-	r.report(filter.Block{Client: netip.MustParseAddr("127.0.0.1"), Name: "bet.example", List: gambling})          // the box itself
+	r.report(filter.Block{Client: netip.MustParseAddr("127.0.0.1"), Name: "bet.example", List: gambling})          // the appliance itself
 	now = now.Add(blockRepeat)
 	r.report(filter.Block{Client: kid, Name: "bet.example", List: gambling, Entry: "bet.example"})
 

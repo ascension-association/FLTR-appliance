@@ -63,7 +63,7 @@ type Steerer struct {
 	// itself (see Known).
 	Seen func(ip netip.Addr, mac net.HardwareAddr)
 	// Rival, if set, is told about each device found claiming the
-	// gateway's address while the gateway still answers: another box
+	// gateway's address while the gateway still answers: another device
 	// steering traffic the way this one does (see fromGateway).
 	Rival func(mac net.HardwareAddr)
 	// Full, if set, is told once that a client wasn't steered because
@@ -352,7 +352,7 @@ func (s *Steerer) handle(p *arp.Packet) {
 
 // fromGateway handles an ARP packet that claims the gateway's address from
 // mac. From the gateway's own MAC, it shows the gateway is still there. From
-// another MAC, it's either a new router or a rival: another box steering
+// another MAC, it's either a new router or a rival: another device steering
 // traffic the way this one does, which claims the gateway's address to the
 // devices it steers, this host included if it steers everything.
 //

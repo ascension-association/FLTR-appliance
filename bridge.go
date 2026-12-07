@@ -17,7 +17,7 @@ import (
 	"github.com/mdlayher/arp"
 )
 
-// Bridge mode: the box sits in the wire between the router and the LAN, with
+// Bridge mode: the appliance sits in the wire between the router and the LAN, with
 // both ports in a Linux bridge (br0) that carries its own address. Bridged
 // frames skip the IP stack, so fltr's forward chain sees them only through
 // br_netfilter (CONFIG_BRIDGE_NETFILTER), with these sysctls on.
@@ -27,19 +27,19 @@ const bridgeSysctlDir = "/proc/sys/net/bridge"
 var bridgeSysctls = []string{"bridge-nf-call-iptables", "bridge-nf-call-ip6tables"}
 
 // routerSideHold is how long a device seen on the router's side of the
-// bridge keeps the box steering. A device there that goes quiet ages out of
+// bridge keeps the appliance steering. A device there that goes quiet ages out of
 // the bridge's table in about five minutes, but its traffic could still go
 // straight to the router once it wakes; it's dropped sooner if it shows up on
 // another port.
 const routerSideHold = 24 * time.Hour
 
-// bridgeState is where the box sits when its uplink is a bridge.
+// bridgeState is where the appliance sits when its uplink is a bridge.
 type bridgeState struct {
 	netinfo.Bridge          // Name is "" when the uplink isn't a bridge
 	RouterPort     string   // the port the router was learned on, "" if unknown
 	RouterSide     []string // MACs of other devices seen on RouterPort within routerSideHold
 	// InWire is bridge mode: two ports linked, and the router alone on its
-	// side, so every device's traffic crosses the box without steering.
+	// side, so every device's traffic crosses the appliance without steering.
 	InWire bool
 }
 
@@ -47,7 +47,7 @@ type bridgeState struct {
 // linked ports don't make bridge mode on their own: a device plugged into
 // the second port while the household stays connected to the router would
 // then stop steering and leave everyone but that device unprotected. So the
-// box counts as in the wire only while nothing but the router is on the
+// appliance counts as in the wire only while nothing but the router is on the
 // router's side; otherwise it keeps steering every device, including those
 // on the second port.
 type topology struct {
@@ -71,7 +71,7 @@ func newTopology() *topology {
 	}
 }
 
-// state reports where the box sits now.
+// state reports where the appliance sits now.
 func (t *topology) state() bridgeState {
 	b, gw, ok := t.uplink()
 	if !ok {
@@ -100,7 +100,7 @@ func (t *topology) state() bridgeState {
 			case l.Port == s.RouterPort:
 				t.routerSide[mac] = now
 			default:
-				delete(t.routerSide, mac) // moved behind the box
+				delete(t.routerSide, mac) // moved behind the appliance
 			}
 		}
 	}
@@ -118,7 +118,7 @@ func (t *topology) state() bridgeState {
 
 // locateRouter returns the router's MAC and the bridge's learned devices,
 // asking the router for its MAC if the bridge doesn't know its port: after
-// a quiet spell, or before the box has talked to it.
+// a quiet spell, or before the appliance has talked to it.
 func (t *topology) locateRouter(b netinfo.Bridge, gw netip.Addr) (net.HardwareAddr, []netinfo.Learned) {
 	var mac net.HardwareAddr
 	var learned []netinfo.Learned
@@ -191,14 +191,14 @@ func setBridgeFilter(dir string, on bool) error {
 	return nil
 }
 
-// bridgeWatch keeps bridged traffic visible to fltr and logs when the box
+// bridgeWatch keeps bridged traffic visible to fltr and logs when the appliance
 // moves in or out of bridge mode (a second cable plugged in or pulled).
 type bridgeWatch struct {
 	dir   string             // bridge sysctls; bridgeSysctlDir
 	state func() bridgeState // topology.state
 	logf  func(format string, args ...any)
 	// routerSide, if set, is called when both ports become linked while
-	// devices are on the router's side, so the box keeps steering.
+	// devices are on the router's side, so the appliance keeps steering.
 	routerSide func(s bridgeState)
 	last       string // last state logged
 }
@@ -231,9 +231,9 @@ func (w *bridgeWatch) check() error {
 		if s.RouterPort != "" {
 			why = "devices are connected on the router's side (" + s.RouterPort + ")"
 		}
-		msg = fmt.Sprintf("%s bridges %s, but %s, so it works like a one-interface box and steers every device", s.Name, linked, why)
+		msg = fmt.Sprintf("%s bridges %s, but %s, so it works like a one-interface appliance and steers every device", s.Name, linked, why)
 	default:
-		msg = fmt.Sprintf("%s has %d of its ports linked, so it works like a one-interface box; plug in a second cable for bridge mode", s.Name, len(s.Linked))
+		msg = fmt.Sprintf("%s has %d of its ports linked, so it works like a one-interface appliance; plug in a second cable for bridge mode", s.Name, len(s.Linked))
 	}
 	if s.Name != "" && !s.InWire && err != nil {
 		msg += fmt.Sprintf("; turning off bridge filtering failed, so steered traffic may be lost: %v", err)

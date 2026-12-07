@@ -1,6 +1,6 @@
 // Package mdns answers multicast DNS (RFC 6762) queries for one name, so
 // devices on the home network can open FLTR's page at http://fltr.local
-// without knowing the box's address. Phones, tablets and computers resolve
+// without knowing the appliance's address. Phones, tablets and computers resolve
 // .local names this way on their own. (http://my.fltr.us, the name FLTR tells
 // people to use, is answered by network protection's resolver instead.)
 package mdns

@@ -20,7 +20,7 @@ import (
 // unchanged to the upstream resolver.
 //
 // This is the standard, provider-supported mechanism — the same records a
-// school or a parental-control box hands out. It does not inspect, log, or
+// school or a parental-control device hands out. It does not inspect, log, or
 // alter any other traffic.
 type SafeSearch struct {
 	upstreams  []string // tried in order; later entries are failover

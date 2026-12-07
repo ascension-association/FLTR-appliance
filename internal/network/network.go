@@ -49,7 +49,7 @@ func Main(args []string) {
 	iface := flag.String("i", "eth0", "LAN interface")
 	gw := flag.String("gw", "auto", `existing gateway/router IP, or "auto" to detect the default route`)
 	targetsCSV := flag.String("targets", "all", `comma-separated client IPs to manage, or "all" to steer every LAN host, including ones that join later`)
-	steerOn := flag.Bool("steer", true, "steer clients' traffic through this host with targeted ARP; false in bridge mode, where it already crosses the box (DNS and IP blocking still apply)")
+	steerOn := flag.Bool("steer", true, "steer clients' traffic through this host with targeted ARP; false in bridge mode, where it already crosses the appliance (DNS and IP blocking still apply)")
 	excludeCSV := flag.String("exclude", "", "comma-separated IP or MAC addresses of devices never steered, such as Wi-Fi extenders and access points or another router or filter (added to the app's list in -settings-file); they aren't protected")
 	rescan := flag.Duration("rescan", 10*time.Minute, `with -targets=all, how often to scan the LAN for hosts that joined without being noticed (0 disables; new hosts are also picked up as they announce themselves)`)
 	dnsAddr := flag.String("dns", ":53", `address for the safe-search DNS resolver, or "" to disable`)
@@ -81,7 +81,7 @@ func Main(args []string) {
 	localName := flag.String("local-name", "", `answer these comma-separated names (e.g. "my.fltr.us,fltr.home") with this host's address, for FLTR's page`)
 	checkCSV := flag.String("check", "", "comma-separated domains or IPs: report whether the configured lists block each one and which lists include it, then exit (no steering)")
 	flag.Parse(args)
-	// IPv6 steering makes IPv6 cross this box when steering, as it does in
+	// IPv6 steering makes IPv6 cross this appliance when steering, as it does in
 	// bridge mode, so -ipv6=auto allows it then too.
 	steerIPv6 := *steerOn && *steer6
 	allowIPv6 := ipv6.allowed(*steerOn && !steerIPv6)
@@ -333,7 +333,7 @@ func Main(args []string) {
 	// brings IPv4 here and IPv6 would go around the filters, unless -steer6
 	// brings it here too. Disabling it on the host now also covers the DNS
 	// resolver and nft rules configured below. In bridge mode it crosses the
-	// box and is filtered like IPv4.
+	// appliance and is filtered like IPv4.
 	switch {
 	case steerIPv6:
 		log.Print("ipv6: steered through this host and filtered like IPv4 (-steer6)")
@@ -429,7 +429,7 @@ func Main(args []string) {
 	// normal resolution for the rest. It starts before the lists download, with
 	// safe search, the allowlist and the always-blocked domains, and DNS is
 	// redirected to it only once it answers. In bridge mode, clients' traffic
-	// already crosses the box, so a redirect before then would leave the whole
+	// already crosses the appliance, so a redirect before then would leave the whole
 	// LAN without DNS while the lists download (a minute or more).
 	var bl *filter.Blocklist
 	var ss *filter.SafeSearch

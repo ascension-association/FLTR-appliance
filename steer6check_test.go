@@ -53,7 +53,7 @@ func TestSteer6Check(t *testing.T) {
 		t.Errorf("aroundMAC disagrees with check")
 	}
 
-	// The device takes the box as its router: its IPv6 shows up.
+	// The device takes the appliance as its router: its IPv6 shows up.
 	conns = append(conns, conn("[2001:db8:1::11]:6000", "[2607:f8b0::1]:443"))
 	if got := at(steer6Grace + time.Minute); len(got) != 0 {
 		t.Errorf("after it was steered: %v", got)

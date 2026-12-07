@@ -21,7 +21,7 @@ import (
 
 const (
 	// pageCertName is the name the page's certificate is for: my.fltr.us
-	// only, never a wildcard, as every box holds its key.
+	// only, never a wildcard, as every appliance holds its key.
 	pageCertName = "my.fltr.us"
 	// pageCertBase is where .github/workflows/page-cert.yml publishes it.
 	pageCertBase = "https://raw.githubusercontent.com/ascension-association/FLTR-appliance/page-cert/"

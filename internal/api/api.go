@@ -51,10 +51,10 @@ type Status struct {
 	FailClosed bool      `json:"fail_closed"`
 	Protocols  []string  `json:"protocols"`
 	Started    time.Time `json:"started"`
-	// LastReset is when the box was last reset to factory settings with
+	// LastReset is when the appliance was last reset to factory settings with
 	// its RST button; left out if never.
 	LastReset time.Time `json:"last_reset,omitzero"`
-	// TimeZone is the box's timezone (IANA name, "UTC" when none was set),
+	// TimeZone is the appliance's timezone (IANA name, "UTC" when none was set),
 	// and TimeZoneSource where it came from: "app" (PUT /timezone), "box"
 	// (-timezone) or "default" (nothing set: UTC).
 	TimeZone       string `json:"timezone"`
@@ -68,7 +68,7 @@ type Status struct {
 }
 
 // OneWayDevice is a device whose replies the router sent straight back,
-// around the box, so FLTR routes its traffic through itself both ways.
+// around the appliance, so FLTR routes its traffic through itself both ways.
 type OneWayDevice struct {
 	IP    string    `json:"ip"`
 	MAC   string    `json:"mac,omitempty"`
@@ -79,7 +79,7 @@ type OneWayDevice struct {
 type Protection struct {
 	// State is "steering" (one cable: FLTR steers every device's traffic
 	// through itself), "bridge" (in the wire between the router and the
-	// devices), "waiting" (not protecting: the box doesn't look like it's
+	// devices), "waiting" (not protecting: the appliance doesn't look like it's
 	// next to the router), "starting", "off" (turned off) or "manual"
 	// (running with settings given to it).
 	State   string    `json:"state"`
@@ -92,7 +92,7 @@ type Protection struct {
 	// reach the internet around FLTR (see v6watch).
 	IPv6 *IPv6 `json:"ipv6,omitempty"`
 	// OneWay lists devices whose replies the router was sending straight
-	// back to them, around the box (its fast path or ARP protection
+	// back to them, around the appliance (its fast path or ARP protection
 	// ignoring ARP steering): FLTR now masquerades their IPv4, so replies
 	// come back through it, and port forwards on the router to them don't
 	// work while it lasts.
@@ -118,7 +118,7 @@ type IPv6Device struct {
 	LastSeen  time.Time `json:"last_seen"`
 }
 
-// Event is a change to the box's protection the parent should hear about.
+// Event is a change to the appliance's protection the parent should hear about.
 type Event struct {
 	ID      int64     `json:"id"` // increases with each event, across restarts
 	Time    time.Time `json:"time"`
@@ -183,21 +183,21 @@ type Config struct {
 	// (default: a HomeNet).
 	Home func(netip.Addr) bool
 	// Self, if set, reports whether an address or MAC address (either may
-	// be unset) is this box's own. The box isn't listed in GET /devices: it
+	// be unset) is this appliance's own. The appliance isn't listed in GET /devices: it
 	// isn't anyone's device, and parents would only wonder what it is.
 	Self func(netip.Addr, net.HardwareAddr) bool
 	Now  func() time.Time
 	// AutoPair lets the first app on the home network get the token from
 	// POST /pair, without the QR code, until an app has paired.
 	AutoPair bool
-	// Name is shown to apps looking for a box to pair with.
+	// Name is shown to apps looking for an appliance to pair with.
 	Name string
 	// DeviceInfo, if set, returns what a device said about itself on the
 	// home network (see devinfo), for GET /devices and FLTR's page.
 	DeviceInfo func(mac net.HardwareAddr, ip netip.Addr) devinfo.Info
 	// Catalog lists the protocols nDPI can detect, for GET /protocols.
 	Catalog []ProtocolInfo
-	// DefaultProtocols is the box's own protocol list (-protocols), in
+	// DefaultProtocols is the appliance's own protocol list (-protocols), in
 	// effect until the app sets one.
 	DefaultProtocols []string
 	// SetProtocols puts a protocol list (names, or "category:NAME") into
@@ -208,7 +208,7 @@ type Config struct {
 	Audit func(blocklog.Entry)
 	// History, if set, is the long-term history, for GET /history.
 	History *history.Log
-	// Location returns the box's timezone, for FLTR's page (default: UTC).
+	// Location returns the appliance's timezone, for FLTR's page (default: UTC).
 	Location func() *time.Location
 	// SetTimeZone puts a timezone into effect (an IANA name; "" goes back to
 	// -timezone), or returns why it can't.
@@ -448,7 +448,7 @@ func (s *Server) auth(next http.Handler) http.Handler {
 	})
 }
 
-// pairGet tells an app looking for a box whether it can pair without the
+// pairGet tells an app looking for an appliance whether it can pair without the
 // QR code.
 func (s *Server) pairGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"fltr": true, "name": s.cfg.Name, "open": s.PairOpen()})
@@ -574,7 +574,7 @@ type User struct {
 	Paused           bool         `json:"paused"`
 	Managed          bool         `json:"managed"` // has an entry in the settings file
 	Devices          []UserDevice `json:"devices"`
-	// Bedtime is when the user's devices get no internet at all (box time),
+	// Bedtime is when the user's devices get no internet at all (appliance time),
 	// if set; BedtimeNow whether it's bedtime now, and BedtimeEnds when it
 	// ends.
 	Bedtime     *settings.Bedtime `json:"bedtime,omitempty"`

@@ -69,7 +69,7 @@ type User struct {
 	AllowanceSeconds *int64   `json:"allowance_seconds"`
 	Devices          []Device `json:"devices"`
 	// Bedtime, if set, is when the user's devices get no internet at all,
-	// in the box's timezone.
+	// in the appliance's timezone.
 	Bedtime *Bedtime `json:"bedtime,omitempty"`
 	// PIN, if set, lets the user sign in a new device on FLTR's page: a
 	// salted hash of the 4 to 6 digits, never the digits (see HashPIN).

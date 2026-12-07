@@ -6,7 +6,7 @@ import (
 )
 
 // DisableIPv6OnHost turns off IPv6 on the appliance itself via sysctl, so the
-// box does not originate or accept IPv6. It is best-effort: on a kernel built
+// appliance does not originate or accept IPv6. It is best-effort: on a kernel built
 // without IPv6 the sysctl paths are absent and it returns nil.
 //
 // This hardens the appliance, but the lever that actually keeps steered

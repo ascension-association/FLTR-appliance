@@ -86,7 +86,7 @@ func firstIPv4(addrs []netip.Addr) netip.Addr {
 }
 
 // uplinkIface returns the interface carrying the IPv4 default route (the
-// home network, on a box next to the router or in the wire), or "".
+// home network, on an appliance next to the router or in the wire), or "".
 func uplinkIface() string {
 	for _, r := range netinfo.DefaultRoutes() {
 		if r.Gateway.Is4() {

@@ -85,7 +85,7 @@ func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
 	whose := map[netip.Addr][2]string{}
 	for _, c := range conns {
 		client, server := c.Client.Addr(), c.Server.Addr()
-		// Home devices' traffic to the internet only: not the box's own,
+		// Home devices' traffic to the internet only: not the appliance's own,
 		// nor between devices at home.
 		if own[client] || !b.home(client) || b.home(server) {
 			continue
@@ -142,7 +142,7 @@ func siteOf(host string) string {
 	return host
 }
 
-// ownAddrs returns the box's own addresses.
+// ownAddrs returns the appliance's own addresses.
 func ownAddrs() map[netip.Addr]bool {
 	own := map[netip.Addr]bool{}
 	addrs, err := net.InterfaceAddrs()

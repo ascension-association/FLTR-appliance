@@ -99,11 +99,11 @@ There is no pin to check before pairing, so the app trusts on first use. It
 takes the pin from the certificate of the connection that got the token, and
 pins it from then on.
 
-An app can find the box by trying `GET /api/v1/pair` on port 8443 at the
+An app can find the appliance by trying `GET /api/v1/pair` on port 8443 at the
 phone's gateway, then at the rest of the phone's subnet. The certificate
 check can't pass yet, so the app accepts any certificate for this probe and
 records its pin. It should then send the POST over a connection pinned to
-that pin, and ask the person to confirm the box first.
+that pin, and ask the person to confirm the appliance first.
 
 ## TLS: trust by pin
 
@@ -122,7 +122,7 @@ returns true. Never use a trust-all manager without the pin check. On
 Android 9 and later, HTTPS needs no network security config change.
 
 The certificate's key is P-384 (from FLTR 0.2.40; the NSA's December 2026
-advisory leaves P-256 off its approved list). A box with a P-256 certificate
+advisory leaves P-256 off its approved list). An appliance with a P-256 certificate
 from before replaces it when it starts, so apps must pair again.
 
 ## Requests
@@ -207,11 +207,11 @@ from before replaces it when it starts, so apps must pair again.
 
 `version` is fltr's release (missing before 0.2.25).
 
-`last_reset` is when the box was last reset to factory settings with its
+`last_reset` is when the appliance was last reset to factory settings with its
 RST button (see [Factory reset](../README.md#factory-reset)). It is
 missing if it never was, and for the first moments after a reset, until
-the box has set its clock. An app that pairs with a box that was set up
-before can use it to tell the parent the box was reset, and when.
+the appliance has set its clock. An app that pairs with an appliance that was set up
+before can use it to tell the parent the appliance was reset, and when.
 
 `protection` is what network protection covers now:
 
@@ -219,7 +219,7 @@ before can use it to tell the parent the box was reset, and when.
   - `steering`: FLTR steers every device's traffic through itself (one
     cable, or two while devices are on the router's side).
   - `bridge`: FLTR sits between the router and the devices.
-  - `waiting`: not protecting, because the box doesn't look like it's next
+  - `waiting`: not protecting, because the appliance doesn't look like it's next
     to the router (for example, its cable goes somewhere else).
   - `starting`, `off` (network protection is turned off) or `manual`
     (running with the settings FLTR was given).
@@ -227,7 +227,7 @@ before can use it to tell the parent the box was reset, and when.
 - `devices_active` counts devices FLTR saw traffic from in the last 15
   minutes. A sudden drop while the household is home means devices
   stopped going through FLTR.
-- `ipv6` is there only while the home router offers IPv6 and the box is
+- `ipv6` is there only while the home router offers IPv6 and the appliance is
   steering (one cable), which lets devices reach the internet around FLTR:
   with one cable FLTR can only steer IPv4. In bridge mode IPv6 crosses FLTR
   and is filtered like IPv4, so it isn't reported. FLTR hears the router's advertisements
@@ -264,14 +264,14 @@ before can use it to tell the parent the box was reset, and when.
 `events` are changes the parent should hear about, newest first, at most
 50. They survive restarts, and `id` keeps increasing, so the app can
 remember the last `id` it showed and notify about newer ones. `kind` is a
-`state` the box changed to (`steering`, `bridge`, `waiting`),
+`state` the appliance changed to (`steering`, `bridge`, `waiting`),
 `router_side` (both ports are in use while devices are connected straight
 to the router, so FLTR keeps steering all of them; the next one comes only
-after the box has been in bridge mode again), `request` (someone asked for
+after the appliance has been in bridge mode again), `request` (someone asked for
 something on FLTR's page; `request_id` names it in `GET /requests`),
 `night_activity` (a person without a bedtime was online late at night:
 one of their devices moved over 1 MB in a minute between 10 PM and 5 AM,
-box time. One event per person per night, which keeps its `id` and `time`
+appliance time. One event per person per night, which keeps its `id` and `time`
 but grows as the night goes on: `user` is the person, `minutes` how many
 minutes they were online between `from` and `to`, `devices` the names of
 the devices, and `message` sums it up), or
@@ -284,30 +284,30 @@ back, around it, and now routes its traffic through itself both ways; see
 devices seen using it, and `protection.ipv6` has the details), `ipv6_off`
 (after an `ipv6`, IPv6 no longer gets around FLTR: the router stopped
 offering it, which FLTR says only after listening for 30 minutes, so a
-restart doesn't report it, or the box moved to bridge mode),
+restart doesn't report it, or the appliance moved to bridge mode),
 `steer_conflict` (another device, named by MAC in the message, claims the
-router's address while the router still answers: another filtering box or
+router's address while the router still answers: another filtering device or
 a router feature steering traffic too. FLTR stops steering it and keeps its
 own traffic going straight to the router), `large_network` (the home
 network is larger than a /22, so FLTR doesn't scan it and steers devices
 only as they join or reconnect; or it already steers 1,024 devices, the
 most it does; both are reported once per device or network, even though
-network protection restarts), or `offline` (the box was
+network protection restarts), or `offline` (the appliance was
 off or unplugged for 5 minutes or more between `from` and `to`; it's
-reported once the box is back and its clock is set). `message` is for the
+reported once the appliance is back and its clock is set). `message` is for the
 parent, in plain words.
 
-The box can't report while it's off or unplugged. When the app can't
+The appliance can't report while it's off or unplugged. When the app can't
 reach it on the home network, it should say so too: unplugging it is the
 simplest way around it.
 
-`timezone` is the box's timezone, for the daily reset and every time of day
+`timezone` is the appliance's timezone, for the daily reset and every time of day
 FLTR keeps, and `timezone_source` where it came from: `app`
 (`PUT /timezone`), `box` (`-timezone`) or `default` (nothing set, so UTC).
 Apps should set it from the parent's phone when it isn't `app`.
 
 `page_https` is whether FLTR's page answers `https://my.fltr.us` now: the
-box has a trusted certificate for it (from FLTR 0.2.32). Apps should link
+appliance has a trusted certificate for it (from FLTR 0.2.32). Apps should link
 to `https://my.fltr.us` when it's true, and `http://my.fltr.us` otherwise;
 `http://` always works.
 
@@ -317,15 +317,15 @@ connection the request came on: `X25519MLKEM768` is post-quantum (hybrid);
 
 ### `PUT /api/v1/timezone`
 
-`{"timezone": "America/Denver"}` sets the box's timezone (an IANA name),
+`{"timezone": "America/Denver"}` sets the appliance's timezone (an IANA name),
 kept in the settings file and in effect at once; `{"timezone": ""}` goes
 back to `-timezone`. An unknown name answers 400. It answers like
 `GET /status`, and the change is logged (`GET /blocks`, reason `change`,
 `change` `timezone`).
 
-Only the box's own clock (set over the internet) and this setting count.
+Only the appliance's own clock (set over the internet) and this setting count.
 What a device says its time or timezone is never does, so changing a
-phone's clock or timezone changes nothing on FLTR. Changing the box's
+phone's clock or timezone changes nothing on FLTR. Changing the appliance's
 timezone, or its clock jumping, never starts a new day early: a new day
 starts only at a reset at least 20 hours after the last one, so the day in
 progress may run long once, but use isn't wiped.
@@ -421,7 +421,7 @@ object, which has `bedtime` (`from`, `to`) when set, `bedtime_now`, and
 `bedtime_ends` while it's bedtime. Changes are logged (reason `change`,
 `change` `bedtime`).
 
-- Times are the box's clock in its timezone (`PUT /timezone`). A device's
+- Times are the appliance's clock in its timezone (`PUT /timezone`). A device's
   own clock or timezone changes nothing.
 - It takes effect within a minute, and at once when set. FLTR's page and
   DNS still answer, so a device can show why it's offline.
@@ -465,9 +465,9 @@ device in the list it is. This helps the app pick devices for a user.
 ```
 
 - `mac` is missing when unknown.
-- The FLTR box itself isn't listed (by its addresses or MAC addresses):
+- The FLTR appliance itself isn't listed (by its addresses or MAC addresses):
   it isn't anyone's device. The router is, marked `router`.
-- `ip` is the device's IPv4 address whenever the box knows it, even if its
+- `ip` is the device's IPv4 address whenever the appliance knows it, even if its
   latest connection used IPv6; a device seen only over IPv6 with no known
   IPv4 address shows its IPv6 one.
 - `client_label` comes from FLTR's `-labels` file (`labels.txt` in the image).
@@ -545,7 +545,7 @@ kept in the settings file and don't affect filtering.
 
 The protocol list is what FLTR meters against each user's daily allowance,
 and blocks once it runs out: nDPI protocol names such as `YouTube`, or
-`category:NAME` for every protocol in an nDPI category. The box starts with
+`category:NAME` for every protocol in an nDPI category. The appliance starts with
 `-protocols`; a list set here is kept in the settings file and replaces it,
 across restarts, until it is reset.
 
@@ -564,7 +564,7 @@ category (both sorted case-insensitively):
 }
 ```
 
-- `default` is the box's own list (`-protocols`); `custom` is true when the
+- `default` is the appliance's own list (`-protocols`); `custom` is true when the
   list in effect was set through this API.
 
 `PUT` with `{"protocols": [...]}` replaces the list, and with
@@ -724,7 +724,7 @@ tracker lists) and pop-up ads. `fltr network -check=<domain>` still shows
 every list that has a domain.
 
 `client` is the address the device used, which can be IPv6. Then
-`client_v4` is its IPv4 address, if the box knows it (by its MAC address,
+`client_v4` is its IPv4 address, if the appliance knows it (by its MAC address,
 from its ARP table). Apps should show `client_v4` when it's there: it's the
 address parents know the device by, and the one names are given under.
 
@@ -802,7 +802,7 @@ it:
 | `allow_always` | `site` | The same, until taken back |
 | `allow` | `time` | Gives the user `minutes` more today, like `POST /users/{name}/extra` |
 | `allow` | `device` | Gives the device to `for`, by its MAC address (it leaves anyone else's devices), like adding it with `PUT /users/{name}`; 409 if `for` is no longer set up |
-| `allow` | `guest` | Lets the guest in until `until` (`{"decision": "allow", "until": "2026-10-14T20:00:00Z"}`; left out: midnight, box time), at most 7 days from now |
+| `allow` | `guest` | Lets the guest in until `until` (`{"decision": "allow", "until": "2026-10-14T20:00:00Z"}`; left out: midnight, appliance time), at most 7 days from now |
 | `deny` | any | Says no; for an allowed site, takes the allow back |
 
 A decided request answers 409, except `deny` on an allowed site. An allowed
@@ -853,18 +853,18 @@ addresses, so devices use IPv4. It takes effect within seconds.
 
 `{"devices": ["192.168.1.3", "aa:bb:cc:dd:ee:ff"]}`: the devices, by IPv4
 or MAC address, network protection never steers through FLTR, such as Wi-Fi
-extenders and access points, or another router or filtering box. They
+extenders and access points, or another router or filtering device. They
 aren't protected. `PUT` replaces the list (at most 256), writing each
 address one way (`AA-BB-CC-DD-EE-FF` becomes `aa:bb:cc:dd:ee:ff`) and
 dropping repeats; anything else is a 400. A steered device added to the
 list is handed back to the router within seconds; one removed is steered
-again when it next announces itself or the next scan finds it. The box's
+again when it next announces itself or the next scan finds it. The appliance's
 `-exclude` option adds to this list.
 
 ### `PUT /api/v1/users/{name}/pin` and `DELETE /api/v1/users/{name}/pin`
 
 `{"pin": "1234"}` (4 to 6 digits) sets the person's PIN; `DELETE` removes
-it, so they're no longer offered on the page. Returns the user. The box
+it, so they're no longer offered on the page. Returns the user. The appliance
 keeps only a salted hash.
 
 ### `GET /api/v1/sessions`, `PUT` and `DELETE /api/v1/sessions/{id}`

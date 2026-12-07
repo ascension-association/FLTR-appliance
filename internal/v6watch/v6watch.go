@@ -3,7 +3,7 @@
 //
 // FLTR turns IPv6 off, but with ARP steering it can only steer IPv4: when
 // the router offers IPv6, a device can reach the internet over it straight
-// through the router, around FLTR. The box never sees that traffic. It can
+// through the router, around FLTR. The appliance never sees that traffic. It can
 // hear the multicast IPv6 runs on, though: the router's advertisements, and
 // each device's neighbor messages, such as the duplicate-address check it
 // makes before using a new address. So it can tell the parent that IPv6 is

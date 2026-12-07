@@ -10,13 +10,13 @@ import (
 )
 
 // With one-cable IPv6 steering (network -steer6), the router offering IPv6
-// is no way around FLTR for devices that took the box as their IPv6
+// is no way around FLTR for devices that took the appliance as their IPv6
 // router, but it still is for any that didn't: a router advertising high
 // preference too, a device that ignores preference, or a Wi-Fi access
-// point that blocks the box's advertisements. The box can't see those
+// point that blocks the appliance's advertisements. The appliance can't see those
 // devices' IPv6 traffic, but it can tell them apart from steered ones: a
-// steered device's IPv6 connections show in the box's conntrack table, and
-// a device that is online through the box over IPv4 but never over IPv6,
+// steered device's IPv6 connections show in the appliance's conntrack table, and
+// a device that is online through the appliance over IPv4 but never over IPv6,
 // while it has a global IPv6 address, is going around it. (Devices that
 // have IPv6 prefer it for the many sites that offer it, so a device in use
 // makes some IPv6 connections within minutes.) Devices not in use aren't
@@ -26,7 +26,7 @@ const (
 	// steer6Window is how far back connections count.
 	steer6Window = 15 * time.Minute
 	// steer6Grace is how long after the check starts no device is judged,
-	// while devices switch to the box and make their first connections.
+	// while devices switch to the appliance and make their first connections.
 	steer6Grace = 10 * time.Minute
 	// steer6Every is how often the conntrack table is read.
 	steer6Every = time.Minute
@@ -38,14 +38,14 @@ type steer6Check struct {
 	macOf func(netip.Addr) string // an IPv4 neighbor's MAC address, or ""
 	// blocked, if set, lists devices' IPv6 addresses that IPv6 was
 	// rejected from lately (with IPv6 blocked, see filter.IPv6Seen): their
-	// IPv6 came through the box too.
+	// IPv6 came through the appliance too.
 	blocked func() ([]netip.Addr, error)
 
 	mu      sync.Mutex
 	started time.Time
 	last    time.Time
-	v6      map[netip.Addr]time.Time // devices' IPv6 addresses seen in connections through the box
-	v4      map[string]time.Time     // MACs of devices seen in IPv4 connections through the box
+	v6      map[netip.Addr]time.Time // devices' IPv6 addresses seen in connections through the appliance
+	v4      map[string]time.Time     // MACs of devices seen in IPv4 connections through the appliance
 	around  map[string]bool          // MACs found going around, at the last check
 }
 
@@ -131,7 +131,7 @@ func (c *steer6Check) check(devs []v6watch.Device, now time.Time) []v6watch.Devi
 			continue // no recent IPv6 address
 		}
 		if t, ok := c.v4[d.MAC]; !ok || now.Sub(t) > steer6Window {
-			continue // not in use, or not over IPv4 through the box either
+			continue // not in use, or not over IPv4 through the appliance either
 		}
 		steered := false
 		for _, a := range d.Addresses {

@@ -10,7 +10,7 @@ import (
 
 // putBedtime is PUT /users/{name}/bedtime, {"from": "22:00", "to": "05:00"}:
 // the user's devices get no internet at all from "from" to "to", every day,
-// by the box's clock and timezone.
+// by the appliance's clock and timezone.
 func (s *Server) putBedtime(w http.ResponseWriter, r *http.Request) {
 	var body settings.Bedtime
 	if err := decode(r, &body); err != nil {

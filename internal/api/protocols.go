@@ -29,7 +29,7 @@ type Protocols struct {
 	// Protocols is what FLTR meters and blocks now: protocol names, or
 	// "category:NAME" for a whole category.
 	Protocols []string `json:"protocols"`
-	// Default is the box's own list (-protocols), used until the app sets
+	// Default is the appliance's own list (-protocols), used until the app sets
 	// one and again after a reset.
 	Default []string `json:"default"`
 	// Custom reports whether Protocols was set by the app.
@@ -43,7 +43,7 @@ const (
 )
 
 // protocolList is what to block given the settings: theirs if set, else
-// the box's default.
+// the appliance's default.
 func (s *Server) protocolList(set *settings.Settings) []string {
 	if set.Protocols != nil {
 		return set.Protocols
@@ -82,7 +82,7 @@ func (s *Server) getProtocols(w http.ResponseWriter, r *http.Request) {
 }
 
 // putProtocols replaces what FLTR meters and blocks. {"protocols": null}
-// goes back to the box's default.
+// goes back to the appliance's default.
 func (s *Server) putProtocols(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Protocols *[]string `json:"protocols"`
