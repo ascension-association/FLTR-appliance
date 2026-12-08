@@ -113,9 +113,9 @@ func TestRunStopsWhenAskedToWaitLong(t *testing.T) {
 	_, err := tt.Run(context.Background())
 	var le *LimitedError
 	if !errors.Is(err, ErrLimited) || !errors.As(err, &le) || le.RetryAfter != 2580*time.Second || slept != 0 {
-		t.Fatalf("Run = %v (slept %d times), want ErrLimited at once with the 43 min wait", err, slept)
+		t.Fatalf("Run = %v (slept %d times), want ErrLimited at once with the 43 minute wait", err, slept)
 	}
-	if want := "try again in 43 minutes"; !strings.Contains(err.Error(), want) {
+	if want := "try again in an hour"; !strings.Contains(err.Error(), want) {
 		t.Errorf("error %q, want it to say %q", err, want)
 	}
 }
@@ -128,6 +128,19 @@ func TestRunReportsServerErrors(t *testing.T) {
 	defer srv.Close()
 	if _, err := (Test{Base: srv.URL, Pings: 1}).Run(context.Background()); err == nil {
 		t.Error("Run against a failing server: want an error")
+	}
+}
+
+func TestLimitedErrorRoundsToHours(t *testing.T) {
+	for wait, want := range map[time.Duration]string{
+		0:                "try again in an hour",
+		90 * time.Second: "try again in an hour",
+		time.Hour:        "try again in an hour",
+		61 * time.Minute: "try again in 2 hours",
+	} {
+		if got := (&LimitedError{RetryAfter: wait}).Error(); !strings.HasSuffix(got, want) {
+			t.Errorf("wait %v: %q, want it to end %q", wait, got, want)
+		}
 	}
 }
 

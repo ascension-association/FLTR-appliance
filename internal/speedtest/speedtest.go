@@ -70,15 +70,13 @@ type LimitedError struct {
 }
 
 func (e *LimitedError) Error() string {
-	if e.RetryAfter <= 0 {
-		return ErrLimited.Error() + "; try again in a few minutes"
+	// Round to whole hours: the server's waits (often most of an hour) are
+	// rough, and an exact count of minutes suggests more than it means.
+	hours := int((e.RetryAfter + time.Hour - 1) / time.Hour)
+	if hours <= 1 {
+		return ErrLimited.Error() + "; try again in an hour"
 	}
-	mins := int((e.RetryAfter + time.Minute - 1) / time.Minute)
-	unit := "minutes"
-	if mins == 1 {
-		unit = "minute"
-	}
-	return fmt.Sprintf("%s; try again in %d %s", ErrLimited, mins, unit)
+	return fmt.Sprintf("%s; try again in %d hours", ErrLimited, hours)
 }
 
 func (e *LimitedError) Is(target error) bool { return target == ErrLimited }
