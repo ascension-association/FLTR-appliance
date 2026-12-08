@@ -876,6 +876,7 @@ func run(args []string) error {
 	}
 	defer os.Remove(*readyFile)
 	log.Printf("fltr running in %s mode, %s: %s; blocking %s", mname, failure, pol, strings.Join(activeProtos, ","))
+	go newLinkWatch(log.Printf).run(ctx, time.Minute)
 	if apiSrv != nil {
 		if err := apiSrv.Listen(apiAddrs); err != nil {
 			return err
