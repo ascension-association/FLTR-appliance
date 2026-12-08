@@ -296,6 +296,8 @@ logs why it fell back. Each blocked flow is logged like this:
 BLOCK tcp 192.168.1.10:49020 -> 142.250.1.1:443 TLS.YouTube mac=02:00:00:00:00:10 host=www.youtube.com ja4=t13d1516h2_8daaf6152771_02713d6af862 rule=ip:192.168.1.0/28
 ```
 
+FLTR also logs the appliance's network ports: each port's link at startup and whenever it changes (for example `link eth0: up at 1000 Mb/s full duplex`, with a note to check the cable when a port links below gigabit or at half duplex), and once a minute any packets a port or the kernel lost, by cause (for example `link eth0: in the last 1m0s, packets 37 missed (receive buffers full)`). A port that links slowly or drops bursts of packets slows downloads through the appliance, most of all from distant servers.
+
 FLTR also appends each blocked flow to `/data/blocks.jsonl` as one JSON
 object per line (JSON Lines), which the companion app reads through the API:
 
