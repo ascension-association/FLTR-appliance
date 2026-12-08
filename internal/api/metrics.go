@@ -28,8 +28,8 @@ type SpeedTestState struct {
 	Error string `json:"error,omitempty"`
 }
 
-// speedTestTimeout bounds one speed test: normally about 20 seconds.
-const speedTestTimeout = 2 * time.Minute
+// speedTestTimeout bounds one speed test: normally under a minute.
+const speedTestTimeout = 3 * time.Minute
 
 // speed holds the speed test's state.
 type speed struct {
