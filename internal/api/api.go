@@ -137,6 +137,10 @@ type Event struct {
 	User    string   `json:"user,omitempty"`
 	Minutes int      `json:"minutes,omitempty"`
 	Devices []string `json:"devices,omitempty"`
+	// Sites: for kind "bypass_attempt", the VPN or proxy services looked
+	// up (also User, From and Devices, one event per person or device per
+	// day).
+	Sites []string `json:"sites,omitempty"`
 }
 
 // activeWindow is how recent a device's traffic must be to count in

@@ -670,6 +670,27 @@ func run(args []string) error {
 		}
 		return set.Names
 	}, sink, prot)
+	// VPN and proxy attempts, from network protection's blocked lookups.
+	bypass := newBypassWatch(prot, func() map[string]string {
+		set, err := settings.Load(c.settingsFile)
+		if err != nil {
+			return nil
+		}
+		return set.Names
+	}, func(client string) (string, string) {
+		ip, err := netip.ParseAddr(client)
+		if err != nil {
+			return "", ""
+		}
+		device := "ip " + ip.String()
+		mac := lookupARP(ip)
+		if mac != nil {
+			device = "mac " + mac.String()
+		}
+		m, _ := curPol.Load().Match(ip, mac, "")
+		return m.User, device
+	})
+	bypass.loc = tracker.Location
 	var btErr string
 	var steer6Err string // the last IPv6 steering check error logged
 	if *networkMode == "off" {
@@ -967,7 +988,14 @@ func run(args []string) error {
 		netDone := make(chan struct{})
 		go func() {
 			defer close(netDone)
-			superviseNetwork(ctx, *networkMode == "auto", netArgs, topo, prot.set, dnsBlockLogger(sink, curPol.Load), func(e network.NetEvent) {
+			logBlock := dnsBlockLogger(sink, curPol.Load)
+			blocked := func(e network.BlockEvent) {
+				if logBlock != nil {
+					logBlock(e)
+				}
+				bypass.observe(e)
+			}
+			superviseNetwork(ctx, *networkMode == "auto", netArgs, topo, prot.set, blocked, func(e network.NetEvent) {
 				if e.Kind == network.EventBlocklist {
 					blockedDomains.Store(&e.Domains)
 					return
