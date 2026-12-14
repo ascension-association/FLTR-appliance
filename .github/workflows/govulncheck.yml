@@ -1,0 +1,38 @@
+# Checks fltr, its nDPI binding included, against the Go vulnerability
+# database: on every change, and daily so a newly published advisory for code
+# that hasn't changed still fails a run (GitHub emails on a failed scheduled
+# run).
+name: govulncheck
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "27 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      # internal/ndpi is cgo: build nDPI for amd64 so govulncheck can load it.
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: latest
+      - name: Build nDPI
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y autoconf automake libtool pkg-config
+          scripts/build-ndpi.sh amd64
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          CGO_ENABLED=1 CC="zig cc -target x86_64-linux-musl" "$(go env GOPATH)/bin/govulncheck" ./...
