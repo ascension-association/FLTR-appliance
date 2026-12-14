@@ -87,6 +87,10 @@ func appOf(class string) string {
 	return class
 }
 
+// webApps are what nDPI calls a connection to a website it knows no app
+// for; their time is also kept per site (history.Entry.SiteSeconds).
+var webApps = map[string]bool{"TLS": true, "QUIC": true, "HTTP": true}
+
 // tick credits the bytes moved since the last tick, and returns them per
 // user and device. The first tick only takes stock: connections open when
 // FLTR started aren't credited with what they moved before.
@@ -106,6 +110,7 @@ func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
 	sums := map[credit]int64{}
 	type use struct{ user, device, app string }
 	apps := map[use]uint64{}
+	sites := map[use]uint64{} // app is the site, for webApps
 	whose := map[netip.Addr][2]string{}
 	for _, c := range conns {
 		client, server := c.Client.Addr(), c.Server.Addr()
@@ -146,6 +151,10 @@ func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
 					u.device = "" // a person's time, whichever device
 				}
 				apps[u] += uint64(delta)
+				if webApps[n.app] && n.host != "" {
+					u.app = siteOf(n.host)
+					sites[u] += uint64(delta)
+				}
 			}
 			n.seen = now
 			b.hosts[t] = n
@@ -162,6 +171,11 @@ func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
 		for u, n := range apps {
 			if n >= b.activeBytes {
 				b.hourly.Active(u.user, u.device, u.app, since, now)
+			}
+		}
+		for u, n := range sites {
+			if n >= b.activeBytes {
+				b.hourly.ActiveSite(u.user, u.device, u.app, since, now)
 			}
 		}
 	}

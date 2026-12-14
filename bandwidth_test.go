@@ -65,3 +65,43 @@ func TestBandwidth(t *testing.T) {
 		t.Errorf("the TV's time = %v (want none)", tvE.AppSeconds)
 	}
 }
+
+func TestBandwidthSites(t *testing.T) {
+	l, _ := history.Open(filepath.Join(t.TempDir(), "h"))
+	h := history.NewHourly(l)
+	home := netip.MustParsePrefix("192.168.1.0/24")
+	b := newBandwidth(h, home.Contains, func(netip.Addr) (string, string) { return "alice", "mac aa:bb:cc:dd:ee:01" })
+	conn := func(id uint32, port uint16, server string) conntrack.Conn {
+		return conntrack.Conn{ID: id, Proto: 6, Client: netip.AddrPortFrom(netip.MustParseAddr("192.168.1.10"), port), Server: netip.MustParseAddrPort(server)}
+	}
+	wiki, news, quiet, game := conn(1, 5000, "198.35.26.96:443"), conn(2, 5001, "151.101.1.1:443"), conn(3, 5002, "1.2.3.4:443"), conn(4, 5003, "5.6.7.8:443")
+	at := time.Date(2026, 11, 28, 20, 0, 0, 0, time.UTC)
+	note := func(c conntrack.Conn, host, class string) {
+		b.note(engine.Decision{Tuple: engine.Tuple{Proto: 6, Client: c.Client, Server: c.Server}, Host: host, Class: class}, at)
+	}
+	note(wiki, "en.wikipedia.org", "TLS")
+	note(news, "www.bbc.co.uk", "QUIC")
+	note(quiet, "tiny.example.com", "TLS")
+	note(game, "api.roblox.com", "TLS.Roblox")
+	var conns []conntrack.Conn
+	b.dump = func() ([]conntrack.Conn, error) { return conns, nil }
+	conns = []conntrack.Conn{wiki, news, quiet, game}
+	b.tick(at)
+	wiki.BytesIn, news.BytesIn, quiet.BytesIn, game.BytesIn = 200_000, 100_000, 1000, 500_000
+	conns = []conntrack.Conn{wiki, news, quiet, game}
+	b.tick(at.Add(time.Minute))
+	h.Flush(at.Add(time.Hour))
+
+	es, _ := l.Read(time.Time{}, at.Add(2*time.Hour), "", 10)
+	for _, e := range es {
+		if e.User != "alice" || e.Device != "" {
+			continue
+		}
+		want := map[string]int64{"wikipedia.org": 60, "bbc.co.uk": 60}
+		if len(e.SiteSeconds) != len(want) || e.SiteSeconds["wikipedia.org"] != 60 || e.SiteSeconds["bbc.co.uk"] != 60 {
+			t.Errorf("site_seconds = %v, want %v (Roblox is an app; tiny.example.com moved too little)", e.SiteSeconds, want)
+		}
+		return
+	}
+	t.Fatalf("no entry for alice's time in %+v", es)
+}

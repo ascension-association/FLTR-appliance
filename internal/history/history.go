@@ -59,6 +59,11 @@ type Entry struct {
 	// by nDPI protocol name, e.g. {"YouTube": 1200, "Roblox": 2400}: on the
 	// user's entry (no device) for someone's devices, else on the device's.
 	AppSeconds map[string]int64 `json:"app_seconds,omitempty"`
+	// SiteSeconds is the time in the hour on each website no app accounts
+	// for (the "TLS", "QUIC" and "HTTP" of AppSeconds), by registrable
+	// domain, e.g. {"wikipedia.org": 600}: the maxSites longest, on the same
+	// entry as AppSeconds (see ActiveSite).
+	SiteSeconds map[string]int64 `json:"site_seconds,omitempty"`
 	// Bandwidth: bytes the device moved in the hour (both directions, all
 	// traffic), and the sites that moved the most, most first. Sites are
 	// named by their registrable domain ("googlevideo.com"), or the server's
@@ -290,6 +295,50 @@ func (h *Hourly) Active(user, device, app string, d time.Duration, t time.Time) 
 	b.AppSeconds[app] += int64(d / time.Second)
 }
 
+// ActiveSite records that a website no app accounts for was in use for d,
+// as Active does for apps.
+func (h *Hourly) ActiveSite(user, device, site string, d time.Duration, t time.Time) {
+	if d <= 0 || site == "" {
+		return
+	}
+	if user != "" {
+		device = ""
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	b := h.bucket(t, user, device)
+	if b.SiteSeconds == nil {
+		b.SiteSeconds = map[string]int64{}
+	}
+	b.SiteSeconds[site] += int64(d / time.Second)
+}
+
+// maxSites is how many sites an hour keeps in SiteSeconds, the longest.
+const maxSites = 20
+
+// longest keeps the n sites used longest (ties by name, for a stable
+// result).
+func longest(sites map[string]int64, n int) map[string]int64 {
+	if len(sites) <= n {
+		return sites
+	}
+	names := make([]string, 0, len(sites))
+	for s := range sites {
+		names = append(names, s)
+	}
+	sort.Slice(names, func(i, j int) bool {
+		if sites[names[i]] != sites[names[j]] {
+			return sites[names[i]] > sites[names[j]]
+		}
+		return names[i] < names[j]
+	})
+	kept := make(map[string]int64, n)
+	for _, s := range names[:n] {
+		kept[s] = sites[s]
+	}
+	return kept
+}
+
 // NewDay forgets the use so far: the daily reset cleared it.
 func (h *Hourly) NewDay() {
 	h.mu.Lock()
@@ -306,6 +355,7 @@ func (h *Hourly) Flush(now time.Time) error {
 	for k, b := range h.buckets {
 		if k.hour.Before(cur) {
 			b.TopDomains = top(b.domains)
+			b.SiteSeconds = longest(b.SiteSeconds, maxSites)
 			b.domains = nil
 			done = append(done, b)
 			delete(h.buckets, k)

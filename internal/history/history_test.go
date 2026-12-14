@@ -87,3 +87,14 @@ func TestTopDomainsKeepsTenAndSumsTheRest(t *testing.T) {
 		t.Errorf("top = %+v", got)
 	}
 }
+
+func TestLongest(t *testing.T) {
+	sites := map[string]int64{"a.com": 5, "b.com": 50, "c.com": 20, "d.com": 20}
+	got := longest(sites, 2)
+	if len(got) != 2 || got["b.com"] != 50 || got["c.com"] != 20 {
+		t.Errorf("longest = %v, want b.com and c.com (ties by name)", got)
+	}
+	if got := longest(sites, 10); len(got) != 4 {
+		t.Errorf("longest under the cap = %v, want all 4", got)
+	}
+}

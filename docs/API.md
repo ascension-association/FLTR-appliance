@@ -681,6 +681,12 @@ and for a user's managed time:
   connections moved at least `-active-bytes`, as for managed time. `TLS`,
   `QUIC` and `HTTP` are sites nDPI doesn't know as an app. Use
   `GET /protocols` to group apps by category.
+- `site_seconds` (from FLTR 0.3.10) breaks that `TLS`, `QUIC` and `HTTP`
+  time down by site, the registrable domain FLTR saw (TLS SNI, HTTP
+  `Host`, QUIC), e.g. `{"wikipedia.org": 600}`: the 20 used longest in
+  the hour, on the same entry as `app_seconds`. Sites used in the same
+  interval each count it, so they can add up to more than the apps' time;
+  connections FLTR saw no name for aren't in it.
 - `device` is `mac ...` when FLTR knows the device's MAC address, else
   `ip ...`; `user` is missing for devices that aren't anyone's.
 - The hour in progress is written when it ends (or when FLTR stops).
