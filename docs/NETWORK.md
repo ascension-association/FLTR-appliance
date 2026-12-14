@@ -25,37 +25,37 @@ nslookup bad-example.com
 
 Run `fltr network -help` to list all options and their defaults.
 
-- `-i`        LAN interface (default `eth0`)
-- `-gw`       user-defined IP or `auto` to use the current router's default gateway (default `auto`)
-- `-steer`    steer clients with targeted ARP (default `true`). In [bridge mode](../README.md#bridge-mode), FLTR passes `-steer=false`: the LAN's traffic already crosses the appliance, so only the DNS resolver and the nftables blocking run, and IP forwarding and ICMP redirects are left alone
-- `-targets`  comma-separated client IPs, or `all` to steer every host on the subnet (self and gateway excluded; default `all`). With `all`, hosts that join later are steered too: within seconds when they announce their address (as devices do when they join the network), and otherwise at the next `-rescan`
-- `-rescan`   with `-targets=all`, how often to ARP-scan the subnet for hosts that weren't noticed joining (default `10m`; `0` disables). A scan asks every address in about 2 seconds for a /24 (about 2 ms apart), and waits up to 1 second for late answers. Subnets larger than a /22 (1,022 addresses) aren't scanned: devices there are steered as they announce themselves, and FLTR reports `large_network` (see [the API](API.md#get-apiv1status)). At most 1,024 devices are steered
-- `-exclude`  comma-separated IPv4 or MAC addresses of devices never steered, such as Wi-Fi extenders and access points, another router, or another filtering device. Added to the app's list (`PUT /api/v1/steer-exclude`, read from `-settings-file`, which takes effect within seconds). Excluded devices aren't protected. A device found steering traffic itself (it claims the router's address while the router still answers) is left alone the same way, and reported as `steer_conflict`
-- `-dns`       listen address for the safe-search resolver (default `:53`; `""` disables)
-- `-upstream`   primary upstream DNS server (default `4.150.168.57`; `:53` assumed)
-- `-upstream2`  secondary/failover upstream DNS server (default `104.197.28.121`)
+- `-i` LAN interface (default `eth0`)
+- `-gw` user-defined IP or `auto` to use the current router's default gateway (default `auto`)
+- `-steer` steer clients with targeted ARP (default `true`). In [bridge mode](../README.md#bridge-mode), FLTR passes `-steer=false`: the LAN's traffic already crosses the appliance, so only the DNS resolver and the nftables blocking run, and IP forwarding and ICMP redirects are left alone
+- `-targets` comma-separated client IPs, or `all` to steer every host on the subnet (self and gateway excluded; default `all`). With `all`, hosts that join later are steered too: within seconds when they announce their address (as devices do when they join the network), and otherwise at the next `-rescan`
+- `-rescan` with `-targets=all`, how often to ARP-scan the subnet for hosts that weren't noticed joining (default `10m`; `0` disables). A scan asks every address in about 2 seconds for a /24 (about 2 ms apart), and waits up to 1 second for late answers. Subnets larger than a /22 (1,022 addresses) aren't scanned: devices there are steered as they announce themselves, and FLTR reports `large_network` (see [the API](API.md#get-apiv1status)). At most 1,024 devices are steered
+- `-exclude` comma-separated IPv4 or MAC addresses of devices never steered, such as Wi-Fi extenders and access points, another router, or another filtering device. Added to the app's list (`PUT /api/v1/steer-exclude`, read from `-settings-file`, which takes effect within seconds). Excluded devices aren't protected. A device found steering traffic itself (it claims the router's address while the router still answers) is left alone the same way, and reported as `steer_conflict`
+- `-dns` listen address for the safe-search resolver (default `:53`; `""` disables)
+- `-upstream` primary upstream DNS server (default `4.150.168.57`; `:53` assumed)
+- `-upstream2` secondary/failover upstream DNS server (default `104.197.28.121`)
 - `-blocklists` comma-separated blocklist URLs. Search engines that don't enforce safe search (HaGeZi No Safe Search) are blocked on top of these, always (default: OISD Small + OISD NSFW + HaGeZi Anti-Piracy + HaGeZi Gambling + HaGeZi NSFW + StevenBlack Fake News + HaGeZi Native Trackers + HaGeZi Pop-Up Ads + HaGeZi Fake + HaGeZi Threat Intelligence Medium + CERT Polska + Echap Stalkerware + ShadowWhisperer Gambling/Malware/Remote/Risk/Scam/Shock/Typo)
-- `-block`      comma-separated domains to always sinkhole (adds to built-in defaults)
+- `-block` comma-separated domains to always sinkhole (adds to built-in defaults)
 - `-allowlists` comma-separated allowlist URLs, same formats as `-blocklists` (default: ShadowWhisperer Whitelist + BadBlock captive/certs/time/push/safe-browsing/captcha whitelists; `none` disables)
-- `-allow`      comma-separated domains to never sinkhole (allowlist; adds to built-in defaults)
-- `-allow-ips`  comma-separated IPs never blocked by the IP range lists (adds to built-in defaults: the OpenDNS FamilyShield, Yandex DNS Family, UltraDNS Public Family Secure, AdGuard DNS Family Protection, DNS for Family, Control D Family Friendly, Safe Surfer, and CleanBrowsing Family filter resolvers)
-- `-block-nft`  install nftables named sets + forward-path drop rule
-- `-block-ips`  comma-separated IPs to seed into the block sets (implies `-block-nft`)
+- `-allow` comma-separated domains to never sinkhole (allowlist; adds to built-in defaults)
+- `-allow-ips` comma-separated IPs never blocked by the IP range lists (adds to built-in defaults: the OpenDNS FamilyShield, Yandex DNS Family, UltraDNS Public Family Secure, AdGuard DNS Family Protection, DNS for Family, Control D Family Friendly, Safe Surfer, and CleanBrowsing Family filter resolvers)
+- `-block-nft` install nftables named sets + forward-path drop rule
+- `-block-ips` comma-separated IPs to seed into the block sets (implies `-block-nft`)
 - `-ip-blocklists` CIDR range blocklist URLs, gz ok (default: DoH + malicious-source lists; `none` disables)
 - `-block-countries` block forwarded traffic to IP ranges of the [full/partial U.S. entry-suspension countries](https://www.congress.gov/crs-product/IN12631) (default on; `-block-countries=false` disables; uses nftables)
-- `-ipv6`       `auto` (default): allow IPv6 in bridge mode (`-steer=false`), where it crosses the appliance and is filtered like IPv4, and block it when steering, where it would go around the appliance; `true` or `false` to force. When allowed, the DoH and VPN IPv6 range lists are added, and every blocked IPv4 address and range is also blocked inside the NAT64 prefix `64:ff9b::/96`, where IPv6-only devices reach IPv4 servers
-- `-steer6`     when steering (one cable), steer IPv6 through the appliance too (on by default; `-steer6=false` turns it off, and so does `-ipv6=false`): it advertises itself as the devices' preferred IPv6 router (high preference, no prefixes, 10-minute lifetime, withdrawn when it stops), drops the ICMPv6 redirects Linux would send, and masquerades forwarded IPv6 so replies come back through it. Devices then can't take incoming IPv6 connections, even through a port opened on the router
+- `-ipv6` `auto` (default): allow IPv6 in bridge mode (`-steer=false`), where it crosses the appliance and is filtered like IPv4, and block it when steering, where it would go around the appliance; `true` or `false` to force. When allowed, the DoH and VPN IPv6 range lists are added, and every blocked IPv4 address and range is also blocked inside the NAT64 prefix `64:ff9b::/96`, where IPv6-only devices reach IPv4 servers
+- `-steer6` when steering (one cable), steer IPv6 through the appliance too (on by default; `-steer6=false` turns it off, and so does `-ipv6=false`): it advertises itself as the devices' preferred IPv6 router (high preference, no prefixes, 10-minute lifetime, withdrawn when it stops), drops the ICMPv6 redirects Linux would send, and masquerades forwarded IPv6 so replies come back through it. Devices then can't take incoming IPv6 connections, even through a port opened on the router
   - Most home routers hand out their own address as the IPv6 DNS server, and that address is on the home network, so devices would send lookups straight to it. With `-steer6` and `-redirect-dns`, the appliance takes over the router's on-link DNS addresses: it tells devices they're at its MAC address (unsolicited neighbor advertisements every 5 seconds, and answers to devices' neighbor solicitations), so lookups reach its resolver. It never answers a duplicate address check, so the router keeps its addresses, and it gives them back when it stops. So that devices rarely need to look the address up themselves (the router would answer first, and the lookup they queued meanwhile would go to it), the appliance also seeds their neighbor caches every 5 seconds: it sends each device it knows of a neighbor solicitation from the router's address, carrying the appliance's MAC address, which devices take in. Only a device that forgot the address and looks it up before the next seeding still asks. When the router advertises itself with high preference too, competing with the appliance's advertisements, the appliance takes over the router's own link-local address the same way, so devices reach the appliance whichever router they pick
 - `-settings-file` fltr's settings file (fltr passes it), for the app's settings network protection applies while it runs: `block_ipv6` blocks IPv6 on the home network (rejects forwarded IPv6, TCP with a reset, the rest with "administratively prohibited", and answers no AAAA records), reread when the file changes
 - `-steer6-exempt` with `-steer6`, comma-separated MAC addresses of devices left out of the masquerading, such as a NAS or a game console: their incoming IPv6 connections work, but their own outgoing TCP over IPv6 isn't filtered (QUIC still is)
-- `-ech`        allow TLS 1.3 Encrypted Client Hello (blocked by default)
+- `-ech` allow TLS 1.3 Encrypted Client Hello (blocked by default)
 - `-block-encrypted-dns` block DoT/DoQ + known DoH endpoints + Tor relay ports 9001/9030 (default on; uses nftables)
 - `-block-vpn` block VPNs: WireGuard handshakes on any UDP port, default VPN / mesh protocol ports, VPN provider and tool domains, and commercial VPN server IP ranges (default on; `-block-vpn=false` disables; uses nftables)
 - `-redirect-dns` transparently redirect clients' port-53 DNS to this resolver (default on; needs resolver on :53)
-- `-refresh`    how often to re-fetch domain + IP blocklists (default `12h`; `0` disables)
+- `-refresh` how often to re-fetch domain + IP blocklists (default `12h`; `0` disables)
 - `-allow-file` JSON file of domains a parent allowed for some devices, reread when it changes (fltr passes `/data/api/allows.json`; see [FLTR's page](../README.md#fltrs-page))
 - `-local-name` answer these comma-separated names (e.g. `my.fltr.us,fltr.home,fltr.internal,fltr.local`) with the interface's address (fltr passes its `-page-name`)
-- `-check`      comma-separated domains or IPs to look up: reports whether each is blocked and which list(s) include it, then exits without steering (see below)
+- `-check` comma-separated domains or IPs to look up: reports whether each is blocked and which list(s) include it, then exits without steering (see below)
 
 ### Checking a Domain or IP
 
@@ -78,12 +78,12 @@ The entry in parentheses is what matched: the listed (parent) domain or the cont
 
 ### Safe-Search
 
-| Site                         | Answer                        |
-|------------------------------|-------------------------------|
-| google.com / www.google.<tld> | forcesafesearch.google.com   |
-| youtube.com, m./www.youtube.com, youtube*.googleapis.com | restrict.youtube.com |
-| bing.com / www.bing.com      | strict.bing.com               |
-| duckduckgo.com               | safe.duckduckgo.com           |
+| Site                                                     | Answer                     |
+| -------------------------------------------------------- | -------------------------- |
+| google.com / www.google.<tld>                            | forcesafesearch.google.com |
+| youtube.com, m./www.youtube.com, youtube*.googleapis.com | restrict.youtube.com       |
+| bing.com / www.bing.com                                  | strict.bing.com            |
+| duckduckgo.com                                           | safe.duckduckgo.com        |
 
 ### Allowlist
 
@@ -108,18 +108,18 @@ Many of these lists update daily. The appliance re-fetches both layers on an int
 ### Credits & Thanks
 
 - [FireHOL](https://iplists.firehol.org/)
-    - [level1](https://iplists.firehol.org/?ipset=firehol_level1)
-        - [abuse.ch Feodo Tracker](https://feodotracker.abuse.ch/): blocks botnet C&C servers
-        - [SANS Internet Storm Center (dshield)](https://dshield.org/): blocks emerging cyber threats
-        - [Spamhaus DROP](https://www.spamhaus.org/blocklists/do-not-route-or-peer/): blocks networks used by professional spam or cyber-crime operations, and used for dissemination of malware, trojan downloaders, botnet controllers, or other kinds of malicious activity
-    - [level2](https://iplists.firehol.org/?ipset=firehol_level2)
-        - [blocklist.de](https://www.blocklist.de/en/): blocks hackers actively attempting fraud/abuse
-        - [GreenSnow](https://greensnow.co/): blocks hackers actively attempting fraud/abuse
-    - [dm_tor](https://iplists.firehol.org/?ipset=dm_tor) ([dan.me.uk](https://www.dan.me.uk/tornodes)): blocks Tor relays
-    - [et_tor](https://iplists.firehol.org/?ipset=et_tor) ([Emerging Threats](https://rules.emergingthreats.net/)): blocks Tor relays
-    - [iblocklist_onion_router](https://iplists.firehol.org/?ipset=iblocklist_onion_router) ([I-Blocklist](https://www.iblocklist.com/)): blocks Tor relays
-    - [sslproxies](https://iplists.firehol.org/?ipset=sslproxies) ([SSLProxies](https://www.sslproxies.org/)): blocks open SSL proxies
-    - [tor_exits](https://iplists.firehol.org/?ipset=tor_exits) ([Tor Project](https://check.torproject.org/)): blocks Tor exit relays
+  - [level1](https://iplists.firehol.org/?ipset=firehol_level1)
+    - [abuse.ch Feodo Tracker](https://feodotracker.abuse.ch/): blocks botnet C&C servers
+    - [SANS Internet Storm Center (dshield)](https://dshield.org/): blocks emerging cyber threats
+    - [Spamhaus DROP](https://www.spamhaus.org/blocklists/do-not-route-or-peer/): blocks networks used by professional spam or cyber-crime operations, and used for dissemination of malware, trojan downloaders, botnet controllers, or other kinds of malicious activity
+  - [level2](https://iplists.firehol.org/?ipset=firehol_level2)
+    - [blocklist.de](https://www.blocklist.de/en/): blocks hackers actively attempting fraud/abuse
+    - [GreenSnow](https://greensnow.co/): blocks hackers actively attempting fraud/abuse
+  - [dm_tor](https://iplists.firehol.org/?ipset=dm_tor) ([dan.me.uk](https://www.dan.me.uk/tornodes)): blocks Tor relays
+  - [et_tor](https://iplists.firehol.org/?ipset=et_tor) ([Emerging Threats](https://rules.emergingthreats.net/)): blocks Tor relays
+  - [iblocklist_onion_router](https://iplists.firehol.org/?ipset=iblocklist_onion_router) ([I-Blocklist](https://www.iblocklist.com/)): blocks Tor relays
+  - [sslproxies](https://iplists.firehol.org/?ipset=sslproxies) ([SSLProxies](https://www.sslproxies.org/)): blocks open SSL proxies
+  - [tor_exits](https://iplists.firehol.org/?ipset=tor_exits) ([Tor Project](https://check.torproject.org/)): blocks Tor exit relays
 - [CERT Polska](https://cert.pl/en/warning-list/): blocks phishing domains checked by Poland's national CERT
 - [Echap](https://github.com/AssoEchap/stalkerware-indicators): blocks the servers stalkerware apps report to. This includes commercial monitoring apps such as mSpy and FlexiSPY
 - [HaGeZi](https://github.com/hagezi/dns-blocklists): blocks piracy sites, gambling sites, porn, native device/app/OS trackers, pop-up ads, scam/fake stores, search engines without safe search, malware, phishing and command-and-control domains from threat-intelligence feeds, encrypted DNS, VPN, Tor, and proxy bypass domains
@@ -130,4 +130,3 @@ Many of these lists update daily. The appliance re-fetches both layers on an int
 - [ShadowWhisperer](https://github.com/ShadowWhisperer/BlockLists): blocks gambling, malware, phishing, remote-control tools, risky hosts, scams, gore, typosquatting, VPN, and proxy domains
 - [StevenBlack](https://github.com/StevenBlack/hosts): blocks fake news sites
 - [X4BNet](https://github.com/X4BNet/lists_vpn): blocks VPNs
-

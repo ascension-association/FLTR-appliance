@@ -24,8 +24,8 @@ existing router, it steers the LAN's traffic through the appliance, so FLTR can
 filter it. See [Network protection](#network-protection).
 
 **Important:** FLTR is a _network packet inspection appliance_, not a _router_ —
-it requires a separate, pre-existing router device on your network to function. In the 
-United States, this is an important distinction as explained in 
+it requires a separate, pre-existing router device on your network to function. In the
+United States, this is an important distinction as explained in
 [Section 2 of The Secure Networks Act](https://www.fcc.gov/supplychain/coveredlist).
 
 ## Quick start
@@ -49,6 +49,7 @@ come from its build stage.
    The build cross-compiles nDPI and FLTR for the device and scans the image
    for CVEs. The first build takes a few minutes; later ones reuse
    `build/cache` and take about a minute.
+
 3. Set up a device as the Ramekin Quick start describes. Give it FLTR's
    health check, so that a release only counts as healthy once it is actually
    filtering:
@@ -163,6 +164,7 @@ survive a new release.
 
    `-mode=auto` (the default) uses queue mode. It falls back to log mode only
    with `-fail-open`, because log mode cannot fail closed (see below).
+
 3. FLTR feeds those packets to nDPI. This step identifies YouTube from the
    TLS/QUIC SNI or the HTTP host, and computes the client's JA4 fingerprint.
    The client's MAC address comes from the packet's link-layer header, or from
@@ -302,7 +304,20 @@ FLTR also appends each blocked flow to `/data/blocks.jsonl` as one JSON
 object per line (JSON Lines), which the companion app reads through the API:
 
 ```json
-{"time":"2026-10-12T22:19:17.702995018Z","proto":"tcp","client":"192.168.1.10","client_port":35338,"server":"142.250.1.1","server_port":443,"mac":"02:00:00:00:00:10","class":"TLS.YouTube","host":"www.youtube.com","ja4":"t13d1516h2_8daaf6152771_02713d6af862","rule":{"type":"ip","value":"192.168.1.0/28"},"mode":"queue"}
+{
+  "time": "2026-10-12T22:19:17.702995018Z",
+  "proto": "tcp",
+  "client": "192.168.1.10",
+  "client_port": 35338,
+  "server": "142.250.1.1",
+  "server_port": 443,
+  "mac": "02:00:00:00:00:10",
+  "class": "TLS.YouTube",
+  "host": "www.youtube.com",
+  "ja4": "t13d1516h2_8daaf6152771_02713d6af862",
+  "rule": { "type": "ip", "value": "192.168.1.0/28" },
+  "mode": "queue"
+}
 ```
 
 `time` is in UTC. `mac`, `host` and `ja4` are left out when unknown, and so is
@@ -315,7 +330,22 @@ is the rule that matched. `reason` is `rule` (blocked outright),
 so the app can say why a site didn't load:
 
 ```json
-{"time":"2026-10-12T22:20:05Z","proto":"dns","client":"192.168.1.10","client_port":0,"server":"","server_port":53,"mac":"02:00:00:00:00:10","class":"DNS","host":"www.bet365.com","user":"alice","reason":"blocklist","list":"HaGeZi Gambling","category":"Gambling","entry":"bet365.com"}
+{
+  "time": "2026-10-12T22:20:05Z",
+  "proto": "dns",
+  "client": "192.168.1.10",
+  "client_port": 0,
+  "server": "",
+  "server_port": 53,
+  "mac": "02:00:00:00:00:10",
+  "class": "DNS",
+  "host": "www.bet365.com",
+  "user": "alice",
+  "reason": "blocklist",
+  "list": "HaGeZi Gambling",
+  "category": "Gambling",
+  "entry": "bet365.com"
+}
 ```
 
 A device's blocks for one listed domain are logged once every 10 minutes,
@@ -507,7 +537,7 @@ API directory and served while GitHub can't be reached. Until an appliance has o
 (or with `-page-cert=""`), port 443 fails the handshake and browsers fall
 back to HTTP. Every appliance holds the key, so someone with an appliance could
 impersonate `my.fltr.us` on a network they're on; if a key ever gets out,
-run the workflow by hand with *force* and appliances take the new certificate
+run the workflow by hand with _force_ and appliances take the new certificate
 within 12 hours.
 
 A device whose DNS doesn't go through FLTR (another network, mobile data,
@@ -662,7 +692,7 @@ doesn't create a loop.
   the router's port. If it sees any other device there (wired to the router,
   or on the router's Wi-Fi), it keeps steering every device, on both ports,
   and logs `br0 bridges eth0 and eth1, but devices are connected on the
-  router's side (eth0)`. A device seen there keeps the appliance steering for a
+router's side (eth0)`. A device seen there keeps the appliance steering for a
   day after it was last seen, since a quiet device ages out of the table in
   minutes but could still talk to the router directly when it wakes. A
   device that shows up behind the appliance (on the other port) stops counting
@@ -800,55 +830,55 @@ survives minor version changes, as in `*_55b375c5d22e_*` above.
 
 Pass flags through `FLTR_ARGS` (or the `%runscript` in `fltr.def`).
 
-| Flag | Default | Description |
-|---|---|---|
-| `-ip`, `-mac`, `-ja4` | | Rules; repeatable or comma-separated |
-| `-rules` | `/etc/fltr/rules.txt`* | Rules file; reloaded when it changes |
-| `-labels` | `/etc/fltr/labels.txt`* | File naming client software by JA4; reloaded when it changes |
-| `-api` | `:8443` | Address of the app API, or `off`; repeatable. Only the home network can connect |
-| `-api-dir` | `/data/api` | Token, TLS certificate and `settings.json` of the app API |
-| `-api-url` | | URL for the app in the pairing QR code (default: the device's first LAN address) |
-| `-unpair` | | Replace the API token, unpairing every app, once per distinct value |
-| `-auto-pair` | `true` | Until an app has paired, let the first app on the home network pair without the QR code |
-| `-page` | `:80` | Address of [FLTR's page](#fltrs-page) for everyone on the home network (with the app API); `""` for none |
-| `-page-tls` | `:443` | Address of FLTR's page over HTTPS, once the appliance has the certificate for `my.fltr.us`; `""` for none |
-| `-page-cert` | the `page-cert` branch | URL the certificate for `my.fltr.us` and its encrypted key are published under; `""` for none (the page is HTTP only) |
-| `-page-name` | `my.fltr.us,fltr.home,fltr.internal,fltr.local` | Names FLTR's page answers to, comma-separated, the first being the one to tell people; `.local` names are announced with multicast DNS |
-| `-reset-button` | `true` | [Factory reset](#factory-reset) when the RST button is held while the appliance powers on |
-| `-device-info` | `true` | [Learn what devices are](#what-fltr-learns-about-devices) from their DHCP, mDNS and SSDP/UPnP announcements |
-| `-log-pairing` | `new` (`always`*) | When to log the pairing QR code: `new` (when the token is created), `always` or `never` |
-| `-network` | `auto` | Run [network protection](#network-protection): `auto` (only on a one-interface appliance next to the router), `on` or `off` |
-| `-network-args` | | Options for network protection, separated by spaces |
-| `-allowance` | `0` | Daily allowance for rules and users without `allow=`; 0 means always blocked |
-| `-state` | `/data/state.json`* | File where allowance use is kept across restarts |
-| `-reset-time`, `-timezone` | `00:00`, `Local` | When daily allowances reset; `Local` follows `TZ` |
-| `-usage-interval` | `1m` | How often use is measured; each active interval is charged in full |
-| `-active-bytes` | `65536` | Bytes per interval for YouTube use to count as active |
-| `-protocols` | `YouTube,YouTubeUpload,YouTubeKids` | nDPI protocol names, or `category:NAME`, to block; see `fltr protocols` |
-| `-block-timeout` | `10m` | How long a blocked connection stays in the set |
-| `-max-packets` | `24` | Packets per flow to classify before giving up |
-| `-mode` | `auto` | `queue` (inline), `log` (passive) or `auto` (queue; log only with `-fail-open`) |
-| `-fail-open` | `false` | Let traffic through unfiltered when FLTR is down or overloaded |
-| `-block-log` | `/data/blocks.jsonl`* | Append blocked flows as JSON lines to this file |
-| `-block-log-max-size` | `10485760` | Rotate the block log to `FILE.1` beyond this many bytes; 0 for no limit |
-| `-no-reset` | `false` | Don't send TCP RSTs or ICMP errors to blocked clients |
-| `-queue-num` | `4269` | NFQUEUE numbers in queue mode; this one and the next are used |
-| `-nflog-group` | `4269` | NFLOG group in log mode |
-| `-table`, `-priority` | `gk_fltr`, `-10` | nftables table name and forward chain priority |
-| `-ready-file` | `/run/fltr/ready` | Written once filtering has started, for `fltr health` |
-| `-ndpi-license` | `not-for-profit` | nDPI 6 license mode; see below |
-| `-v` | `false` | Log every classified flow |
+| Flag                       | Default                                         | Description                                                                                                                            |
+| -------------------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `-ip`, `-mac`, `-ja4`      |                                                 | Rules; repeatable or comma-separated                                                                                                   |
+| `-rules`                   | `/etc/fltr/rules.txt`*                          | Rules file; reloaded when it changes                                                                                                   |
+| `-labels`                  | `/etc/fltr/labels.txt`*                         | File naming client software by JA4; reloaded when it changes                                                                           |
+| `-api`                     | `:8443`                                         | Address of the app API, or `off`; repeatable. Only the home network can connect                                                        |
+| `-api-dir`                 | `/data/api`                                     | Token, TLS certificate and `settings.json` of the app API                                                                              |
+| `-api-url`                 |                                                 | URL for the app in the pairing QR code (default: the device's first LAN address)                                                       |
+| `-unpair`                  |                                                 | Replace the API token, unpairing every app, once per distinct value                                                                    |
+| `-auto-pair`               | `true`                                          | Until an app has paired, let the first app on the home network pair without the QR code                                                |
+| `-page`                    | `:80`                                           | Address of [FLTR's page](#fltrs-page) for everyone on the home network (with the app API); `""` for none                               |
+| `-page-tls`                | `:443`                                          | Address of FLTR's page over HTTPS, once the appliance has the certificate for `my.fltr.us`; `""` for none                              |
+| `-page-cert`               | the `page-cert` branch                          | URL the certificate for `my.fltr.us` and its encrypted key are published under; `""` for none (the page is HTTP only)                  |
+| `-page-name`               | `my.fltr.us,fltr.home,fltr.internal,fltr.local` | Names FLTR's page answers to, comma-separated, the first being the one to tell people; `.local` names are announced with multicast DNS |
+| `-reset-button`            | `true`                                          | [Factory reset](#factory-reset) when the RST button is held while the appliance powers on                                              |
+| `-device-info`             | `true`                                          | [Learn what devices are](#what-fltr-learns-about-devices) from their DHCP, mDNS and SSDP/UPnP announcements                            |
+| `-log-pairing`             | `new` (`always`*)                               | When to log the pairing QR code: `new` (when the token is created), `always` or `never`                                                |
+| `-network`                 | `auto`                                          | Run [network protection](#network-protection): `auto` (only on a one-interface appliance next to the router), `on` or `off`            |
+| `-network-args`            |                                                 | Options for network protection, separated by spaces                                                                                    |
+| `-allowance`               | `0`                                             | Daily allowance for rules and users without `allow=`; 0 means always blocked                                                           |
+| `-state`                   | `/data/state.json`*                             | File where allowance use is kept across restarts                                                                                       |
+| `-reset-time`, `-timezone` | `00:00`, `Local`                                | When daily allowances reset; `Local` follows `TZ`                                                                                      |
+| `-usage-interval`          | `1m`                                            | How often use is measured; each active interval is charged in full                                                                     |
+| `-active-bytes`            | `65536`                                         | Bytes per interval for YouTube use to count as active                                                                                  |
+| `-protocols`               | `YouTube,YouTubeUpload,YouTubeKids`             | nDPI protocol names, or `category:NAME`, to block; see `fltr protocols`                                                                |
+| `-block-timeout`           | `10m`                                           | How long a blocked connection stays in the set                                                                                         |
+| `-max-packets`             | `24`                                            | Packets per flow to classify before giving up                                                                                          |
+| `-mode`                    | `auto`                                          | `queue` (inline), `log` (passive) or `auto` (queue; log only with `-fail-open`)                                                        |
+| `-fail-open`               | `false`                                         | Let traffic through unfiltered when FLTR is down or overloaded                                                                         |
+| `-block-log`               | `/data/blocks.jsonl`*                           | Append blocked flows as JSON lines to this file                                                                                        |
+| `-block-log-max-size`      | `10485760`                                      | Rotate the block log to `FILE.1` beyond this many bytes; 0 for no limit                                                                |
+| `-no-reset`                | `false`                                         | Don't send TCP RSTs or ICMP errors to blocked clients                                                                                  |
+| `-queue-num`               | `4269`                                          | NFQUEUE numbers in queue mode; this one and the next are used                                                                          |
+| `-nflog-group`             | `4269`                                          | NFLOG group in log mode                                                                                                                |
+| `-table`, `-priority`      | `gk_fltr`, `-10`                                | nftables table name and forward chain priority                                                                                         |
+| `-ready-file`              | `/run/fltr/ready`                               | Written once filtering has started, for `fltr health`                                                                                  |
+| `-ndpi-license`            | `not-for-profit`                                | nDPI 6 license mode; see below                                                                                                         |
+| `-v`                       | `false`                                         | Log every classified flow                                                                                                              |
 
 \* set by the image's `%runscript`; the program itself defaults to none (or
 `new` for `-log-pairing`).
 
 Environment variables:
 
-| Variable | Description |
-|---|---|
-| `FLTR_RULES` | Rules in the rules-file syntax, separated by `;` or newlines |
-| `FLTR_ARGS` | Extra flags, parsed after the command line; quote values with spaces |
-| `TZ` | Timezone of `-timezone=Local`, e.g. `America/Denver` |
+| Variable     | Description                                                          |
+| ------------ | -------------------------------------------------------------------- |
+| `FLTR_RULES` | Rules in the rules-file syntax, separated by `;` or newlines         |
+| `FLTR_ARGS`  | Extra flags, parsed after the command line; quote values with spaces |
+| `TZ`         | Timezone of `-timezone=Local`, e.g. `America/Denver`                 |
 
 ## Building and testing
 
@@ -881,6 +911,7 @@ To build for one architecture only, run `make ndpi ARCHS=amd64` and
 unprivileged network namespaces to build client, router and server
 namespaces, runs FLTR with real nftables and NFQUEUE or NFLOG, and checks
 the following:
+
 - `fltr health` fails before FLTR starts and passes once it filters.
 - TLS-over-TCP and QUIC connections to YouTube hostnames fail immediately,
   while other connections succeed.

@@ -106,21 +106,21 @@ type Options struct {
 
 // Firewall is an installed gk-fltr table.
 type Firewall struct {
-	mu           sync.Mutex
-	opts         Options
-	conn         *nftables.Conn
-	table        *nftables.Table
-	block4       *nftables.Set
-	block6       *nftables.Set
-	allow4       *nftables.Set
-	allow6       *nftables.Set
-	meter4       *nftables.Set
-	meter6       *nftables.Set
-	curfewMAC    *nftables.Set
-	curfew4      *nftables.Set
-	curfew6      *nftables.Set
+	mu        sync.Mutex
+	opts      Options
+	conn      *nftables.Conn
+	table     *nftables.Table
+	block4    *nftables.Set
+	block6    *nftables.Set
+	allow4    *nftables.Set
+	allow6    *nftables.Set
+	meter4    *nftables.Set
+	meter6    *nftables.Set
+	curfewMAC *nftables.Set
+	curfew4   *nftables.Set
+	curfew6   *nftables.Set
 	// curfew is what SetCurfew put in the curfew sets, to restore them.
-	curfew map[*nftables.Set][][]byte
+	curfew       map[*nftables.Set][][]byte
 	keyV4, keyV6 nftables.SetDatatype
 	// elems remembers the block and meter set elements and when they expire,
 	// so that install can restore them after the table was flushed.
