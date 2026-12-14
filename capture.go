@@ -17,7 +17,7 @@ import (
 
 // listenQueue receives the packets of one conntrack direction from NFQUEUE
 // queue num and sets each packet's verdict from the engine.
-func listenQueue(ctx context.Context, num uint16, dir engine.Dir, failOpen bool, eng *engine.Engine) (io.Closer, error) {
+func listenQueue(ctx context.Context, num uint16, dir engine.Dir, failOpen bool, eng *engine.Engine, busy *handling, slot int) (io.Closer, error) {
 	// GSO: don't make the kernel segment large packets just to queue them.
 	flags := uint32(nfqueue.NfQaCfgFlagGSO)
 	if failOpen {
@@ -42,6 +42,8 @@ func listenQueue(ctx context.Context, num uint16, dir engine.Dir, failOpen bool,
 			return 0
 		}
 		verdict := nfqueue.NfAccept
+		busy.start(slot, time.Now())
+		defer busy.done(slot)
 		if a.Payload != nil {
 			p := engine.Packet{Data: *a.Payload, Time: time.Now(), Dir: dir}
 			if a.HwAddr != nil {
@@ -71,7 +73,7 @@ func listenQueue(ctx context.Context, num uint16, dir engine.Dir, failOpen bool,
 
 // listenLog receives copies of packets from NFLOG group and feeds them to
 // the engine. The packets themselves have already been accepted.
-func listenLog(ctx context.Context, group uint16, eng *engine.Engine) (io.Closer, error) {
+func listenLog(ctx context.Context, group uint16, eng *engine.Engine, busy *handling) (io.Closer, error) {
 	nf, err := nflog.Open(&nflog.Config{
 		Group:    group,
 		Copymode: nflog.CopyPacket,
@@ -87,6 +89,8 @@ func listenLog(ctx context.Context, group uint16, eng *engine.Engine) (io.Closer
 		if a.Payload == nil {
 			return 0
 		}
+		busy.start(0, time.Now())
+		defer busy.done(0)
 		p := engine.Packet{Data: *a.Payload, Time: time.Now()}
 		if a.Timestamp != nil {
 			p.Time = *a.Timestamp
@@ -129,14 +133,15 @@ func (cs closers) Close() error {
 
 // startCapture binds the packet receivers for mode and then installs the
 // nftables table that feeds them, so no packet is queued without a reader.
-func startCapture(ctx context.Context, mode firewall.Mode, opts firewall.Options, eng *engine.Engine) (*firewall.Firewall, io.Closer, error) {
+// busy tracks the packets each receiver is on, for fltr health.
+func startCapture(ctx context.Context, mode firewall.Mode, opts firewall.Options, eng *engine.Engine, busy *handling) (*firewall.Firewall, io.Closer, error) {
 	var cs closers
 	if mode == firewall.ModeQueue {
-		for _, q := range []struct {
+		for i, q := range []struct {
 			num uint16
 			dir engine.Dir
 		}{{opts.Queue, engine.DirOriginal}, {opts.Queue + 1, engine.DirReply}} {
-			c, err := listenQueue(ctx, q.num, q.dir, opts.FailOpen, eng)
+			c, err := listenQueue(ctx, q.num, q.dir, opts.FailOpen, eng, busy, i)
 			if err != nil {
 				cs.Close()
 				return nil, nil, err
@@ -144,7 +149,7 @@ func startCapture(ctx context.Context, mode firewall.Mode, opts firewall.Options
 			cs = append(cs, c)
 		}
 	} else {
-		c, err := listenLog(ctx, opts.Group, eng)
+		c, err := listenLog(ctx, opts.Group, eng, busy)
 		if err != nil {
 			return nil, nil, err
 		}

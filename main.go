@@ -845,20 +845,21 @@ func run(args []string) error {
 		FailOpen:     *failOpen,
 	}
 	var capture io.Closer
+	busy := newHandling(2) // one per receiver: a queue per direction, or the log
 	if *mode == "log" {
 		if !*failOpen {
 			log.Printf("warning: log mode is passive and cannot fail closed; traffic is unfiltered while fltr is down")
 		}
-		fw, capture, err = startCapture(ctx, firewall.ModeLog, opts, eng)
+		fw, capture, err = startCapture(ctx, firewall.ModeLog, opts, eng, busy)
 	} else {
-		fw, capture, err = startCapture(ctx, firewall.ModeQueue, opts, eng)
+		fw, capture, err = startCapture(ctx, firewall.ModeQueue, opts, eng, busy)
 		if err != nil && *mode == "auto" {
 			if !*failOpen {
 				return fmt.Errorf("queue mode unavailable: %w\n"+
 					"Failing closed needs queue mode (CONFIG_NFT_QUEUE). Use -mode=log or -fail-open to run without it.", err)
 			}
 			log.Printf("queue mode unavailable (%v); falling back to log mode", err)
-			fw, capture, err = startCapture(ctx, firewall.ModeLog, opts, eng)
+			fw, capture, err = startCapture(ctx, firewall.ModeLog, opts, eng, busy)
 		}
 	}
 	if err != nil {
@@ -1023,6 +1024,29 @@ func run(args []string) error {
 			}
 		}
 	}
+	// Every second, from this loop: that it runs, and how packet handling
+	// and network protection's resolver are doing, for fltr health.
+	aliveWarned := false
+	reportAlive := func(now time.Time) {
+		a := alive{Time: now, HandlingSince: busy.since()}
+		if fw.Mode() == firewall.ModeQueue {
+			a.Queues = []uint16{opts.Queue, opts.Queue + 1}
+		}
+		if *networkMode != "off" {
+			switch prot.state() {
+			case protSteering, protBridge, protManual:
+				if names := splitNames(flagValue(netArgs, "local-name", "")); len(names) > 0 {
+					a.DNS, a.DNSName = networkDNS(netArgs), names[0]
+				}
+			}
+		}
+		if err := writeAlive(aliveFile(*readyFile), a); err != nil && !aliveWarned {
+			aliveWarned = true
+			log.Printf("writing %s: %v (fltr health will fail)", aliveFile(*readyFile), err)
+		}
+	}
+	reportAlive(time.Now())
+	defer os.Remove(aliveFile(*readyFile))
 	for {
 		select {
 		case <-ctx.Done():
@@ -1031,7 +1055,8 @@ func run(args []string) error {
 				apiSrv.SaveSeen()
 			}
 			return nil
-		case <-ensure.C:
+		case now := <-ensure.C:
+			reportAlive(now)
 			if reinstalled, err := fw.Ensure(); err != nil {
 				log.Printf("checking nftables table: %v", err)
 			} else if reinstalled {

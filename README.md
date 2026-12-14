@@ -259,6 +259,19 @@ a new release once that holds, and rolls back one that never gets there. It
 reads a marker FLTR writes to `/run/fltr/ready`, which lives on the
 container's own tmpfs, so a table left behind by a crashed run doesn't count.
 
+It also fails when FLTR is running but stuck, which would otherwise cut the home off the internet (failing closed) or leave it unprotected (failing open) until someone noticed. FLTR's main loop writes `/run/fltr/alive` every second, and `fltr health` fails when:
+
+- the main loop hasn't written it for 20 seconds;
+- the packet engine has been on one packet for more than 10 seconds;
+- a queue (in queue mode) has 2048 or more packets waiting;
+- network protection's resolver, while it's protecting, doesn't answer one of FLTR's own names (`-page-name`), which it answers itself, so an internet outage doesn't count.
+
+From Ramekin 0.4.4 the device runs the check every 30 seconds while FLTR runs and restarts FLTR after 3 failures in a row. If restarting doesn't help, for example because a driver is stuck, it can reboot the appliance, at most once an hour:
+
+```sh
+ramekin device set fltr --health-exec "fltr health" --health-reboot-after 3 --apply
+```
+
 ### Kernel requirements
 
 All of these must be built in (`=y`): `NF_TABLES_INET`, `NFT_CT`,
