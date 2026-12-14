@@ -56,7 +56,7 @@ type Status struct {
 	// its RST button; left out if never.
 	LastReset time.Time `json:"last_reset,omitzero"`
 	// TimeZone is the appliance's timezone (IANA name, "UTC" when none was set),
-	// and TimeZoneSource where it came from: "app" (PUT /timezone), "box"
+	// and TimeZoneSource where it came from: "app" (PUT /timezone), "appliance"
 	// (-timezone) or "default" (nothing set: UTC).
 	TimeZone       string `json:"timezone"`
 	TimeZoneSource string `json:"timezone_source"`

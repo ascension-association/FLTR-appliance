@@ -32,7 +32,7 @@ for want in 'Network protection' 'This device' 'YouTube' 'Not allowed on this de
 done
 # PAGE_OUT=file keeps the page, to look at.
 [ -n "${PAGE_OUT:-}" ] && cp page.out "$PAGE_OUT"
-expect "page for the box's address" "200 " "$(page http://192.168.1.1/)"
+expect "page for the appliance's address" "200 " "$(page http://192.168.1.1/)"
 expect "page for another name" "421 " "$(page -H 'Host: evil.example' http://192.168.1.1/)"
 expect "form with a bad token" "303 http://192.168.1.1/?n=token" \
   "$(page -d 'token=x&kind=time&minutes=30' http://192.168.1.1/request)"

@@ -98,7 +98,7 @@ netns_v6only() {
 #   client (2001:db8:1::10) --+
 #   fltr (fe80::f, vb)      --+-- switch -- router (2001:db8:1::1, fe80::1) -- server
 #
-# fltr, the router and the client share one link, as with a box plugged
+# fltr, the router and the client share one link, as with an appliance plugged
 # into a router's spare port. The client sends to the router directly until
 # something steers it; replies from the router always go straight to it.
 # $SW is the switch namespace.

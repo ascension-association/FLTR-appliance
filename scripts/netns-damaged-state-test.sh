@@ -1,8 +1,8 @@
 #!/bin/sh
-# End-to-end test of a box whose saved state came back empty, in unprivileged
+# End-to-end test of an appliance whose saved state came back empty, in unprivileged
 # network namespaces (no root needed); see scripts/netns-lib.sh.
 #
-# On 2026-12-04 a box rebooted some hours after a factory reset came back
+# On 2026-12-04 an appliance rebooted some hours after a factory reset came back
 # with every file fltr had made since the reset empty: they had never
 # reached the disk. fltr then refused to start ("token too short", then
 # "failed to find any PEM data"), and the household was left unfiltered.
@@ -24,7 +24,7 @@ gk_stop
 
 files=$(find "$WORK/api" "$WORK/state.json" "$WORK/blocks.jsonl" -type f -size +0 2>/dev/null)
 for f in $files; do : > "$f"; done
-# Files this run didn't make, but a household's box has.
+# Files this run didn't make, but a household's appliance has.
 for f in settings.json requests.json; do : > "$WORK/api/$f"; files="$files $WORK/api/$f"; done
 echo "emptied: $(echo $files | sed "s|$WORK/||g")"
 case " $(echo $files) " in

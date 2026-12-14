@@ -444,7 +444,7 @@ func run(args []string) error {
 
 	// The timezone: the app's choice (settings.json) over -timezone. Only the
 	// appliance's clock and this count; devices' own clocks and timezones never do.
-	tzSource := "box"
+	tzSource := "appliance"
 	if *timezone == "Local" && os.Getenv("TZ") == "" {
 		tzSource = "default"
 	}
@@ -457,7 +457,7 @@ func run(args []string) error {
 			}
 		}
 	}
-	boxLoc, boxTZSource := loc, tzSource
+	applianceLoc, applianceTZSource := loc, tzSource
 	var tzMu sync.Mutex
 
 	tracker := quota.New(quota.Config{
@@ -777,7 +777,7 @@ func run(args []string) error {
 			History:  sink.hist,
 			Location: tracker.Location,
 			SetTimeZone: func(name string) error {
-				l, src := boxLoc, boxTZSource
+				l, src := applianceLoc, applianceTZSource
 				if name != "" {
 					var err error
 					if l, err = time.LoadLocation(name); err != nil {
