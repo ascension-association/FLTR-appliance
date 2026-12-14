@@ -1,0 +1,5 @@
+# Commits git blame skips (GitHub reads this file; locally run
+# git config blame.ignoreRevsFile .git-blame-ignore-revs).
+
+# Check every commit: formatting, gofmt, go mod tidy and govulncheck (#14)
+06589158af8d7449347b4bbbf1274aaa4ca25533
