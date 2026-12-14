@@ -62,11 +62,11 @@ The QR code holds a URI:
 fltr://pair?url=https%3A%2F%2F192.168.1.1%3A8443&token=<64 hex chars>&pin=sha256%2F<base64>
 ```
 
-| Parameter | Meaning |
-|---|---|
-| `url` | Base URL of the API, no trailing slash |
-| `token` | Bearer token for every request |
-| `pin` | SHA-256 of the certificate's public key (SPKI), base64, prefixed `sha256/` |
+| Parameter | Meaning                                                                    |
+| --------- | -------------------------------------------------------------------------- |
+| `url`     | Base URL of the API, no trailing slash                                     |
+| `token`   | Bearer token for every request                                             |
+| `pin`     | SHA-256 of the certificate's public key (SPKI), base64, prefixed `sha256/` |
 
 The app should store the token in encrypted storage (e.g. Android Keystore
 and EncryptedSharedPreferences).
@@ -133,15 +133,15 @@ from before replaces it when it starts, so apps must pair again.
 - Durations are whole seconds, and times are RFC 3339.
 - Errors look like `{"error": "message"}` and use these status codes:
 
-| Code | When |
-|---|---|
-| 400 | Invalid body or value |
-| 401 | Missing or wrong token |
-| 403 | Request from outside the home network |
-| 404 | Unknown user |
-| 409 | `POST /pair` after an app has paired |
-| 429 | 10 failed authentications from this address within a minute; retry after `Retry-After` seconds |
-| 500 | Server-side failure, e.g. disk |
+| Code | When                                                                                           |
+| ---- | ---------------------------------------------------------------------------------------------- |
+| 400  | Invalid body or value                                                                          |
+| 401  | Missing or wrong token                                                                         |
+| 403  | Request from outside the home network                                                          |
+| 404  | Unknown user                                                                                   |
+| 409  | `POST /pair` after an app has paired                                                           |
+| 429  | 10 failed authentications from this address within a minute; retry after `Retry-After` seconds |
+| 500  | Server-side failure, e.g. disk                                                                 |
 
 ## Model
 
@@ -178,7 +178,7 @@ from before replaces it when it starts, so apps must pair again.
   "time": "2026-10-12T15:00:00Z",
   "uptime_seconds": 25200,
   "next_reset": "2026-10-13T06:00:00Z",
-  "rules": {"ip": 1, "mac": 3, "ja4": 0},
+  "rules": { "ip": 1, "mac": 3, "ja4": 0 },
   "users": 2,
   "protection": {
     "state": "steering",
@@ -241,17 +241,17 @@ before can use it to tell the parent the appliance was reset, and when.
   filters multicast can hide devices. Not reported when network
   protection is off or runs with `-ipv6`.
 
-    ```json
-    "ipv6": {
-      "since": "2026-12-02T18:00:00Z",
-      "last_advert": "2026-12-02T19:20:00Z",
-      "router": "aa:bb:cc:00:00:01",
-      "prefixes": ["2001:db8:1:2::/64"],
-      "devices": [
-        {"mac": "02:11:22:33:44:55", "addresses": ["2001:db8:1:2::1234"], "last_seen": "2026-12-02T19:18:40Z"}
-      ]
-    }
-    ```
+  ```json
+  "ipv6": {
+    "since": "2026-12-02T18:00:00Z",
+    "last_advert": "2026-12-02T19:20:00Z",
+    "router": "aa:bb:cc:00:00:01",
+    "prefixes": ["2001:db8:1:2::/64"],
+    "devices": [
+      {"mac": "02:11:22:33:44:55", "addresses": ["2001:db8:1:2::1234"], "last_seen": "2026-12-02T19:18:40Z"}
+    ]
+  }
+  ```
 
 - `one_way` is there while FLTR masquerades some devices' IPv4 because
   their replies went around it: with one cable, some routers send replies
@@ -261,8 +261,7 @@ before can use it to tell the parent the appliance was reset, and when.
   and `since`. While a device is listed, port forwards on the router to it
   don't work. From FLTR 0.2.40.
 
-`events` are changes the parent should hear about, newest first, at most
-50. They survive restarts, and `id` keeps increasing, so the app can
+`events` are changes the parent should hear about, newest first, at most 50. They survive restarts, and `id` keeps increasing, so the app can
 remember the last `id` it showed and notify about newer ones. `kind` is a
 `state` the appliance changed to (`steering`, `bridge`, `waiting`),
 `router_side` (both ports are in use while devices are connected straight
@@ -344,8 +343,13 @@ Returns all users, sorted by name, as an array of user objects:
   "paused": false,
   "managed": true,
   "devices": [
-    {"type": "mac", "value": "aa:bb:cc:dd:ee:01", "source": "settings"},
-    {"type": "ip",  "value": "192.168.1.23/32",   "source": "rules", "name": "Living room TV"}
+    { "type": "mac", "value": "aa:bb:cc:dd:ee:01", "source": "settings" },
+    {
+      "type": "ip",
+      "value": "192.168.1.23/32",
+      "source": "rules",
+      "name": "Living room TV"
+    }
   ]
 }
 ```
@@ -371,7 +375,10 @@ Creates or replaces the user's settings:
 ```json
 {
   "allowance_seconds": 7200,
-  "devices": [{"type": "mac", "value": "AA:BB:CC:DD:EE:01"}, {"type": "ip", "value": "192.168.1.23"}]
+  "devices": [
+    { "type": "mac", "value": "AA:BB:CC:DD:EE:01" },
+    { "type": "ip", "value": "192.168.1.23" }
+  ]
 }
 ```
 
@@ -399,7 +406,7 @@ none.
 ### `POST /api/v1/users/{name}/extra`
 
 ```json
-{"seconds": 1800}
+{ "seconds": 1800 }
 ```
 
 Grants extra time until the next reset and returns the user object.
@@ -526,13 +533,13 @@ kept in the settings file and don't affect filtering.
 `GET` returns every name, sorted by type and value:
 
 ```json
-[{"type": "mac", "value": "aa:bb:cc:dd:ee:01", "name": "Alice's iPad"}]
+[{ "type": "mac", "value": "aa:bb:cc:dd:ee:01", "name": "Alice's iPad" }]
 ```
 
 `PUT` sets one name and returns it:
 
 ```json
-{"type": "mac", "value": "AA:BB:CC:DD:EE:01", "name": "Alice's iPad"}
+{ "type": "mac", "value": "AA:BB:CC:DD:EE:01", "name": "Alice's iPad" }
 ```
 
 - `type` is `mac` or `ip`, and the value is normalized as for users, so an
@@ -554,12 +561,17 @@ category (both sorted case-insensitively):
 
 ```json
 {
-  "protocols": ["YouTube", "YouTubeUpload", "YouTubeKids", "category:SocialNetwork"],
+  "protocols": [
+    "YouTube",
+    "YouTubeUpload",
+    "YouTubeKids",
+    "category:SocialNetwork"
+  ],
   "default": ["YouTube", "YouTubeUpload", "YouTubeKids"],
   "custom": true,
   "categories": [
-    {"name": "Media", "protocols": ["YouTube", "YouTubeUpload", "..."]},
-    {"name": "SocialNetwork", "protocols": ["Facebook", "Instagram", "..."]}
+    { "name": "Media", "protocols": ["YouTube", "YouTubeUpload", "..."] },
+    { "name": "SocialNetwork", "protocols": ["Facebook", "Instagram", "..."] }
   ]
 }
 ```
@@ -590,7 +602,7 @@ subdomains.
 `GET`, and `PUT` and `DELETE` after the change, return the list, sorted:
 
 ```json
-{"domains": ["school.example", "www.bet365.com"]}
+{ "domains": ["school.example", "www.bet365.com"] }
 ```
 
 - `PUT` allows `{domain}` (URL-escaped); `DELETE` takes it back. Both are
@@ -615,11 +627,11 @@ FLTR's long-term record, for audits and charts. Unlike the block log it
 never rotates or ages out: it's kept in `history/` in the API directory, a
 file per month. Entries come oldest first.
 
-| Query | Meaning |
-|---|---|
-| `since`, `until` | Only entries in this time range (RFC 3339; `until` defaults to now) |
-| `type` | `change` or `hour` |
-| `limit` | The oldest this many, 1 to 10000 (default 1000). Page by passing the last entry's `time` as the next `since` |
+| Query            | Meaning                                                                                                      |
+| ---------------- | ------------------------------------------------------------------------------------------------------------ |
+| `since`, `until` | Only entries in this time range (RFC 3339; `until` defaults to now)                                          |
+| `type`           | `change` or `hour`                                                                                           |
+| `limit`          | The oldest this many, 1 to 10000 (default 1000). Page by passing the last entry's `time` as the next `since` |
 
 `change` entries are every change a parent made, as in the block log
 (`client`, `change`, `host`, `detail`).
@@ -633,12 +645,15 @@ and for a user's managed time:
   "time": "2026-11-28T20:00:00Z",
   "user": "alice",
   "device": "mac aa:bb:cc:dd:ee:01",
-  "blocks": {"allowance_exhausted": 2, "blocklist": 1},
-  "categories": {"Gambling": 1},
-  "apps": {"YouTube": 2},
+  "blocks": { "allowance_exhausted": 2, "blocklist": 1 },
+  "categories": { "Gambling": 1 },
+  "apps": { "YouTube": 2 },
   "allowed": 1,
   "bytes": 1001000,
-  "top_domains": [{"domain": "googlevideo.com", "bytes": 1000000}, {"domain": "roblox.com", "bytes": 1000}]
+  "top_domains": [
+    { "domain": "googlevideo.com", "bytes": 1000000 },
+    { "domain": "roblox.com", "bytes": 1000 }
+  ]
 }
 ```
 
@@ -670,12 +685,23 @@ From FLTR 0.3.3. What network protection blocks, and the internet's speed:
 
 ```json
 {
-  "blocked_domains": {"Ads": 310000, "Adult content": 950000, "Gambling": 180000, "Other": 1200},
+  "blocked_domains": {
+    "Ads": 310000,
+    "Adult content": 950000,
+    "Gambling": 180000,
+    "Other": 1200
+  },
   "blocked_domains_total": 1441200,
   "speed_test": {
     "available": true,
     "running": false,
-    "last": {"time": "2026-12-07T23:10:00Z", "download_mbps": 312.4, "upload_mbps": 21.7, "latency_ms": 11.8, "server": "DEN"}
+    "last": {
+      "time": "2026-12-07T23:10:00Z",
+      "download_mbps": 312.4,
+      "upload_mbps": 21.7,
+      "latency_ms": 11.8,
+      "server": "DEN"
+    }
   }
 }
 ```
@@ -711,15 +737,16 @@ Returns recent entries from the block log (`-block-log`), oldest first. Each
 entry has the same form as a line in that file (see the README). The result
 is `[]` without a block log.
 
-| Query | Meaning |
-|---|---|
-| `since` | Only entries after this RFC 3339 time |
-| `user` | Only this user's entries |
+| Query   | Meaning                                                          |
+| ------- | ---------------------------------------------------------------- |
+| `since` | Only entries after this RFC 3339 time                            |
+| `user`  | Only this user's entries                                         |
 | `limit` | At most this many of the newest matches, 1 to 1000 (default 100) |
 
 Only the last 1 MiB of the current log file is searched.
 
 Each entry's `reason` is one of:
+
 - `rule`: blocked outright.
 - `allowance_exhausted`: the user's time ran out.
 - `paused`: the user was paused.
@@ -844,15 +871,15 @@ with its `request_id` (see `GET /status`), so the app can notify the parent.
 `POST /requests/{id}` with `{"decision": "..."}` decides one and returns
 it:
 
-| Decision | For | Effect |
-|---|---|---|
-| `allow_hour` | `site` | Unblocks `domain` for the device that asked, for an hour |
-| `allow_today` | `site` | The same, until the daily reset |
-| `allow_always` | `site` | The same, until taken back |
-| `allow` | `time` | Gives the user `minutes` more today, like `POST /users/{name}/extra` |
-| `allow` | `device` | Gives the device to `for`, by its MAC address (it leaves anyone else's devices), like adding it with `PUT /users/{name}`; 409 if `for` is no longer set up |
-| `allow` | `guest` | Lets the guest in until `until` (`{"decision": "allow", "until": "2026-10-14T20:00:00Z"}`; left out: midnight, appliance time), at most 7 days from now |
-| `deny` | any | Says no; for an allowed site, takes the allow back |
+| Decision       | For      | Effect                                                                                                                                                     |
+| -------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `allow_hour`   | `site`   | Unblocks `domain` for the device that asked, for an hour                                                                                                   |
+| `allow_today`  | `site`   | The same, until the daily reset                                                                                                                            |
+| `allow_always` | `site`   | The same, until taken back                                                                                                                                 |
+| `allow`        | `time`   | Gives the user `minutes` more today, like `POST /users/{name}/extra`                                                                                       |
+| `allow`        | `device` | Gives the device to `for`, by its MAC address (it leaves anyone else's devices), like adding it with `PUT /users/{name}`; 409 if `for` is no longer set up |
+| `allow`        | `guest`  | Lets the guest in until `until` (`{"decision": "allow", "until": "2026-10-14T20:00:00Z"}`; left out: midnight, appliance time), at most 7 days from now    |
+| `deny`         | any      | Says no; for an allowed site, takes the allow back                                                                                                         |
 
 A decided request answers 409, except `deny` on an allowed site. An allowed
 site is unblocked only for that device, by its MAC address when known, and
@@ -929,7 +956,13 @@ The sign-ins in effect, newest first:
     "start": "2026-10-12T18:00:00Z",
     "end": "2026-10-13T06:00:00Z",
     "latest": "2026-10-19T18:00:00Z",
-    "devices": [{"mac": "06:aa:00:00:00:32", "ip": "192.168.1.32", "name": "Sam's phone"}]
+    "devices": [
+      {
+        "mac": "06:aa:00:00:00:32",
+        "ip": "192.168.1.32",
+        "name": "Sam's phone"
+      }
+    ]
   }
 ]
 ```

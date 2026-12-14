@@ -52,7 +52,6 @@ func spkiPin(cert tls.Certificate) (string, error) {
 	return "sha256/" + base64.StdEncoding.EncodeToString(sum[:]), nil
 }
 
-
 // pairOpenFile marks a token that no app has used yet. While it exists,
 // an app on the home network may pair without the QR code (see
 // Server.pairPost). Only a new token creates it, so devices paired before

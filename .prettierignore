@@ -1,0 +1,3 @@
+# Go html/template files: Prettier does not understand template actions.
+internal/api/page/page.html
+internal/api/page/signin.html

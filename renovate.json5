@@ -1,38 +1,42 @@
 // Update policy: github.com/ascension-association/FLTR (default.json).
 {
-  $schema: 'https://docs.renovatebot.com/renovate-schema.json',
-  extends: ['github>ascension-association/FLTR'],
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: ["github>ascension-association/FLTR"],
   // The renovate-checksums workflow commits to Renovate's branches as
   // github-actions[bot]. Without this, Renovate treats that commit as
   // someone else's edit and stops rebasing the pull request.
-  gitIgnoredAuthors: ['41898283+github-actions[bot]@users.noreply.github.com'],
+  gitIgnoredAuthors: ["41898283+github-actions[bot]@users.noreply.github.com"],
   customManagers: [
     {
       // NDPI_VERSION=6.0 NDPI_DIR=/cache/ndpi-6.0
-      customType: 'regex',
-      managerFilePatterns: ['/^fltr\\.def$/'],
-      matchStrings: ['NDPI_VERSION=(?<currentValue>\\S+) NDPI_DIR=/cache/ndpi-\\S+'],
-      autoReplaceStringTemplate: 'NDPI_VERSION={{{newValue}}} NDPI_DIR=/cache/ndpi-{{{newValue}}}',
-      depNameTemplate: 'ntop/nDPI',
-      datasourceTemplate: 'github-tags',
-      versioningTemplate: 'loose',
+      customType: "regex",
+      managerFilePatterns: ["/^fltr\\.def$/"],
+      matchStrings: [
+        "NDPI_VERSION=(?<currentValue>\\S+) NDPI_DIR=/cache/ndpi-\\S+",
+      ],
+      autoReplaceStringTemplate: "NDPI_VERSION={{{newValue}}} NDPI_DIR=/cache/ndpi-{{{newValue}}}",
+      depNameTemplate: "ntop/nDPI",
+      datasourceTemplate: "github-tags",
+      versioningTemplate: "loose",
     },
     {
       // NDPI_VERSION="${NDPI_VERSION:-6.0}"; the renovate-checksums workflow
       // then refreshes NDPI_SHA256 on the pull request's branch.
-      customType: 'regex',
-      managerFilePatterns: ['/^scripts/build-ndpi\\.sh$/'],
-      matchStrings: ['NDPI_VERSION="\\$\\{NDPI_VERSION:-(?<currentValue>[^}]+)\\}"'],
-      depNameTemplate: 'ntop/nDPI',
-      datasourceTemplate: 'github-tags',
-      versioningTemplate: 'loose',
+      customType: "regex",
+      managerFilePatterns: ["/^scripts/build-ndpi\\.sh$/"],
+      matchStrings: [
+        'NDPI_VERSION="\\$\\{NDPI_VERSION:-(?<currentValue>[^}]+)\\}"',
+      ],
+      depNameTemplate: "ntop/nDPI",
+      datasourceTemplate: "github-tags",
+      versioningTemplate: "loose",
     },
   ],
   packageRules: [
     {
       // Skip tags like 6.1-qubitowl.
-      matchDepNames: ['ntop/nDPI'],
-      allowedVersions: '/^\\d+\\.\\d+(\\.\\d+)?$/',
+      matchDepNames: ["ntop/nDPI"],
+      allowedVersions: "/^\\d+\\.\\d+(\\.\\d+)?$/",
     },
   ],
 }
