@@ -718,18 +718,17 @@ From FLTR 0.3.3. What network protection blocks, and the internet's speed:
 
 From FLTR 0.3.3. Starts a speed test of the home internet connection from
 the appliance and answers `202` at once, with `speed_test` as in
-`GET /metrics`; poll that for the result. It uses Cloudflare's public
-speed test (`speed.cloudflare.com`), the only time FLTR contacts it, and
-measures the way Cloudflare's own client does, with fewer requests: latency
-is the median of 6 empty requests; download and upload use one request at
-a time, a quarter second apart, growing from 100 kB until a request takes a
-second, and report the 90th percentile of their speeds. A test takes from
-about 15 seconds on a fast line to about a minute on a slow one. Cloudflare
-limits how much a network may test in a while (any device's tests count),
-answering `429` with how long to wait. FLTR waits and tries again when the
-wait is short, at most three times; when it is longer, or the server keeps
-limiting, the test fails at once with an `error` saying when to try again.
-`409` while a test is running.
+`GET /metrics`; poll that for the result. It uses LibreSpeed
+(librespeed.org), open source: from FLTR 0.3.8 the public LibreSpeed server
+with the lowest latency from LibreSpeed's list (before, Cloudflare's speed
+test). Only a speed test contacts these servers. It measures the way
+LibreSpeed's own clients do: latency is the median of 6 empty requests on a
+warm connection; download and upload each run 3 requests at once for 15
+seconds, leaving out the first 1.5 seconds of downloading and 3 of uploading
+while connections ramp up. A test takes about 40 seconds, and on a fast line
+moves a few gigabytes. `server` names the server, e.g. "Denver, USA
+(Sharktech)". If no server answers, or one fails mid-test, the test fails with
+an `error`. `409` while a test is running.
 
 ### `GET /api/v1/blocks`
 
