@@ -42,3 +42,32 @@ func TestResolveProtocols(t *testing.T) {
 		}
 	}
 }
+
+// TestDefaultProtocols: the default names only categories nDPI has, and
+// covers what parents expect limited without opening the list.
+func TestDefaultProtocols(t *testing.T) {
+	mod, err := ndpi.New(ndpi.LicenseNotForProfit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mod.Close()
+	ids, err := resolveProtocols(mod, defaultProtocols)
+	if err != nil {
+		t.Fatal(err)
+	}
+	has := map[uint16]bool{}
+	for _, i := range ids {
+		has[i] = true
+	}
+	for _, name := range []string{"YouTube", "YouTubeKids", "TikTok", "Instagram", "NetFlix", "EpicGames", "Roblox", "WhatsApp"} {
+		if i, ok := mod.ProtoID(name); !ok || !has[i] {
+			t.Errorf("default doesn't cover %s", name)
+		}
+	}
+	// Calls stay out, so children can always call home.
+	for _, name := range []string{"WhatsAppCall", "SignalVoip", "TeamsCall"} {
+		if i, ok := mod.ProtoID(name); !ok || has[i] {
+			t.Errorf("default covers %s (or nDPI doesn't know it)", name)
+		}
+	}
+}

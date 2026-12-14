@@ -508,6 +508,12 @@ device in the list it is. This helps the app pick devices for a user.
 - `blocked` is `true` when a parent blocked the device from the internet
   (`PUT /blocked/{mac}`, from FLTR 0.2.33). It is missing otherwise.
 
+### `DELETE /api/v1/devices/{id}`
+
+From FLTR 0.3.9. Removes a device from the list, by its MAC address (any usual spelling), or by its IP address for a device listed without one: for a device that came by once, such as a guest's phone. The name given to it goes too. It answers 204, and is logged as a change (`GET /blocks`, reason `change`, `change` `device_forgotten`). If the device comes back, it's listed again as a new one.
+
+A device that is someone's (by the settings or the rules file) or that a parent blocked answers 409: it would vanish from the list while its person or block still applied. Take it from its person, or let it back online, first. A device not listed answers 404.
+
 ### `PUT /api/v1/blocked/{mac}` and `DELETE /api/v1/blocked/{mac}`
 
 `PUT` blocks the device with this MAC address (any usual spelling) from
@@ -769,7 +775,8 @@ Each entry's `reason` is one of:
   (`protocols` for `PUT /protocols`, `allowlist_add` and `allowlist_remove`
   for `/allowlist`, `site_allowed` and `site_disallowed` for site requests
   allowed or taken back), `detail` says how in words, and `host` names the
-  site, if any. These have `proto` `app`, `class` `Settings` and no `user`.
+  site, if any. These have `proto` `app`, `class` `Settings` and no `user`,
+  and (from FLTR 0.3.9) `mac`, the phone's MAC address, when the appliance knows it.
   Changes that change nothing (allowing a site twice) aren't recorded.
 
 ```json
@@ -800,8 +807,10 @@ every list that has a domain.
 
 `client` is the address the device used, which can be IPv6. Then
 `client_v4` is its IPv4 address, if the appliance knows it (by its MAC address,
-from its ARP table). Apps should show `client_v4` when it's there: it's the
+from its ARP table or the devices it has seen). Apps should show `client_v4` when it's there: it's the
 address parents know the device by, and the one names are given under.
+
+`client_name` (from FLTR 0.3.9) is the name given to the device in the app (`PUT /names`), if any, as it is now: it's worked out when the log is read. To name the device, apps should use `client_name`, then `client_v4`, then `client`.
 
 `routine` is true for blocks nobody asked for, such as a browser or phone
 checking on its own for an encrypted DNS resolver (Google, Cloudflare,

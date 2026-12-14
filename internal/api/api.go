@@ -316,6 +316,7 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("PUT /api/v1/sessions/{id}", s.putSession)
 	mux.HandleFunc("DELETE /api/v1/sessions/{id}", s.deleteSession)
 	mux.HandleFunc("GET /api/v1/devices", s.devices)
+	mux.HandleFunc("DELETE /api/v1/devices/{id}", s.deleteDevice)
 	mux.HandleFunc("GET /api/v1/blocks", s.blocks)
 	mux.HandleFunc("PUT /api/v1/blocked/{mac}", s.putBlocked)
 	mux.HandleFunc("DELETE /api/v1/blocked/{mac}", s.deleteBlocked)
@@ -1155,7 +1156,20 @@ func (s *Server) blocks(w http.ResponseWriter, r *http.Request) {
 		if es[i].ClientV4 == "" && !isIPv4(es[i].Client) {
 			if v4 := s.preferIPv4(es[i].Client, es[i].MAC); v4 != es[i].Client {
 				es[i].ClientV4 = v4
+			} else if v4 := s.seenIPv4(es[i].MAC); v4 != "" {
+				es[i].ClientV4 = v4
 			}
+		}
+	}
+	// The device's name as it is now, for people: names come and go after
+	// the entry was written.
+	if set, err := settings.Load(s.cfg.SettingsPath); err == nil && len(set.Names) > 0 {
+		for i := range es {
+			ip := es[i].ClientV4
+			if ip == "" {
+				ip = es[i].Client
+			}
+			es[i].ClientName = deviceName(set.Names, ip, es[i].MAC)
 		}
 	}
 	writeJSON(w, http.StatusOK, es)
@@ -1210,16 +1224,28 @@ func readBlocks(path string, since time.Time, user string, limit int) ([]blocklo
 // audit records a change to what FLTR blocks, made from the phone that sent
 // r, so it can't be made and undone without a trace.
 func (s *Server) audit(r *http.Request, change, host, detail string) {
-	var client string
+	var client, mac, v4 string
 	if ap, err := netip.ParseAddrPort(r.RemoteAddr); err == nil {
-		client = ap.Addr().Unmap().String()
+		addr := ap.Addr().Unmap()
+		client = addr.String()
+		// The phone's MAC address, so the entry can show its name, and
+		// its IPv4 address when it called over IPv6: both mean more to
+		// people than an IPv6 address.
+		if hw := s.deviceMAC(addr); hw != nil {
+			mac = hw.String()
+			if !addr.Is4() {
+				if v4 = s.preferIPv4(client, mac); v4 == client {
+					v4 = s.seenIPv4(mac)
+				}
+			}
+		}
 	}
 	log.Printf("app API: %s from %s: %s", change, client, detail)
 	if s.cfg.Audit == nil {
 		return
 	}
 	s.cfg.Audit(blocklog.Entry{
-		Time: s.cfg.Now().UTC(), Proto: "app", Client: client, Class: "Settings", Host: host,
+		Time: s.cfg.Now().UTC(), Proto: "app", Client: client, ClientV4: v4, MAC: mac, Class: "Settings", Host: host,
 		Reason: blocklog.ReasonChange, Change: change, Detail: detail,
 	})
 }

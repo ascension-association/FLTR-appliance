@@ -27,3 +27,18 @@ func isIPv4(ip string) bool {
 	a, err := netip.ParseAddr(ip)
 	return err == nil && a.Unmap().Is4()
 }
+
+// seenIPv4 returns the IPv4 address the device with mac was last seen with
+// on the home network, or "": for a device the ARP table has no IPv4
+// address for, such as a phone that talks to the appliance over IPv6.
+func (s *Server) seenIPv4(mac string) string {
+	if mac == "" {
+		return ""
+	}
+	s.seenMu.Lock()
+	defer s.seenMu.Unlock()
+	if d, ok := s.seen[mac]; ok && isIPv4(d.IP) {
+		return d.IP
+	}
+	return ""
+}
