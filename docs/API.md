@@ -302,7 +302,7 @@ simplest way around it.
 
 `timezone` is the appliance's timezone, for the daily reset and every time of day
 FLTR keeps, and `timezone_source` where it came from: `app`
-(`PUT /timezone`), `box` (`-timezone`) or `default` (nothing set, so UTC).
+(`PUT /timezone`), `appliance` (`-timezone`; `box` before 0.3.8) or `default` (nothing set, so UTC).
 Apps should set it from the parent's phone when it isn't `app`.
 
 `page_https` is whether FLTR's page answers `https://my.fltr.us` now: the

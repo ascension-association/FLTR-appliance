@@ -1,14 +1,14 @@
 # Keeps a publicly trusted certificate for my.fltr.us (FLTR's page on every
-# box) on the page-cert branch, where boxes fetch it (see pagecert.go):
+# appliance) on the page-cert branch, where appliances fetch it (see pagecert.go):
 #
 #   my.fltr.us.crt      the certificate chain (public)
 #   my.fltr.us.key.age  its private key, encrypted to keys/page-cert.recipient;
-#                       only boxes hold the matching key, built into the image
+#                       only appliances hold the matching key, built into the image
 #
 # Let's Encrypt checks that we own fltr.us with a TXT record, added and removed
 # through DreamHost's DNS API (secret DREAMHOST_API_KEY: DNS Full Access, all
 # else No Access). Every certificate gets a fresh key. The certificate is for
-# my.fltr.us alone, never *.fltr.us: every box holds its key.
+# my.fltr.us alone, never *.fltr.us: every appliance holds its key.
 #
 # Weekly, it renews once fewer than 30 days are left. Run it by hand to:
 # - test against Let's Encrypt's staging CA (staging: nothing is published), or
@@ -100,7 +100,7 @@ jobs:
           crt="$RUNNER_TEMP/lego/certificates/$DOMAIN.crt"
           openssl x509 -in "$crt" -noout -subject -issuer -startdate -enddate -ext subjectAltName
 
-      - name: Publish for boxes
+      - name: Publish for appliances
         if: steps.due.outputs.due == 'true' && inputs.staging != true
         run: |
           src="$RUNNER_TEMP/lego/certificates"

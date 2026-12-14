@@ -55,7 +55,7 @@ Stage: final
 
 # keys/page-cert.agekey decrypts the certificate for my.fltr.us
 # (pagecert.go). It isn't in git: releases are encrypted to the fleet key,
-# so only boxes have it.
+# so only appliances have it.
 %files
     rules.txt /etc/fltr/rules.txt
     labels.txt /etc/fltr/labels.txt

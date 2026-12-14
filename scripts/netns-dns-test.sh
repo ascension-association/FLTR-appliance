@@ -2,7 +2,7 @@
 # End-to-end test of DNS in bridge mode, in unprivileged network namespaces
 # (no root needed, but br_netfilter must be loaded; see scripts/netns-lib.sh).
 #
-# In bridge mode the client's traffic already crosses the box when network
+# In bridge mode the client's traffic already crosses the appliance when network
 # protection starts, so its DNS must keep working while the blocklists
 # download. The blocklist server here accepts the connection and never
 # answers, so the download takes a minute (the fetch timeout). The client

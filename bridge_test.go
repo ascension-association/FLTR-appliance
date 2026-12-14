@@ -137,7 +137,7 @@ func TestTopology(t *testing.T) {
 	fdb[phone] = "eth0"
 	check("phone back on the router's side", false, phone)
 	fdb[phone] = "eth1"
-	check("phone moved behind the box", true)
+	check("phone moved behind the appliance", true)
 
 	// The router's port unknown: ask the router.
 	delete(fdb, router)

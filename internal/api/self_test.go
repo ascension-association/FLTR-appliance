@@ -8,20 +8,20 @@ import (
 )
 
 // The appliance isn't one of the devices listed.
-func TestDevicesLeaveOutBox(t *testing.T) {
+func TestDevicesLeaveOutAppliance(t *testing.T) {
 	f := newFixture(t)
-	boxMAC, _ := net.ParseMAC("02:00:00:00:00:fe")
+	applianceMAC, _ := net.ParseMAC("02:00:00:00:00:fe")
 	phone, _ := net.ParseMAC("02:00:00:00:00:31")
-	box := netip.MustParseAddr("192.168.1.2")
+	appliance := netip.MustParseAddr("192.168.1.2")
 
 	// Recorded before the appliance was left out, as from an older release.
-	f.srv.Seen(box, boxMAC, "", "", "", f.now)
+	f.srv.Seen(appliance, applianceMAC, "", "", "", f.now)
 	f.srv.cfg.Self = func(ip netip.Addr, mac net.HardwareAddr) bool {
-		return ip == box || mac.String() == boxMAC.String()
+		return ip == appliance || mac.String() == applianceMAC.String()
 	}
-	f.srv.Seen(box, nil, "", "", "", f.now)                               // its address
-	f.srv.Seen(netip.MustParseAddr("fd00::2"), boxMAC, "", "", "", f.now) // its MAC
-	f.srv.Seen(netip.MustParseAddr("127.0.0.1"), nil, "", "", "", f.now)  // loopback
+	f.srv.Seen(appliance, nil, "", "", "", f.now)                               // its address
+	f.srv.Seen(netip.MustParseAddr("fd00::2"), applianceMAC, "", "", "", f.now) // its MAC
+	f.srv.Seen(netip.MustParseAddr("127.0.0.1"), nil, "", "", "", f.now)        // loopback
 	f.srv.Seen(netip.MustParseAddr("192.168.1.31"), phone, "", "", "", f.now)
 
 	var ds []Device
