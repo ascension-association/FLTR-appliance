@@ -27,6 +27,7 @@ type SafeSearch struct {
 	client     *dns.Client
 	blocklist  *Blocklist // optional; nil disables domain blocking
 	onBlock    func(Block)
+	onLookup   func(Lookup)
 	allowed    func(client netip.Addr, name string) bool
 	held       func(client netip.Addr) bool // waiting to sign in: everything answers with localAddr
 	guest      func(client netip.Addr) bool // only the locked categories are blocked
@@ -52,6 +53,44 @@ type Block struct {
 	// Allowed: a parent allowed the name (see SetAllowed), so it was
 	// answered after all; reported for the record.
 	Allowed bool
+}
+
+// Lookup is a name the resolver answered, and the addresses it gave.
+type Lookup struct {
+	Client netip.Addr // who asked
+	Name   string     // the name asked for, lower case, without the trailing dot
+	Type   uint16     // dns.TypeA, dns.TypeAAAA, ...
+	Addrs  []netip.Addr
+}
+
+// SetOnLookup sets a func called (on the query's goroutine, after the
+// answer is sent) for each name answered from upstream or with its safe
+// search endpoint: not for blocked, local or failed lookups.
+func (s *SafeSearch) SetOnLookup(f func(Lookup)) { s.onLookup = f }
+
+// lookedUp reports an answered lookup to onLookup.
+func (s *SafeSearch) lookedUp(w dns.ResponseWriter, q dns.Question, answer []dns.RR) {
+	if s.onLookup == nil {
+		return
+	}
+	l := Lookup{
+		Client: remoteAddr(w.RemoteAddr()),
+		Name:   strings.TrimSuffix(strings.ToLower(q.Name), "."),
+		Type:   q.Qtype,
+	}
+	for _, rr := range answer {
+		var ip net.IP
+		switch rr := rr.(type) {
+		case *dns.A:
+			ip = rr.A
+		case *dns.AAAA:
+			ip = rr.AAAA
+		}
+		if a, ok := netip.AddrFromSlice(ip); ok {
+			l.Addrs = append(l.Addrs, a.Unmap())
+		}
+	}
+	s.onLookup(l)
 }
 
 // SetOnBlock sets a func called (on the query's goroutine) for each
@@ -309,6 +348,7 @@ func (s *SafeSearch) answerSafe(w dns.ResponseWriter, r *dns.Msg, q dns.Question
 	if err := w.WriteMsg(resp); err != nil {
 		log.Printf("dns: write safe reply for %s: %v", q.Name, err)
 	}
+	s.lookedUp(w, q, resp.Answer)
 }
 
 // resolveSafe looks up the safe endpoint's records (cached briefly).
@@ -352,6 +392,9 @@ func (s *SafeSearch) forward(w dns.ResponseWriter, r *dns.Msg) {
 		stripECHRecords(in.Extra)
 	}
 	_ = w.WriteMsg(in)
+	if len(r.Question) > 0 && in.Rcode == dns.RcodeSuccess {
+		s.lookedUp(w, r.Question[0], in.Answer)
+	}
 }
 
 // ListenAndServe starts UDP and TCP listeners on addr (e.g. ":53") and blocks

@@ -670,7 +670,15 @@ and for a user's managed time:
   directions, from the kernel's connection counters; `top_domains` the ten
   sites that moved the most (by registrable domain, or the server's address
   when FLTR saw no name), the rest summed as `other`. Traffic between
-  devices at home isn't counted.
+  devices at home isn't counted. From FLTR 0.3.11, a connection that sent
+  no name (an app that doesn't, or Encrypted Client Hello with `-ech`) is
+  named by the lookup through network protection's resolver that gave its
+  server's address.
+- `top_lookups` (from FLTR 0.3.11) are the ten sites the device looked up
+  most in the hour through network protection's resolver, by registrable
+  domain, e.g. `[{"domain": "wikipedia.org", "count": 12}]`, the rest
+  summed as `other`. It's how often a site was looked up, not time or
+  bytes: apps and pages look up many sites in the background.
 - An entry with `user` and no `device` has the user's managed time:
   `used_seconds` in the hour and `used_today_seconds` by its end.
 - `app_seconds` (from FLTR 0.3.3) is how long each app was in use in the
@@ -684,7 +692,8 @@ and for a user's managed time:
 - `site_seconds` (from FLTR 0.3.10) breaks that `TLS`, `QUIC` and `HTTP`
   time down by site, the registrable domain FLTR saw (TLS SNI, HTTP
   `Host`, QUIC), e.g. `{"wikipedia.org": 600}`: the 20 used longest in
-  the hour, on the same entry as `app_seconds`. Sites used in the same
+  the hour, on the same entry as `app_seconds` (from FLTR 0.3.11, also named
+  by lookups, as for `top_domains`). Sites used in the same
   interval each count it, so they can add up to more than the apps' time;
   connections FLTR saw no name for aren't in it.
 - `device` is `mac ...` when FLTR knows the device's MAC address, else

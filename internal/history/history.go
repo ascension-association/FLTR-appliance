@@ -70,8 +70,19 @@ type Entry struct {
 	// address when FLTR didn't see a name; the rest are summed as "other".
 	Bytes      int64         `json:"bytes,omitempty"`
 	TopDomains []DomainBytes `json:"top_domains,omitempty"`
+	// TopLookups are the sites the device looked up most in the hour (by
+	// registrable domain, from network protection's resolver), most first,
+	// the rest summed as "other".
+	TopLookups []DomainCount `json:"top_lookups,omitempty"`
 
 	domains map[string]int64 // while the hour runs
+	lookups map[string]int64 // while the hour runs
+}
+
+// DomainCount is how many times a site was looked up in an hour.
+type DomainCount struct {
+	Domain string `json:"domain"`
+	Count  int64  `json:"count"`
 }
 
 // DomainBytes is a site's share of an hour's bandwidth.
@@ -277,6 +288,21 @@ func (h *Hourly) Bytes(user, device, domain string, n int64, t time.Time) {
 	b.domains[domain] += n
 }
 
+// Lookups records that device (user's, if anyone's) looked up site n
+// times up to t.
+func (h *Hourly) Lookups(user, device, site string, n int64, t time.Time) {
+	if n <= 0 || site == "" {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	b := h.bucket(t, user, device)
+	if b.lookups == nil {
+		b.lookups = map[string]int64{}
+	}
+	b.lookups[site] += n
+}
+
 // Active records that user's devices (or, for nobody's, device) used app for
 // d up to t.
 func (h *Hourly) Active(user, device, app string, d time.Duration, t time.Time) {
@@ -355,6 +381,7 @@ func (h *Hourly) Flush(now time.Time) error {
 	for k, b := range h.buckets {
 		if k.hour.Before(cur) {
 			b.TopDomains = top(b.domains)
+			b.TopLookups = topCounts(b.lookups)
 			b.SiteSeconds = longest(b.SiteSeconds, maxSites)
 			b.domains = nil
 			done = append(done, b)
@@ -385,6 +412,19 @@ func (h *Hourly) Flush(now time.Time) error {
 
 // top lists the topDomains sites that moved the most, most first, and the
 // rest as "other".
+// topCounts is top for lookups.
+func topCounts(lookups map[string]int64) []DomainCount {
+	ds := top(lookups)
+	if ds == nil {
+		return nil
+	}
+	cs := make([]DomainCount, len(ds))
+	for i, d := range ds {
+		cs[i] = DomainCount{d.Domain, d.Bytes}
+	}
+	return cs
+}
+
 func top(domains map[string]int64) []DomainBytes {
 	if len(domains) == 0 {
 		return nil

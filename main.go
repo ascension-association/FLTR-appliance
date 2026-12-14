@@ -972,6 +972,10 @@ func run(args []string) error {
 					blockedDomains.Store(&e.Domains)
 					return
 				}
+				if e.Kind == network.EventLookups {
+					lookedUp(bw, sink.hourly, e, time.Now())
+					return
+				}
 				prot.network(e)
 			})
 		}()

@@ -20,6 +20,11 @@ const (
 	// blocked by kind of site (Domains). Not for the parent: fltr reports it
 	// in GET /metrics.
 	EventBlocklist = "blocklist"
+	// EventLookups: the names one device (Client) looked up in the last
+	// minute (Lookups, how many times) and the addresses they gave (Addrs).
+	// Not for the parent: fltr keeps them in its history, and names
+	// connections it saw no name for by them.
+	EventLookups = "lookups"
 )
 
 // NetEvent is something about the home network network protection tells
@@ -34,6 +39,10 @@ type NetEvent struct {
 	Full bool `json:"full,omitempty"`
 	// Domains: EventBlocklist, domains blocked by list category.
 	Domains map[string]int `json:"domains,omitempty"`
+	// EventLookups
+	Client  string              `json:"client,omitempty"`
+	Lookups map[string]int      `json:"lookups,omitempty"`
+	Addrs   map[string][]string `json:"addrs,omitempty"`
 }
 
 // eventPrefix marks a NetEvent line in the log stream on the control socket.

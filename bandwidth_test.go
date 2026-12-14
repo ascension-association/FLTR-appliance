@@ -9,6 +9,7 @@ import (
 	"github.com/ascension-association/FLTR-appliance/internal/conntrack"
 	"github.com/ascension-association/FLTR-appliance/internal/engine"
 	"github.com/ascension-association/FLTR-appliance/internal/history"
+	"github.com/ascension-association/FLTR-appliance/internal/network"
 )
 
 func TestBandwidth(t *testing.T) {
@@ -104,4 +105,50 @@ func TestBandwidthSites(t *testing.T) {
 		return
 	}
 	t.Fatalf("no entry for alice's time in %+v", es)
+}
+
+// A connection FLTR saw no name for is named by the lookup that gave its
+// server, and lookups go into the history by site.
+func TestBandwidthNamesByLookup(t *testing.T) {
+	l, _ := history.Open(filepath.Join(t.TempDir(), "h"))
+	h := history.NewHourly(l)
+	home := netip.MustParsePrefix("192.168.1.0/24")
+	b := newBandwidth(h, home.Contains, func(netip.Addr) (string, string) { return "alice", "mac aa:bb:cc:dd:ee:01" })
+	at := time.Date(2026, 11, 28, 20, 0, 0, 0, time.UTC)
+	lookedUp(b, h, network.NetEvent{
+		Kind: network.EventLookups, Client: "192.168.1.10",
+		Lookups: map[string]int{"en.wikipedia.org": 3, "upload.wikimedia.org": 1, "www.wikipedia.org": 2},
+		Addrs:   map[string][]string{"en.wikipedia.org": {"198.35.26.96"}},
+	}, at)
+	// An app (or ECH) sent no name: TLS with no host.
+	c := conntrack.Conn{ID: 1, Proto: 6, Client: netip.MustParseAddrPort("192.168.1.10:5000"), Server: netip.MustParseAddrPort("198.35.26.96:443")}
+	b.note(engine.Decision{Tuple: engine.Tuple{Proto: 6, Client: c.Client, Server: c.Server}, Class: "TLS"}, at)
+	var conns []conntrack.Conn
+	b.dump = func() ([]conntrack.Conn, error) { return conns, nil }
+	conns = []conntrack.Conn{c}
+	b.tick(at)
+	c.BytesIn = 200_000
+	conns = []conntrack.Conn{c}
+	b.tick(at.Add(time.Minute))
+	h.Flush(at.Add(time.Hour))
+
+	es, _ := l.Read(time.Time{}, at.Add(2*time.Hour), "", 10)
+	var dev, person history.Entry
+	for _, e := range es {
+		if e.Device != "" {
+			dev = e
+		} else {
+			person = e
+		}
+	}
+	if len(dev.TopDomains) != 1 || dev.TopDomains[0].Domain != "wikipedia.org" {
+		t.Errorf("top domains = %+v, want wikipedia.org (from the lookup), not the address", dev.TopDomains)
+	}
+	if person.SiteSeconds["wikipedia.org"] != 60 {
+		t.Errorf("site seconds = %v, want a minute on wikipedia.org", person.SiteSeconds)
+	}
+	want := []history.DomainCount{{Domain: "wikipedia.org", Count: 5}, {Domain: "wikimedia.org", Count: 1}}
+	if len(dev.TopLookups) != 2 || dev.TopLookups[0] != want[0] || dev.TopLookups[1] != want[1] {
+		t.Errorf("top lookups = %+v, want %+v", dev.TopLookups, want)
+	}
 }

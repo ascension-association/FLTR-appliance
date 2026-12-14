@@ -12,6 +12,7 @@ import (
 	"github.com/ascension-association/FLTR-appliance/internal/conntrack"
 	"github.com/ascension-association/FLTR-appliance/internal/engine"
 	"github.com/ascension-association/FLTR-appliance/internal/history"
+	"github.com/ascension-association/FLTR-appliance/internal/network"
 )
 
 // bandwidth measures what each home device moves, from the conntrack
@@ -38,6 +39,10 @@ type bandwidth struct {
 	counted map[connKey]uint64     // bytes already credited, per connection
 	hosts   map[engine.Tuple]named // the name and app FLTR saw for a connection
 	last    time.Time              // the last tick
+	// answers are the names each device's lookups gave each address (see
+	// learn), for connections FLTR saw no name for: an app that doesn't
+	// send one, or Encrypted Client Hello when allowed (-ech).
+	answers map[[2]netip.Addr]named
 }
 
 type connKey struct {
@@ -60,7 +65,39 @@ func newBandwidth(h *history.Hourly, home func(netip.Addr) bool, whose func(neti
 		hourly: h, home: home, whose: whose, dump: conntrack.Dump,
 		activeBytes: 64 << 10, every: time.Minute,
 		counted: map[connKey]uint64{}, hosts: map[engine.Tuple]named{},
+		answers: map[[2]netip.Addr]named{},
 	}
+}
+
+// maxAnswers bounds the names kept from lookups.
+const maxAnswers = 50000
+
+// learn keeps the names client's lookups gave each address (name ->
+// addresses), for hostTTL.
+func (b *bandwidth) learn(client netip.Addr, addrs map[string][]string, now time.Time) {
+	if b == nil {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for name, list := range addrs {
+		for _, s := range list {
+			a, err := netip.ParseAddr(s)
+			if err != nil {
+				continue
+			}
+			k := [2]netip.Addr{client.Unmap(), a.Unmap()}
+			if _, ok := b.answers[k]; !ok && len(b.answers) >= maxAnswers {
+				continue
+			}
+			b.answers[k] = named{host: name, seen: now}
+		}
+	}
+}
+
+// answered is the name client last looked up that gave server, or "".
+func (b *bandwidth) answered(client, server netip.Addr) string {
+	return b.answers[[2]netip.Addr{client.Unmap(), server.Unmap()}].host
 }
 
 // note remembers the site name FLTR saw for a connection (from TLS SNI,
@@ -141,9 +178,19 @@ func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
 			whose[client] = w
 		}
 		domain := server.String()
+		// Without a name from the connection itself, the name the device
+		// looked up that gave this server.
+		dnsName := b.answered(client, server)
+		if dnsName != "" {
+			domain = siteOf(dnsName)
+		}
 		if n, ok := b.hosts[t]; ok {
-			if n.host != "" {
-				domain = siteOf(n.host)
+			host := n.host
+			if host == "" {
+				host = dnsName
+			}
+			if host != "" {
+				domain = siteOf(host)
 			}
 			if n.app != "" {
 				u := use{w[0], w[1], n.app}
@@ -151,8 +198,8 @@ func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
 					u.device = "" // a person's time, whichever device
 				}
 				apps[u] += uint64(delta)
-				if webApps[n.app] && n.host != "" {
-					u.app = siteOf(n.host)
+				if webApps[n.app] && host != "" {
+					u.app = siteOf(host)
 					sites[u] += uint64(delta)
 				}
 			}
@@ -183,6 +230,11 @@ func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
 	for k, n := range b.hosts {
 		if now.Sub(n.seen) > hostTTL {
 			delete(b.hosts, k)
+		}
+	}
+	for k, n := range b.answers {
+		if now.Sub(n.seen) > hostTTL {
+			delete(b.answers, k)
 		}
 	}
 	moved := map[[2]string]int64{}
@@ -216,4 +268,23 @@ func ownAddrs() map[netip.Addr]bool {
 		}
 	}
 	return own
+}
+
+// lookedUp takes a device's lookups from network protection: how many
+// times it looked up each site, into the history, and the addresses they
+// gave, to name its connections by.
+func lookedUp(b *bandwidth, h *history.Hourly, e network.NetEvent, now time.Time) {
+	client, err := netip.ParseAddr(e.Client)
+	if b == nil || h == nil || err != nil {
+		return
+	}
+	user, device := b.whose(client)
+	sites := map[string]int64{}
+	for name, n := range e.Lookups {
+		sites[siteOf(name)] += int64(n)
+	}
+	for site, n := range sites {
+		h.Lookups(user, device, site, n, now)
+	}
+	b.learn(client, e.Addrs, now)
 }

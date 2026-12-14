@@ -466,6 +466,13 @@ func Main(args []string) {
 			log.Printf("dns: blocked %s for %s (%s, %s)", e.Host, e.Client, e.List, e.Category)
 		})
 		ss.SetOnBlock(reporter.report)
+		// Tell fltr what each device looks up, once a minute, for its
+		// history and to name connections it saw no name for.
+		if *supervised {
+			lookups := newLookupReporter(func(e NetEvent) { writeNetEvent(ctl, e) })
+			ss.SetOnLookup(lookups.record)
+			go lookups.run(time.Minute, make(chan struct{}))
+		}
 		if *allowFile != "" {
 			allows := filter.NewDeviceAllows(*allowFile)
 			go allows.Watch(5*time.Second, make(chan struct{}))

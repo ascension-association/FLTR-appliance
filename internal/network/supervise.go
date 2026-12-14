@@ -65,6 +65,8 @@ func (s *Supervisor) Run(ctx context.Context) {
 		go func() {
 			defer close(ended)
 			sc := bufio.NewScanner(conn)
+			// Lines are up to a lookups report (see lookupReporter).
+			sc.Buffer(make([]byte, 64<<10), 1<<20)
 			for sc.Scan() {
 				line := sc.Text()
 				if e, ok := parseBlockEvent(line); ok {
