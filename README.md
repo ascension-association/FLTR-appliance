@@ -740,8 +740,7 @@ there is kept in `settings.json` and replaces `-protocols` until it is reset
 to the appliance's default in the app. `-protocols` is the default.
 
 `-protocols` takes a comma-separated list of nDPI protocol names, and
-`category:NAME` for every protocol in a category. The default is
-`YouTube,YouTubeUpload,YouTubeKids`. Names are case-insensitive. To change it
+`category:NAME` for every protocol in a category. The default is every category the app offers but calls (`VoIP`), so parents untick what they don't want limited rather than finding what to add, and children can always call home: `Media` (video sites, YouTube), `SocialNetwork`, `Streaming`, `Video` (Zoom too), `Game`, `Chat`, `Music`, `Shopping`, `ArtifIntelligence`, `Children` (YouTube Kids), `Download`, `VPN` and `Crypto_Currency`, each as `category:NAME`. Names are case-insensitive. To change it
 for every device, add the flag to the `%runscript` in `fltr.def`; for one
 device, put it in `FLTR_ARGS`. Use the `protocols` subcommand on your
 workstation (see [Building](#building-and-testing)) to find names:
@@ -854,7 +853,7 @@ Pass flags through `FLTR_ARGS` (or the `%runscript` in `fltr.def`).
 | `-reset-time`, `-timezone` | `00:00`, `Local`                                | When daily allowances reset; `Local` follows `TZ`                                                                                      |
 | `-usage-interval`          | `1m`                                            | How often use is measured; each active interval is charged in full                                                                     |
 | `-active-bytes`            | `65536`                                         | Bytes per interval for YouTube use to count as active                                                                                  |
-| `-protocols`               | `YouTube,YouTubeUpload,YouTubeKids`             | nDPI protocol names, or `category:NAME`, to block; see `fltr protocols`                                                                |
+| `-protocols`               | every category the app offers but calls (above) | nDPI protocol names, or `category:NAME`, to block; see `fltr protocols`                                                                |
 | `-block-timeout`           | `10m`                                           | How long a blocked connection stays in the set                                                                                         |
 | `-max-packets`             | `24`                                            | Packets per flow to classify before giving up                                                                                          |
 | `-mode`                    | `auto`                                          | `queue` (inline), `log` (passive) or `auto` (queue; log only with `-fail-open`)                                                        |

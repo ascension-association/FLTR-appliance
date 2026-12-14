@@ -94,6 +94,15 @@ type common struct {
 	sessionDevices func() map[string][]string
 }
 
+// defaultProtocols is what counts toward screen time until a parent
+// chooses in the app: every category the app offers but calls (VoIP), so
+// children can always call home. Most parents never open the list, so it
+// starts nearly full; they untick what they don't want limited. The app's
+// "Use FLTR's default" goes back to it.
+const defaultProtocols = "category:Media,category:SocialNetwork,category:Streaming,category:Video," +
+	"category:Game,category:Chat,category:Music,category:Shopping," +
+	"category:ArtifIntelligence,category:Children,category:Download,category:VPN,category:Crypto_Currency"
+
 func (c *common) register(fs *flag.FlagSet) {
 	fs.Var(&c.ips, "ip", "block sources with this IP address or prefix (repeatable)")
 	fs.Var(&c.macs, "mac", "block sources with this MAC address (repeatable)")
@@ -101,7 +110,7 @@ func (c *common) register(fs *flag.FlagSet) {
 	fs.StringVar(&c.rulesFile, "rules", "", "file with one rule per line: \"ip|mac|ja4 <value> [user=NAME] [allow=DURATION]\"; reloaded when it changes")
 	fs.StringVar(&c.labelsFile, "labels", "", "file naming client software by JA4: \"<ja4 pattern> <label>\" per line; reloaded when it changes")
 	fs.DurationVar(&c.allowance, "allowance", 0, "daily allowance for rules and users without allow= (0: always blocked)")
-	fs.StringVar(&c.protos, "protocols", "YouTube,YouTubeUpload,YouTubeKids", "comma-separated nDPI protocol names, or category:NAME for a whole category, to block (see: fltr protocols)")
+	fs.StringVar(&c.protos, "protocols", defaultProtocols, "comma-separated nDPI protocol names, or category:NAME for a whole category, to block (see: fltr protocols)")
 	fs.StringVar(&c.license, "ndpi-license", "not-for-profit", "nDPI license mode: not-for-profit, for-profit-lgpl or for-profit-dual")
 	fs.IntVar(&c.maxPackets, "max-packets", 24, "packets per flow to inspect before giving up")
 	fs.BoolVar(&c.verbose, "v", false, "log every classified flow, not just blocked ones")

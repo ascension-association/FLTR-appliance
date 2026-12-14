@@ -52,6 +52,9 @@ type Entry struct {
 	// parent about, such as a browser checking for encrypted DNS (see
 	// IsRoutine). Set when the log is read, so older entries get it too.
 	Routine bool `json:"routine,omitempty"`
+	// ClientName is the name a parent gave the device in the app, if any.
+	// Set when the log is read, so it's the name the device has now.
+	ClientName string `json:"client_name,omitempty"`
 }
 
 // ReasonBedtime is Entry.Reason for a device that tried to go online during
