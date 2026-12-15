@@ -281,8 +281,8 @@ don't count. One event per person, or device that isn't anyone's, per day,
 which grows like `night_activity`: `user`, `from`, `devices`, and `sites`
 the services looked up, which network protection blocked; for a smart home
 device the message says that's unusual for it),
-`smart_home_impostor` (from FLTR 0.3.12: something using a smart home
-device's MAC address says different things about itself on the network
+`smart_home_impostor` (from FLTR 0.3.12: something using a smart home or
+shared device's MAC address says different things about itself on the network
 than the device did, such as another OS, host name or DHCP fingerprint:
 likely someone posing as it to get around their limits. One per device per
 day, with `from`, `devices` and `message`),
@@ -410,6 +410,8 @@ Users also have `has_pin` (they can sign in a new device on FLTR's page, see
 [Sign-in](#sign-in)), and devices signed in that way are listed with
 `"source": "signin"` until the sign-in ends.
 
+From FLTR 0.3.12, `"shared": true` in the body makes the user a shared device rather than a person: a device the household shares, such as the living room TV, with a bedtime and allowance of its own (the app names them with `_` for spaces, as `Living_room_TV`). Once set it stays until the user is deleted, and the user object has `"shared": true`. A shared device has no PIN (`PUT /pin` answers 400; becoming shared drops one), and FLTR watches its devices for impostors as for smart home devices (see `PUT /smart-home/{mac}`), so copying its address gets a teenager its bedtime, not their own freedom.
+
 ### `DELETE /api/v1/users/{name}`
 
 Removes the user's settings and returns 204. Returns 404 if the user has
@@ -524,7 +526,7 @@ device in the list it is. This helps the app pick devices for a user.
   locked to the sites it learned), `locked` (`true` once it is),
   `learned_sites` (the domains it looked up while learning) and `impostor`
   (`true` while something using its address says different things about
-  itself). `allowed_sites` lists the domains a parent allowed on this
+  itself; also for a shared device's). `allowed_sites` lists the domains a parent allowed on this
   device only (`PUT /devices/{mac}/allow/{domain}`), for any device. All are
   missing when they don't apply.
 
@@ -559,6 +561,10 @@ So that copying its MAC address gets someone nowhere:
 
 - For 7 days after it's marked, FLTR learns the domains it looks up (by registrable domain under the ICANN suffixes, such as `ring.com` or `amazonaws.com`; at most 200). After that it is locked: network protection's resolver answers anything else it looks up with NXDOMAIN, logged as a block (`list` "Smart home lock", `category` "Not its usual sites"). Sites allowed on every device or on this device, and time servers, stay open. A device that learned nothing all week (it was off) keeps learning instead. The resolver matches a locked device by MAC address, from the neighbor table, so the lock holds over IPv4 and IPv6.
 - FLTR keeps what it first heard the device say about itself (OS, host name, DHCP vendor class and fingerprint). When that disagrees, the device is listed with `impostor` and a `smart_home_impostor` event tells the parent. `PUT` again, after a reset or update that changed it, says it's really the device: FLTR keeps what it learned and listens afresh.
+
+### `PUT /api/v1/devices/{mac}/trust`
+
+From FLTR 0.3.12. Says the smart home or shared device with this MAC address is really itself, after a reset or update changed what it says about itself: FLTR stops reporting an impostor (`impostor` in `GET /devices`) and listens afresh. It answers 204 and is logged as a change (`change` `device_trusted`). `PUT /smart-home/{mac}` again does the same for smart home gear.
 
 ### `PUT /api/v1/devices/{mac}/allow/{domain}` and `DELETE`
 

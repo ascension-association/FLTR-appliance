@@ -148,6 +148,21 @@ func (s *Server) deviceWho(mac string) string {
 	return mac
 }
 
+// putTrust is PUT /api/v1/devices/{mac}/trust: a parent says the smart home
+// or shared device with this MAC address is really itself (after a reset or
+// update changed what it says about itself), so FLTR stops reporting an
+// impostor and listens afresh.
+func (s *Server) putTrust(w http.ResponseWriter, r *http.Request) {
+	mac, err := policy.Normalize("mac", r.PathValue("mac"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.smart.trust(mac)
+	s.audit(r, "device_trusted", "", "said "+s.deviceWho(mac)+" is really itself")
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // putDeviceAllow is PUT /api/v1/devices/{mac}/allow/{domain}: allows it, with
 // its subdomains, on that device only.
 func (s *Server) putDeviceAllow(w http.ResponseWriter, r *http.Request) {

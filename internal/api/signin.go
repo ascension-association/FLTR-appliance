@@ -648,6 +648,9 @@ func (s *Server) changePIN(w http.ResponseWriter, r *http.Request, hash string) 
 	s.mu.Lock()
 	code, err := s.changeSettings(func(set *settings.Settings) error {
 		u := set.Users[name]
+		if u.Shared && hash != "" {
+			return errors.New("a shared device has no PIN: no one signs in as it")
+		}
 		u.PIN = hash
 		set.Users[name] = u
 		return nil

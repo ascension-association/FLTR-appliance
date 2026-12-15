@@ -336,6 +336,7 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("PUT /api/v1/smart-home/{mac}", s.putSmartHome)
 	mux.HandleFunc("DELETE /api/v1/smart-home/{mac}", s.deleteSmartHome)
 	mux.HandleFunc("PUT /api/v1/devices/{mac}/allow/{domain}", s.putDeviceAllow)
+	mux.HandleFunc("PUT /api/v1/devices/{mac}/trust", s.putTrust)
 	mux.HandleFunc("DELETE /api/v1/devices/{mac}/allow/{domain}", s.deleteDeviceAllow)
 	mux.HandleFunc("GET /api/v1/names", s.getNames)
 	mux.HandleFunc("PUT /api/v1/names", s.putName)
@@ -610,6 +611,9 @@ type User struct {
 	BedtimeEnds *time.Time        `json:"bedtime_ends,omitempty"`
 	// HasPIN: the user can sign in a new device on FLTR's page.
 	HasPIN bool `json:"has_pin"`
+	// Shared: a device the household shares, not a person (PUT with
+	// "shared": true, from FLTR 0.3.12).
+	Shared bool `json:"shared,omitempty"`
 }
 
 // UserDevice is one of a user's devices.
@@ -642,6 +646,7 @@ func (s *Server) users() ([]User, error) {
 			Managed:          managed,
 			Devices:          []UserDevice{},
 			HasPIN:           su.PIN != "",
+			Shared:           su.Shared,
 		}
 		if bt, ok := s.cfg.Policy().Bedtime(pu.Name); ok {
 			u.Bedtime = &settings.Bedtime{From: bt.FromString(), To: bt.ToString()}
@@ -750,8 +755,12 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) {
 		if body.AllowanceSeconds == nil && len(body.Devices) == 0 {
 			return errors.New("a user needs allowance_seconds or at least one device")
 		}
-		// Keep what this call doesn't set (bedtime, PIN).
+		// Keep what this call doesn't set (bedtime, PIN); shared, once set,
+		// stays until the user is deleted.
 		u := set.Users[name]
+		if body.Shared {
+			u.Shared, u.PIN = true, ""
+		}
 		u.AllowanceSeconds, u.Devices = body.AllowanceSeconds, []settings.Device{}
 		for _, d := range body.Devices {
 			if d.Type != "ip" && d.Type != "mac" {

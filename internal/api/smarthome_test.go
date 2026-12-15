@@ -283,3 +283,46 @@ func TestRegistrable(t *testing.T) {
 		}
 	}
 }
+
+func TestSharedDevice(t *testing.T) {
+	f, _, _ := smartFixture(t)
+	info := devinfo.Info{OS: "Linux", Hostname: "BRAVIA-4K"}
+	f.srv.cfg.DeviceInfo = func(net.HardwareAddr, netip.Addr) devinfo.Info { return info }
+	body := `{"allowance_seconds":86400,"shared":true,"devices":[{"type":"mac","value":"` + doorbellMAC + `"}]}`
+	var u User
+	if code := f.do("PUT", "/api/v1/users/Living_room_TV", body, &u); code != http.StatusOK || !u.Shared {
+		t.Fatalf("PUT = %d %+v", code, u)
+	}
+	// Shared stays when the app PUTs the user again without it.
+	if code := f.do("PUT", "/api/v1/users/Living_room_TV", `{"allowance_seconds":7200,"devices":[{"type":"mac","value":"`+doorbellMAC+`"}]}`, &u); code != http.StatusOK || !u.Shared {
+		t.Errorf("PUT again = %d %+v", code, u)
+	}
+	if code := f.do("PUT", "/api/v1/users/Living_room_TV/pin", `{"pin":"1234"}`, nil); code != http.StatusBadRequest {
+		t.Errorf("PUT pin = %d, want 400", code)
+	}
+
+	// Watched for impostors, like smart home gear.
+	if imps := f.srv.SmartHomeImpostors(); len(imps) != 0 {
+		t.Errorf("first heard: %+v", imps)
+	}
+	info = devinfo.Info{OS: "Android", Hostname: "Pixel-8"}
+	imps := f.srv.SmartHomeImpostors()
+	if len(imps) != 1 || imps[0].Shared != "Living_room_TV" {
+		t.Fatalf("impostors = %+v", imps)
+	}
+	var ds []Device
+	f.do("GET", "/api/v1/devices", "", &ds)
+	if i := slices.IndexFunc(ds, func(d Device) bool { return d.MAC == doorbellMAC }); i < 0 || !ds[i].Impostor || ds[i].SmartHome {
+		t.Errorf("listed as %+v", ds)
+	}
+	// The parent says it's really the TV (a new Android TV box, say).
+	if code := f.do("PUT", "/api/v1/devices/"+doorbellMAC+"/trust", "", nil); code != http.StatusNoContent {
+		t.Fatalf("PUT trust = %d", code)
+	}
+	if imps := f.srv.SmartHomeImpostors(); len(imps) != 0 {
+		t.Errorf("after trust: %+v", imps)
+	}
+	if n := len(f.audits); n == 0 || f.audits[n-1].Change != "device_trusted" {
+		t.Errorf("audit = %+v", f.audits)
+	}
+}

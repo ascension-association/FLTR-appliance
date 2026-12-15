@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"log"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -271,12 +272,45 @@ func (s *Server) syncLocks(set *settings.Settings, current map[string]string) {
 	st.lastLock = b
 }
 
-// Impostor is a smart home device's address used by something that says
-// different things about itself: likely another device posing as it.
+// Impostor is a smart home or shared device's address used by something
+// that says different things about itself: likely another device posing as
+// it.
 type Impostor struct {
-	MAC  string
-	Name string // given in the app, or ""
-	How  string // e.g. "reports itself as Android, not Linux"
+	MAC    string
+	Name   string // given in the app, or ""
+	How    string // e.g. "reports itself as Android, not Linux"
+	Shared string // the shared device (user) it belongs to; "" for smart home gear
+}
+
+// watched are the devices checked for impostors: smart home gear and shared
+// devices, by MAC address, with the shared device (user) each belongs to.
+func watched(set *settings.Settings) map[string]string {
+	w := map[string]string{}
+	for _, mac := range set.SmartHome {
+		w[mac] = ""
+	}
+	for name, u := range set.Users {
+		if !u.Shared {
+			continue
+		}
+		for _, d := range u.Devices {
+			if d.Type == "mac" {
+				w[d.Value] = name
+			}
+		}
+	}
+	return w
+}
+
+// trust forgets what FLTR heard mac say about itself, after a parent said
+// it's really the device; it listens afresh.
+func (st *smartStore) trust(mac string) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if d := st.devs[mac]; d != nil && (d.Pin != nil || d.Impostor != nil) {
+		d.Pin, d.Impostor = nil, nil
+		st.saveLocked()
+	}
 }
 
 // SmartHomeImpostors checks what each smart home device says about itself
@@ -288,7 +322,11 @@ func (s *Server) SmartHomeImpostors() []Impostor {
 		return nil
 	}
 	set, err := settings.Load(s.cfg.SettingsPath)
-	if err != nil || len(set.SmartHome) == 0 {
+	if err != nil {
+		return nil
+	}
+	watch := watched(set)
+	if len(watch) == 0 {
 		return nil
 	}
 	now := s.cfg.Now()
@@ -297,7 +335,7 @@ func (s *Server) SmartHomeImpostors() []Impostor {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	changed := false
-	for _, mac := range set.SmartHome {
+	for _, mac := range slices.Sorted(maps.Keys(watch)) {
 		hw, err := net.ParseMAC(mac)
 		if err != nil {
 			continue
@@ -313,6 +351,8 @@ func (s *Server) SmartHomeImpostors() []Impostor {
 		}
 		d := st.devs[mac]
 		if d == nil {
+			// Marked is when FLTR started watching; it only matters to
+			// smart home gear, which learns from then.
 			d = &smartState{Marked: now}
 			st.devs[mac] = d
 			changed = true
@@ -334,7 +374,7 @@ func (s *Server) SmartHomeImpostors() []Impostor {
 			d.Impostor = &cur
 			changed = true
 		}
-		out = append(out, Impostor{MAC: mac, Name: deviceName(set.Names, "", mac), How: how})
+		out = append(out, Impostor{MAC: mac, Name: deviceName(set.Names, "", mac), How: how, Shared: watch[mac]})
 	}
 	if changed {
 		st.saveLocked()
@@ -342,21 +382,25 @@ func (s *Server) SmartHomeImpostors() []Impostor {
 	return out
 }
 
-// smartHomeInfo fills in a smart home device's learning and lock for GET
+// smartHomeInfo fills in a smart home device's learning and lock, and
+// whether a smart home or shared device may have an impostor, for GET
 // /devices.
 func (s *Server) smartHomeInfo(d *Device, set *settings.Settings) {
 	mac, err := policy.Normalize("mac", d.MAC)
-	if err != nil || !slices.Contains(set.SmartHome, mac) {
+	if err != nil {
+		return
+	}
+	_, watch := watched(set)[mac]
+	st, ok := s.smart.get(mac)
+	d.Impostor = ok && watch && st.Impostor != nil
+	if !slices.Contains(set.SmartHome, mac) {
 		return
 	}
 	d.SmartHome = true
-	if st, ok := s.smart.get(mac); ok {
+	if ok {
 		from := lockFrom(st)
 		d.LockFrom = &from
 		d.Locked = locked(st, s.cfg.Now())
 		d.LearnedSites = st.Learned
-		if st.Impostor != nil {
-			d.Impostor = true
-		}
 	}
 }

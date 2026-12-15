@@ -82,6 +82,11 @@ type User struct {
 	// PIN, if set, lets the user sign in a new device on FLTR's page: a
 	// salted hash of the 4 to 6 digits, never the digits (see HashPIN).
 	PIN string `json:"pin,omitempty"`
+	// Shared: not a person but a device the household shares, such as the
+	// living room TV, with a bedtime and allowance of its own. It has no
+	// PIN, and FLTR watches its devices for impostors as for smart home
+	// devices.
+	Shared bool `json:"shared,omitempty"`
 }
 
 // Bedtime is a daily time without internet, "HH:MM" to "HH:MM"; To before

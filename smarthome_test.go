@@ -29,6 +29,10 @@ func TestReportImpostors(t *testing.T) {
 	if len(evs) != 1 || evs[0].Devices[0] != "Doorbell" || !strings.Contains(evs[0].Message, "Something using Doorbell's network address reports itself as Android") {
 		t.Fatalf("events = %+v", evs)
 	}
+	// A shared device.
+	if m := impostorMessage("TV", "calls itself Pixel-8, not BRAVIA", "Living_room_TV"); !strings.Contains(m, "It gets Living room TV's bedtime and limits") {
+		t.Errorf("shared message = %q", m)
+	}
 	// Unnamed, and the next day.
 	reportImpostors(prot, []api.Impostor{{MAC: "68:54:5a:54:01:24", How: "calls itself Pixel-8, not Cam"}}, now, time.UTC)
 	reportImpostors(prot, imps, now.Add(24*time.Hour), time.UTC)
