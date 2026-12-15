@@ -24,10 +24,11 @@ const (
 	bedtimeLogEvery = 15 * time.Minute
 	// Night activity: a person's devices moving this much in a minute between
 	// nightFrom and nightTo (appliance time) count as a minute online late at night,
-	// worth telling the parent unless the person has a bedtime.
+	// worth telling the parent unless the person has a bedtime. The same
+	// hours as the app's default bedtime.
 	nightBytes = 1 << 20
-	nightFrom  = 22 * time.Hour
-	nightTo    = 5 * time.Hour
+	nightFrom  = 22*time.Hour + 30*time.Minute
+	nightTo    = 4*time.Hour + 30*time.Minute
 )
 
 // bedtimes keeps the firewall's bedtime sets in step with the users'

@@ -117,3 +117,23 @@ func TestMinutes(t *testing.T) {
 		}
 	}
 }
+
+func TestNightOf(t *testing.T) {
+	for _, c := range []struct {
+		h, m  int
+		night string
+		ok    bool
+	}{
+		{22, 29, "", false}, {22, 30, "2026-12-14", true}, {23, 59, "2026-12-14", true},
+		{0, 0, "2026-12-14", true}, {4, 29, "2026-12-14", true}, {4, 30, "", false}, {12, 0, "", false},
+	} {
+		day := 14
+		if c.h < 12 {
+			day = 15
+		}
+		n, ok := nightOf(time.Date(2026, 12, day, c.h, c.m, 0, 0, time.UTC))
+		if n != c.night || ok != c.ok {
+			t.Errorf("nightOf(%02d:%02d) = %q, %v; want %q, %v", c.h, c.m, n, ok, c.night, c.ok)
+		}
+	}
+}
