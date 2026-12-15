@@ -559,10 +559,14 @@ address can come back under a new one; sign-in for new devices
 From FLTR 0.3.13 (older appliances answer 404). Pauses the internet for the whole home at once, for dinner time, say. `PUT` pauses it from now, for `{"seconds": 3600}` (1 to 86400), or until a parent resumes it with no body or `{"seconds": 0}`; pausing again starts over from now. `DELETE` resumes it. All three answer:
 
 ```json
-{"paused": true, "from": "2026-12-15T01:00:00Z", "until": "2026-12-15T02:00:00Z"}
+{
+  "paused": true,
+  "from": "2026-12-15T01:00:00Z",
+  "until": "2026-12-15T02:00:00Z"
+}
 ```
 
-`until` is missing for a pause until resumed, and `from` and `until` both are when it isn't paused (`{"paused": false}`). A pause whose `until` has passed is over. `PUT` and `DELETE` take effect within 2 seconds, and are logged as a change (`GET /blocks`, reason `change`, `change` `home_paused` or `home_resumed`). The pause is kept in the settings file (`pause`), so it holds across restarts.
+`until` is missing for a pause until resumed, and both `from` and `until` are missing when it isn't paused (`{"paused": false}`). A pause whose `until` has passed is over. `PUT` and `DELETE` take effect within 2 seconds, and are logged as a change (`GET /blocks`, reason `change`, `change` `home_paused` or `home_resumed`). The pause is kept in the settings file (`pause`), so it holds across restarts.
 
 While the home is paused, every device's traffic through FLTR is refused, open connections included (TCP is reset), but for the devices that must stay on:
 
