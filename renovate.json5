@@ -31,6 +31,18 @@
       datasourceTemplate: "github-tags",
       versioningTemplate: "loose",
     },
+    {
+      // ZIG_VERSION: "0.17.1" in the govulncheck workflow; the
+      // renovate-checksums workflow then refreshes ZIG_SHA256. Zig's tags are
+      // on Codeberg (its GitHub repository stopped at 0.15.2).
+      customType: "regex",
+      managerFilePatterns: ["/^\\.github/workflows/govulncheck\\.yml$/"],
+      matchStrings: ['ZIG_VERSION: "(?<currentValue>[^"]+)"'],
+      depNameTemplate: "ziglang/zig",
+      datasourceTemplate: "gitea-tags",
+      registryUrlTemplate: "https://codeberg.org",
+      versioningTemplate: "semver",
+    },
   ],
   packageRules: [
     {

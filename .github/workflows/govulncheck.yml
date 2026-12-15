@@ -24,12 +24,30 @@ jobs:
           go-version-file: go.mod
           check-latest: true
       # internal/ndpi is cgo: build nDPI for amd64 so govulncheck can load it.
-      # No cache: saving it after the job has failed the run on a network
-      # hiccup, and nDPI builds in seconds without it.
-      - uses: mlugg/setup-zig@v2
-        with:
-          version: latest
-          use-cache: false
+      # Zig, pinned: Renovate bumps ZIG_VERSION and the renovate-checksums
+      # workflow refreshes ZIG_SHA256, after checking Zig's signature. As Zig
+      # asks of CI, it comes from a community mirror (any: the SHA-256 is what
+      # is trusted), falling back to ziglang.org.
+      - name: Install Zig
+        env:
+          ZIG_VERSION: "0.17.1"
+          ZIG_SHA256: "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a"
+        run: |
+          set -eu
+          f="zig-x86_64-linux-$ZIG_VERSION.tar.xz"
+          ok=
+          for m in $(curl -fsSL --max-time 30 https://ziglang.org/download/community-mirrors.txt | shuf) "https://ziglang.org/download/$ZIG_VERSION"; do
+            if curl -fsSL --connect-timeout 10 --max-time 300 -o "$RUNNER_TEMP/$f" "$m/$f?source=github-actions" &&
+              echo "$ZIG_SHA256  $RUNNER_TEMP/$f" | sha256sum -c --quiet; then
+              echo "zig $ZIG_VERSION from $m"
+              ok=1
+              break
+            fi
+            echo "no good copy from $m" >&2
+          done
+          [ -n "$ok" ] || { echo "no mirror served zig $ZIG_VERSION with the pinned SHA-256" >&2; exit 1; }
+          tar -xJf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/${f%.tar.xz}" >> "$GITHUB_PATH"
       - name: Build nDPI
         run: |
           sudo apt-get update
