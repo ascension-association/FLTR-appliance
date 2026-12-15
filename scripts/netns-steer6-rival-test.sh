@@ -33,6 +33,7 @@ echo "== before fltr: $(routes | head -1)"
 check client www.youtube.com ok
 CHECK_SERVER=203.0.113.10 check client www.youtube.com ok
 
+allow_ipv6
 gk_start -ip 2001:db8:1::10 -ip 192.168.1.10 -network on "-network-args=-i vb \
   -blocklists=http://203.0.113.10:8081/none.txt -allowlists=none -ip-blocklists=none \
   -block-countries=false -block-vpn=false -refresh=0"

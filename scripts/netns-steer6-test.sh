@@ -96,6 +96,31 @@ else
   echo "FAIL the client didn't take fltr's advertisement:"; routes | sed 's/^/  /'
   grep -E 'ra:|ipv6|steer' gk.log | sed 's/^/  /'; fail=1
 fi
+# set_ipv6 BLOCKED: what the app does (PUT /api/v1/ipv6), from the client.
+set_ipv6() {
+  nsenter -t $C -n curl -sk -m 5 -X PUT -H "Authorization: Bearer $(cat "$WORK/api/token")" \
+    -d "{\"blocked\": $1}" https://192.168.1.2:8443/api/v1/ipv6
+}
+# wait_log PATTERN [N]: waits until gk.log has PATTERN N times (default 1).
+wait_log() {
+  for i in $(seq 1 20); do [ "$(grep -c "$1" gk.log)" -ge "${2:-1}" ] && return 0; sleep 0.5; done
+  return 1
+}
+# IPv6 is blocked by default (no allow_ipv6 in the settings yet): fltr
+# still steers it, to reject it, until the app allows it.
+if wait_log 'ipv6: blocked on the home network'; then
+  echo "PASS IPv6 is blocked by default"
+else
+  echo "FAIL IPv6 isn't blocked by default:"; grep -E 'ipv6' gk.log | sed 's/^/  /'; fail=1
+fi
+check client www.example.com blocked
+CHECK_SERVER=203.0.113.10 check client www.example.com ok
+echo "  PUT: $(set_ipv6 false)"
+if wait_log 'ipv6: allowed again'; then
+  echo "PASS the app's switch lets IPv6 through"
+else
+  echo "FAIL the app's switch didn't let IPv6 through"; fail=1
+fi
 check client www.example.com ok
 check client www.youtube.com reset
 check quic www.example.com ok
@@ -152,17 +177,8 @@ case $(nsenter -t $R -n ip -6 addr show dev vr to 2001:db8:1::1/128) in
 esac
 
 echo "== the app's Block IPv6 switch"
-# set_ipv6 BLOCKED: what the app does (PUT /api/v1/ipv6), from the client.
-set_ipv6() {
-  nsenter -t $C -n curl -sk -m 5 -X PUT -H "Authorization: Bearer $(cat "$WORK/api/token")" \
-    -d "{\"blocked\": $1}" https://192.168.1.2:8443/api/v1/ipv6
-}
-wait_log() {
-  for i in $(seq 1 20); do grep -q "$1" gk.log && return 0; sleep 0.5; done
-  return 1
-}
 echo "  PUT: $(set_ipv6 true)"
-if wait_log 'ipv6: blocked on the home network'; then
+if wait_log 'ipv6: blocked on the home network' 2; then
   echo "PASS network protection applied the switch"
 else
   echo "FAIL network protection didn't apply the switch"; fail=1
@@ -181,7 +197,7 @@ else
   echo "FAIL the client isn't in ipv6_seen"; fail=1
 fi
 echo "  PUT: $(set_ipv6 false)"
-if wait_log 'ipv6: allowed again'; then
+if wait_log 'ipv6: allowed again' 2; then
   echo "PASS network protection lifted the block"
 else
   echo "FAIL network protection didn't lift the block"; fail=1

@@ -210,6 +210,13 @@ gk_start() {
   kill -0 $G 2>/dev/null || { echo "fltr failed to start:"; cat gk.log; netns_cleanup; exit 1; }
 }
 
+# allow_ipv6 writes a settings file that lets IPv6 through, as the app's
+# Block IPv6 switch does when turned off: without it IPv6 is blocked.
+allow_ipv6() {
+  mkdir -p "$WORK/api"
+  printf '{"users":{},"allow_ipv6":true}\n' > "$WORK/api/settings.json"
+}
+
 # gk_stop stops fltr with the given signal (default TERM).
 gk_stop() {
   kill -"${1:-TERM}" $G 2>/dev/null || echo "fltr exited early"

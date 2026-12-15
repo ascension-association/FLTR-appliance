@@ -24,15 +24,15 @@ func TestSteerExclude(t *testing.T) {
 		t.Fatalf("settings: steer_exclude = %v, %v", set.SteerExclude, err)
 	}
 	// Other settings changes keep it, and the IPv6 switch.
-	if code := f.do("PUT", "/api/v1/ipv6", `{"blocked": true}`, nil); code != http.StatusOK {
+	if code := f.do("PUT", "/api/v1/ipv6", `{"blocked": false}`, nil); code != http.StatusOK {
 		t.Fatal("PUT /ipv6 failed")
 	}
 	if code := f.do("PUT", "/api/v1/users/kid", `{"allowance_seconds": 3600, "devices": []}`, nil); code != http.StatusOK {
 		t.Fatalf("PUT /users/kid = %d", code)
 	}
 	set, _ = settings.Load(f.srv.cfg.SettingsPath)
-	if !slices.Equal(set.SteerExclude, want) || !set.BlockIPv6 {
-		t.Errorf("after other changes: steer_exclude %v, block_ipv6 %v", set.SteerExclude, set.BlockIPv6)
+	if !slices.Equal(set.SteerExclude, want) || !set.AllowIPv6 {
+		t.Errorf("after other changes: steer_exclude %v, allow_ipv6 %v", set.SteerExclude, set.AllowIPv6)
 	}
 	if code := f.do("PUT", "/api/v1/steer-exclude", `{"devices": []}`, &got); code != http.StatusOK || len(got["devices"]) != 0 {
 		t.Errorf("clearing = %d %v", code, got)

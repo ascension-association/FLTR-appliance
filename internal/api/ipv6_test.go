@@ -10,10 +10,10 @@ import (
 func TestIPv6Switch(t *testing.T) {
 	f := newFixture(t)
 	var got map[string]bool
-	if code := f.do("GET", "/api/v1/ipv6", "", &got); code != http.StatusOK || got["blocked"] {
-		t.Fatalf("GET /ipv6 = %d %v, want 200 not blocked (the default)", code, got)
+	if code := f.do("GET", "/api/v1/ipv6", "", &got); code != http.StatusOK || !got["blocked"] {
+		t.Fatalf("GET /ipv6 = %d %v, want 200 blocked (the default)", code, got)
 	}
-	for _, blocked := range []bool{true, false} {
+	for _, blocked := range []bool{false, true} {
 		body := `{"blocked": false}`
 		if blocked {
 			body = `{"blocked": true}`
@@ -22,8 +22,8 @@ func TestIPv6Switch(t *testing.T) {
 			t.Fatalf("PUT %s = %d %v", body, code, got)
 		}
 		set, err := settings.Load(f.srv.cfg.SettingsPath)
-		if err != nil || set.BlockIPv6 != blocked {
-			t.Fatalf("settings after PUT %s: block_ipv6 = %v, %v", body, set.BlockIPv6, err)
+		if err != nil || set.IPv6Blocked() != blocked || set.AllowIPv6 == blocked {
+			t.Fatalf("settings after PUT %s: allow_ipv6 = %v, %v", body, set.AllowIPv6, err)
 		}
 		if code := f.do("GET", "/api/v1/ipv6", "", &got); code != http.StatusOK || got["blocked"] != blocked {
 			t.Fatalf("GET after PUT %s = %d %v", body, code, got)

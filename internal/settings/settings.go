@@ -46,11 +46,11 @@ type Settings struct {
 	// Blocked lists devices, by normalized MAC address, a parent cut off
 	// from the internet entirely, whoever they belong to.
 	Blocked []string `json:"blocked,omitempty"`
-	// BlockIPv6 blocks IPv6 on the whole home network: network protection
-	// rejects the IPv6 it forwards (with one cable, it keeps steering IPv6
-	// so as to reject it), and its resolver answers no IPv6 addresses, so
-	// devices use IPv4. Off by default: IPv6 is filtered like IPv4.
-	BlockIPv6 bool `json:"block_ipv6,omitempty"`
+	// AllowIPv6 lets IPv6 through on the home network, filtered like IPv4.
+	// Off by default (see IPv6Blocked): IPv6 is blocked. It replaced
+	// block_ipv6, which was off by default; a block_ipv6 left in the file
+	// is ignored, and IPv6 stays blocked unless a parent allows it again.
+	AllowIPv6 bool `json:"allow_ipv6,omitempty"`
 	// SteerExclude lists devices, by IP or MAC address, network protection
 	// never steers through FLTR with one cable: Wi-Fi extenders and access
 	// points, another router or filter, or anything that must keep
@@ -162,9 +162,16 @@ func (s *Settings) Save(path string) error {
 	return atomicfile.Write(path, append(b, '\n'), 0o600)
 }
 
+// IPv6Blocked reports whether IPv6 is blocked on the whole home network,
+// the app's "Block IPv6" switch: network protection rejects the IPv6 it
+// forwards (with one cable, it keeps steering IPv6 so as to reject it),
+// and its resolver answers no IPv6 addresses, so devices use IPv4. It is,
+// unless a parent allowed IPv6 (AllowIPv6).
+func (s *Settings) IPv6Blocked() bool { return !s.AllowIPv6 }
+
 // Clone returns a deep copy of s.
 func (s *Settings) Clone() *Settings {
-	c := &Settings{Users: make(map[string]User, len(s.Users)), Names: maps.Clone(s.Names), Protocols: slices.Clone(s.Protocols), Allow: slices.Clone(s.Allow), TimeZone: s.TimeZone, SignIn: s.SignIn, Blocked: slices.Clone(s.Blocked), BlockIPv6: s.BlockIPv6, SteerExclude: slices.Clone(s.SteerExclude), SmartHome: slices.Clone(s.SmartHome)}
+	c := &Settings{Users: make(map[string]User, len(s.Users)), Names: maps.Clone(s.Names), Protocols: slices.Clone(s.Protocols), Allow: slices.Clone(s.Allow), TimeZone: s.TimeZone, SignIn: s.SignIn, Blocked: slices.Clone(s.Blocked), AllowIPv6: s.AllowIPv6, SteerExclude: slices.Clone(s.SteerExclude), SmartHome: slices.Clone(s.SmartHome)}
 	if s.DeviceAllow != nil {
 		c.DeviceAllow = make(map[string][]string, len(s.DeviceAllow))
 		for mac, ds := range s.DeviceAllow {

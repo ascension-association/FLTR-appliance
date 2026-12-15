@@ -9,7 +9,7 @@ import (
 	"github.com/ascension-association/FLTR-appliance/internal/settings"
 )
 
-// ipv6Switch applies the app's "Block IPv6" setting (settings.BlockIPv6)
+// ipv6Switch applies the app's "Block IPv6" setting (settings.IPv6Blocked), on unless a parent allowed IPv6,
 // while network protection runs: the forward chain's IPv6 blocking, and
 // the resolver's IPv6 answers.
 type ipv6Switch struct {
@@ -38,23 +38,23 @@ func (s *ipv6Switch) apply() {
 		return // half-written or broken: keep what we have
 	}
 	s.mtime = mtime
-	if s.applied && set.BlockIPv6 == s.on {
+	if s.applied && set.IPv6Blocked() == s.on {
 		return
 	}
-	if err := s.blocker.SetIPv6Blocked(set.BlockIPv6); err != nil {
+	if err := s.blocker.SetIPv6Blocked(set.IPv6Blocked()); err != nil {
 		log.Printf("ipv6: %v", err)
 		return
 	}
 	if s.ss != nil {
-		s.ss.SetBlockIPv6(!s.allowed || set.BlockIPv6)
+		s.ss.SetBlockIPv6(!s.allowed || set.IPv6Blocked())
 	}
 	switch {
-	case set.BlockIPv6:
+	case set.IPv6Blocked():
 		log.Print("ipv6: blocked on the home network (the app's setting)")
 	case s.applied:
 		log.Print("ipv6: allowed again (the app's setting)")
 	}
-	s.on, s.applied = set.BlockIPv6, true
+	s.on, s.applied = set.IPv6Blocked(), true
 }
 
 // watch applies the settings file every interval, forever.

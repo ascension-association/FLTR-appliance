@@ -69,7 +69,7 @@ func TestExcludeWatch(t *testing.T) {
 		t.Fatalf("after the app's change: %v, %v", e, ok)
 	}
 	// Another setting changed: the file did, the list didn't.
-	write(&settings.Settings{Users: map[string]settings.User{}, SteerExclude: []string{"192.168.1.4"}, BlockIPv6: true}, at.Add(time.Second))
+	write(&settings.Settings{Users: map[string]settings.User{}, SteerExclude: []string{"192.168.1.4"}, AllowIPv6: true}, at.Add(time.Second))
 	if _, ok := w.load(); ok {
 		t.Error("an unrelated settings change reported")
 	}

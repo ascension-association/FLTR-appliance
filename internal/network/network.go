@@ -80,7 +80,7 @@ func Main(args []string) {
 	clientsFile := flag.String("clients-file", "", "with -targets=all, JSON file remembering the clients steered, so a restart steers them again at once, even those that don't answer the scan (e.g. sleeping phones)")
 	lockFile := flag.String("lock-file", "", "JSON file of devices limited to the sites they usually use, smart home gear (written by fltr's app API; reread when it changes)")
 	allowFile := flag.String("allow-file", "", "JSON file of domains a parent allowed for some devices (written by fltr's app API; reread when it changes)")
-	settingsFile := flag.String("settings-file", "", "fltr's settings file (written by its app API), for the app's settings network protection applies: block_ipv6, which blocks IPv6 on the home network (reread when it changes)")
+	settingsFile := flag.String("settings-file", "", "fltr's settings file (written by its app API), for the app's settings network protection applies: allow_ipv6, without which IPv6 is blocked on the home network (reread when it changes)")
 	localName := flag.String("local-name", "", `answer these comma-separated names (e.g. "my.fltr.us,fltr.home") with this host's address, for FLTR's page`)
 	checkCSV := flag.String("check", "", "comma-separated domains or IPs: report whether the configured lists block each one and which lists include it, then exit (no steering)")
 	flag.Parse(args)

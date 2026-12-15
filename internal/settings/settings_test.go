@@ -90,7 +90,7 @@ func TestCloneComplete(t *testing.T) {
 		TimeZone:     "America/Denver",
 		SignIn:       true,
 		Blocked:      []string{"aa:bb:cc:dd:ee:02"},
-		BlockIPv6:    true,
+		AllowIPv6:    true,
 		SteerExclude: []string{"192.168.1.3"},
 		SmartHome:    []string{"aa:bb:cc:dd:ee:03"},
 		DeviceAllow:  map[string][]string{"aa:bb:cc:dd:ee:03": {"nest.com"}},

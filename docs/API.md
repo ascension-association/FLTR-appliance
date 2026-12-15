@@ -1004,11 +1004,13 @@ lets every held device go, and keeps the sign-ins.
 ### `GET /api/v1/ipv6` and `PUT /api/v1/ipv6`
 
 `{"blocked": true}`: whether IPv6 is blocked on the home network (the app's
-Block IPv6 switch). Off by default: FLTR filters IPv6 like IPv4, with two
-cables (bridge mode) or one (it steers devices' IPv6 through itself). While
-it's on, network protection rejects the IPv6 it forwards (with one cable it
-keeps steering IPv6, to reject it) and its resolver answers no IPv6
-addresses, so devices use IPv4. It takes effect within seconds.
+Block IPv6 switch). On by default: network protection rejects the IPv6 it
+forwards (with one cable it keeps steering IPv6, to reject it) and its
+resolver answers no IPv6 addresses, so devices use IPv4. Turned off, FLTR
+filters IPv6 like IPv4, with two cables (bridge mode) or one (it steers
+devices' IPv6 through itself). It takes effect within seconds. Before 0.4.0
+it was off by default; since then IPv6 is blocked unless a parent turned the
+switch off again.
 
 ### `GET /api/v1/steer-exclude` and `PUT /api/v1/steer-exclude`
 

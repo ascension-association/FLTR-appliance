@@ -11,7 +11,7 @@ import (
 )
 
 // Blocking IPv6 on the whole home network (the app's setting, see
-// settings.BlockIPv6) can be switched on and off while network protection
+// settings.IPv6Blocked) can be switched on and off while network protection
 // runs: the forward chain jumps to the chain ipv6block, which is empty
 // while IPv6 is allowed and rejects all forwarded IPv6 while it's blocked:
 // TCP with a reset, the rest with "administratively prohibited", so
