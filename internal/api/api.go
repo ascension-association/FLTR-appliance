@@ -182,6 +182,9 @@ type Config struct {
 	// AllowFile is where the sites parents allowed are written for network
 	// protection (see filter.DeviceAllow); "" doesn't write them.
 	AllowFile string
+	// LockFile is where smart home devices' locks are written for network
+	// protection (see filter.DeviceLock); "" doesn't lock them.
+	LockFile string
 	// Gateway, if set, returns the router's IPv4 address and, if known,
 	// its MAC address, to mark it in GET /devices.
 	Gateway func() (netip.Addr, net.HardwareAddr)
@@ -257,6 +260,7 @@ type Server struct {
 	servers []*http.Server
 
 	requests   *requestStore
+	smart      *smartStore
 	signin     *signin
 	pageSecret []byte
 }
@@ -293,6 +297,11 @@ func New(cfg Config) *Server {
 		sessDir = filepath.Dir(cfg.SettingsPath)
 	}
 	s.signin = newSignin(sessDir, cfg.ProfileFile)
+	smartPath := ""
+	if sessDir != "" {
+		smartPath = filepath.Join(sessDir, "smarthome.json")
+	}
+	s.smart = newSmartStore(smartPath)
 	if sessDir != "" {
 		s.seenPath = filepath.Join(sessDir, "devices.json")
 		s.loadSeen()
@@ -324,6 +333,10 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("GET /api/v1/blocks", s.blocks)
 	mux.HandleFunc("PUT /api/v1/blocked/{mac}", s.putBlocked)
 	mux.HandleFunc("DELETE /api/v1/blocked/{mac}", s.deleteBlocked)
+	mux.HandleFunc("PUT /api/v1/smart-home/{mac}", s.putSmartHome)
+	mux.HandleFunc("DELETE /api/v1/smart-home/{mac}", s.deleteSmartHome)
+	mux.HandleFunc("PUT /api/v1/devices/{mac}/allow/{domain}", s.putDeviceAllow)
+	mux.HandleFunc("DELETE /api/v1/devices/{mac}/allow/{domain}", s.deleteDeviceAllow)
 	mux.HandleFunc("GET /api/v1/names", s.getNames)
 	mux.HandleFunc("PUT /api/v1/names", s.putName)
 	mux.HandleFunc("GET /api/v1/requests", s.listRequests)
@@ -706,6 +719,7 @@ func (s *Server) changeSettings(change func(*settings.Settings) error) (code int
 	if err := change(next); err != nil {
 		return http.StatusBadRequest, err
 	}
+	notSmartAndSomeones(next)
 	if err := s.cfg.Apply(next); err != nil {
 		return http.StatusBadRequest, err
 	}
@@ -865,6 +879,18 @@ type Device struct {
 	Session string `json:"session,omitempty"`
 	// Blocked: a parent cut it off from the internet (PUT /blocked/{mac}).
 	Blocked bool `json:"blocked,omitempty"`
+	// SmartHome: a parent marked it as smart home gear (PUT
+	// /smart-home/{mac}). It learns the sites it uses (LearnedSites) until
+	// LockFrom, then is Locked to them and AllowedSites. Impostor:
+	// something using its address says different things about itself.
+	SmartHome    bool       `json:"smart_home,omitempty"`
+	LockFrom     *time.Time `json:"lock_from,omitempty"`
+	Locked       bool       `json:"locked,omitempty"`
+	LearnedSites []string   `json:"learned_sites,omitempty"`
+	Impostor     bool       `json:"impostor,omitempty"`
+	// AllowedSites: domains a parent allowed on this device only (PUT
+	// /devices/{mac}/allow/{domain}).
+	AllowedSites []string `json:"allowed_sites,omitempty"`
 }
 
 // Seen records a flow from a client, for GET /devices.
@@ -1016,6 +1042,10 @@ func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
 		}
 		if ds[i].MAC != "" {
 			ds[i].Blocked = s.isBlocked(ds[i].MAC)
+			s.smartHomeInfo(&ds[i], set)
+			if v, err := policy.Normalize("mac", ds[i].MAC); err == nil {
+				ds[i].AllowedSites = set.DeviceAllow[v]
+			}
 			ds[i].Held = s.isHeld(ip, ds[i].MAC)
 			if se, ok := s.signin.sessions.byMAC(ds[i].MAC, s.cfg.Now()); ok {
 				ds[i].Session = se.ID

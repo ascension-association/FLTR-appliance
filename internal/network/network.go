@@ -76,6 +76,7 @@ func Main(args []string) {
 	refresh := flag.Duration("refresh", 12*time.Hour, "how often to re-fetch domain and IP blocklists (0 disables)")
 	profileFile := flag.String("profile-file", "", "JSON file of devices held at FLTR's page to sign in, and guests (written by fltr's app API; reread when it changes)")
 	clientsFile := flag.String("clients-file", "", "with -targets=all, JSON file remembering the clients steered, so a restart steers them again at once, even those that don't answer the scan (e.g. sleeping phones)")
+	lockFile := flag.String("lock-file", "", "JSON file of devices limited to the sites they usually use, smart home gear (written by fltr's app API; reread when it changes)")
 	allowFile := flag.String("allow-file", "", "JSON file of domains a parent allowed for some devices (written by fltr's app API; reread when it changes)")
 	settingsFile := flag.String("settings-file", "", "fltr's settings file (written by its app API), for the app's settings network protection applies: block_ipv6, which blocks IPv6 on the home network (reread when it changes)")
 	localName := flag.String("local-name", "", `answer these comma-separated names (e.g. "my.fltr.us,fltr.home") with this host's address, for FLTR's page`)
@@ -477,6 +478,11 @@ func Main(args []string) {
 			allows := filter.NewDeviceAllows(*allowFile)
 			go allows.Watch(5*time.Second, make(chan struct{}))
 			ss.SetAllowed(allows.Allowed)
+		}
+		if *lockFile != "" {
+			locks := filter.NewDeviceLocks(*lockFile, func(ip netip.Addr) net.HardwareAddr { return netinfo.NeighborMAC(ip, "") })
+			go locks.Watch(5*time.Second, make(chan struct{}))
+			ss.SetLocked(locks.Check)
 		}
 		if *profileFile != "" {
 			profiles := filter.NewProfiles(*profileFile)

@@ -58,6 +58,7 @@ const (
 	SourceVPNDomains     = "VPN tool domains (-block-vpn)"
 	SourceForceBlock     = "built-in force-block domains"
 	SourceForceTracking  = "built-in force-block tracking domains"
+	SourceSmartHomeLock  = "smart home lock"
 	categoryVPN          = "VPNs & proxies"
 	categoryTelemetry    = "Device tracking"
 	categoryAdultContent = "Adult content"
@@ -104,6 +105,7 @@ var listInfo = map[string]ListInfo{
 	SourceVPNDomains:    {"FLTR's own list", categoryVPN, false},
 	SourceForceBlock:    {"FLTR's own list", categoryVPN, false},
 	SourceForceTracking: {"FLTR's own list", categoryTelemetry, true},
+	SourceSmartHomeLock: {"Smart home lock", "Not its usual sites", false},
 }
 
 // DescribeList describes a blocklist by its URL or source name. A list FLTR

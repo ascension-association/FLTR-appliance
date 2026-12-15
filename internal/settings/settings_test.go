@@ -91,6 +91,8 @@ func TestCloneComplete(t *testing.T) {
 		Blocked:      []string{"aa:bb:cc:dd:ee:02"},
 		BlockIPv6:    true,
 		SteerExclude: []string{"192.168.1.3"},
+		SmartHome:    []string{"aa:bb:cc:dd:ee:03"},
+		DeviceAllow:  map[string][]string{"aa:bb:cc:dd:ee:03": {"nest.com"}},
 	}
 	// Every field is set above, so a new one can't be forgotten here.
 	v := reflect.ValueOf(*s)
@@ -106,7 +108,10 @@ func TestCloneComplete(t *testing.T) {
 	c.Users["kid"].Devices[0].Value = "changed"
 	*c.Users["kid"].AllowanceSeconds = 1
 	c.SteerExclude[0] = "changed"
-	if s.Users["kid"].Devices[0].Value == "changed" || *s.Users["kid"].AllowanceSeconds == 1 || s.SteerExclude[0] == "changed" {
+	c.SmartHome[0] = "changed"
+	c.DeviceAllow["aa:bb:cc:dd:ee:03"][0] = "changed"
+	if s.Users["kid"].Devices[0].Value == "changed" || *s.Users["kid"].AllowanceSeconds == 1 || s.SteerExclude[0] == "changed" ||
+		s.SmartHome[0] == "changed" || s.DeviceAllow["aa:bb:cc:dd:ee:03"][0] == "changed" {
 		t.Error("Clone shares memory with the original")
 	}
 }

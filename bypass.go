@@ -37,6 +37,9 @@ type bypassWatch struct {
 	prot  *protection
 	names func() map[string]string // device names by "mac ..." / "ip ..."
 	whose func(client string) (user, device string)
+	// smart, if set, reports whether device ("mac ...") is smart home gear,
+	// for which such lookups suggest tampering more than a VPN app.
+	smart func(device string) bool
 	now   func() time.Time
 	loc   func() *time.Location // the appliance's timezone, for "per day"
 
@@ -124,7 +127,7 @@ func (w *bypassWatch) report(client string, entries []string, now time.Time) {
 				e.Sites = append(e.Sites, s)
 			}
 		}
-		e.Message = bypassMessage(*e)
+		e.Message = bypassMessage(*e, user == "" && w.smart != nil && w.smart(device))
 	})
 }
 
@@ -136,7 +139,7 @@ func deviceTitle(name, client string) string {
 	return client
 }
 
-func bypassMessage(e api.Event) string {
+func bypassMessage(e api.Event, smart bool) string {
 	who := strings.Join(e.Devices, ", ")
 	if e.User != "" {
 		who = fmt.Sprintf("%s, on %s,", capitalize(e.User), who)
@@ -146,6 +149,11 @@ func bypassMessage(e api.Event) string {
 	if len(sites) > 3 {
 		more = fmt.Sprintf(" and %d more", len(sites)-3)
 		sites = sites[:3]
+	}
+	if smart {
+		return fmt.Sprintf("%s, a smart home device, looked up VPN or proxy services (%s%s). That's unusual for it: "+
+			"someone may be posing as it, or it may have been tampered with. FLTR blocked them.",
+			who, strings.Join(sites, ", "), more)
 	}
 	return fmt.Sprintf("%s looked up VPN or proxy services (%s%s): an app may be trying to get around FLTR. FLTR blocked them.",
 		who, strings.Join(sites, ", "), more)

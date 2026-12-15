@@ -74,16 +74,32 @@ func (s *Server) deleteDevice(w http.ResponseWriter, r *http.Request) {
 	code := http.StatusInternalServerError
 	if err == nil {
 		who = deviceName(set.Names, v4, dev.MAC)
-		if slices.ContainsFunc(keys, func(k string) bool { _, ok := set.Names[k]; return ok }) {
+		_, allowed := set.DeviceAllow[dev.MAC]
+		if allowed || slices.Contains(set.SmartHome, dev.MAC) ||
+			slices.ContainsFunc(keys, func(k string) bool { _, ok := set.Names[k]; return ok }) {
 			code, err = s.changeSettings(func(set *settings.Settings) error {
 				for _, k := range keys {
 					delete(set.Names, k)
+				}
+				// And what was set for it alone: it comes back as new.
+				if dev.MAC != "" {
+					set.SmartHome = slices.DeleteFunc(set.SmartHome, func(m string) bool { return m == dev.MAC })
+					if len(set.SmartHome) == 0 {
+						set.SmartHome = nil
+					}
+					delete(set.DeviceAllow, dev.MAC)
+					if len(set.DeviceAllow) == 0 {
+						set.DeviceAllow = nil
+					}
 				}
 				return nil
 			})
 		}
 	}
 	if err == nil {
+		if dev.MAC != "" {
+			s.smart.unmarked(dev.MAC)
+		}
 		s.seenMu.Lock()
 		delete(s.seen, key)
 		s.seenDirty = true

@@ -394,6 +394,7 @@ func run(args []string) error {
 	}
 	// lastReset is when the RST button last reset the appliance, once known.
 	var lastReset atomic.Pointer[time.Time]
+	var lastImpostorCheck time.Time // smart home impostors, checked once a minute
 	settleReset := func() {
 		var ago time.Duration
 		if !resetMono.IsZero() {
@@ -691,6 +692,10 @@ func run(args []string) error {
 		return m.User, device
 	})
 	bypass.loc = tracker.Location
+	bypass.smart = func(device string) bool { // apiSrv is set further down
+		mac, ok := strings.CutPrefix(device, "mac ")
+		return ok && apiSrv != nil && apiSrv.SmartHome(mac)
+	}
 	var btErr string
 	var steer6Err string // the last IPv6 steering check error logged
 	if *networkMode == "off" {
@@ -787,6 +792,7 @@ func run(args []string) error {
 			IPv4ForMAC: func(mac net.HardwareAddr) netip.Addr { return ipv4ForMAC(mac) },
 			Notify:     prot.request,
 			AllowFile:  filepath.Join(*apiDir, "allows.json"),
+			LockFile:   filepath.Join(*apiDir, "locks.json"),
 			BlockLog:   *blockLog,
 			Home:       home.Contains,
 			Self:       func(ip netip.Addr, mac net.HardwareAddr) bool { return isSelf(home.Addrs(), selfMACs, ip, mac) },
@@ -963,6 +969,9 @@ func run(args []string) error {
 	if apiSrv != nil && !hasFlag(netArgs, "allow-file") {
 		netArgs = append([]string{"-allow-file=" + filepath.Join(*apiDir, "allows.json")}, netArgs...)
 	}
+	if apiSrv != nil && !hasFlag(netArgs, "lock-file") {
+		netArgs = append([]string{"-lock-file=" + filepath.Join(*apiDir, "locks.json")}, netArgs...)
+	}
 	if apiSrv != nil && *pageAddr != "" && len(pageNames) > 0 && !hasFlag(netArgs, "local-name") {
 		netArgs = append([]string{"-local-name=" + strings.Join(pageNames, ",")}, netArgs...)
 	}
@@ -1002,6 +1011,17 @@ func run(args []string) error {
 				}
 				if e.Kind == network.EventLookups {
 					lookedUp(bw, sink.hourly, e, time.Now())
+					if apiSrv != nil {
+						if ip, err := netip.ParseAddr(e.Client); err == nil {
+							names := slices.Collect(maps.Keys(e.Lookups))
+							for n := range e.Addrs {
+								if _, ok := e.Lookups[n]; !ok {
+									names = append(names, n)
+								}
+							}
+							apiSrv.LearnLookups(ip, names, time.Now())
+						}
+					}
 					return
 				}
 				prot.network(e)
@@ -1228,7 +1248,11 @@ func run(args []string) error {
 			}
 			if apiSrv != nil {
 				apiSrv.SyncAllows() // devices' addresses change, and allows expire
-				apiSrv.SaveSeen()   // listed for 30 days, across restarts
+				if now.Sub(lastImpostorCheck) >= time.Minute {
+					lastImpostorCheck = now
+					reportImpostors(prot, apiSrv.SmartHomeImpostors(), now, tracker.Location())
+				}
+				apiSrv.SaveSeen() // listed for 30 days, across restarts
 			}
 			eng.Expire(now)
 			rmt, smt := modTime(c.rulesFile), modTime(c.settingsFile)

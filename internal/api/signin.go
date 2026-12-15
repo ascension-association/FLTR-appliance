@@ -312,6 +312,7 @@ func (s *Server) SyncSignIn() (held []net.HardwareAddr, peopleChanged bool) {
 		_, gwMAC = s.cfg.Gateway()
 	}
 	pol := s.cfg.Policy()
+	smart := s.smartHomeSet()
 
 	sg := s.signin
 	sg.mu.Lock()
@@ -326,7 +327,7 @@ func (s *Server) SyncSignIn() (held []net.HardwareAddr, peopleChanged bool) {
 			if err != nil || !devinfo.Private(hw) || (len(gwMAC) > 0 && mac == gwMAC.String()) {
 				continue
 			}
-			if _, ok := inSession[mac]; ok {
+			if _, ok := inSession[mac]; ok || slices.Contains(smart, mac) {
 				continue
 			}
 			ip, _ := netip.ParseAddr(d.ip)

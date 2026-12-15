@@ -56,6 +56,14 @@ type Settings struct {
 	// points, another router or filter, or anything that must keep
 	// talking to the router directly. They aren't protected.
 	SteerExclude []string `json:"steer_exclude,omitempty"`
+	// SmartHome lists devices, by normalized MAC address, a parent marked
+	// as smart home gear (a thermostat, a camera, a doorbell): nobody's,
+	// never held at sign-in, and shown apart from people's devices.
+	SmartHome []string `json:"smart_home,omitempty"`
+	// DeviceAllow lists, by a device's normalized MAC address, domains
+	// (with their subdomains) a parent allowed for that device only,
+	// although a domain list blocks them.
+	DeviceAllow map[string][]string `json:"device_allow,omitempty"`
 }
 
 // NameKey is the key of a device's entry in Names, given a normalized
@@ -131,7 +139,13 @@ func (s *Settings) Save(path string) error {
 
 // Clone returns a deep copy of s.
 func (s *Settings) Clone() *Settings {
-	c := &Settings{Users: make(map[string]User, len(s.Users)), Names: maps.Clone(s.Names), Protocols: slices.Clone(s.Protocols), Allow: slices.Clone(s.Allow), TimeZone: s.TimeZone, SignIn: s.SignIn, Blocked: slices.Clone(s.Blocked), BlockIPv6: s.BlockIPv6, SteerExclude: slices.Clone(s.SteerExclude)}
+	c := &Settings{Users: make(map[string]User, len(s.Users)), Names: maps.Clone(s.Names), Protocols: slices.Clone(s.Protocols), Allow: slices.Clone(s.Allow), TimeZone: s.TimeZone, SignIn: s.SignIn, Blocked: slices.Clone(s.Blocked), BlockIPv6: s.BlockIPv6, SteerExclude: slices.Clone(s.SteerExclude), SmartHome: slices.Clone(s.SmartHome)}
+	if s.DeviceAllow != nil {
+		c.DeviceAllow = make(map[string][]string, len(s.DeviceAllow))
+		for mac, ds := range s.DeviceAllow {
+			c.DeviceAllow[mac] = slices.Clone(ds)
+		}
+	}
 	if c.Names == nil {
 		c.Names = map[string]string{}
 	}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -260,7 +261,7 @@ func (s *Server) decide(id, decision string, until *time.Time) (Request, int, er
 // allows expire.
 func (s *Server) SyncAllows() {
 	st := s.requests
-	if st.allowPath == "" {
+	if st.allowPath == "" && s.cfg.LockFile == "" {
 		return
 	}
 	now := s.cfg.Now()
@@ -275,13 +276,18 @@ func (s *Server) SyncAllows() {
 
 	// Sites allowed for every device (GET /allowlist).
 	var everyone []string
+	perDevice := map[string][]string{}
 	if s.cfg.SettingsPath != "" {
 		if set, err := settings.Load(s.cfg.SettingsPath); err != nil {
 			log.Printf("api: reading the allowed sites: %v", err)
 			return // keep the allow file as it is rather than drop them
 		} else {
-			everyone = set.Allow
+			everyone, perDevice = set.Allow, set.DeviceAllow
+			s.syncLocks(set, current)
 		}
+	}
+	if st.allowPath == "" {
+		return
 	}
 
 	st.mu.Lock()
@@ -289,6 +295,28 @@ func (s *Server) SyncAllows() {
 	var allows []filter.DeviceAllow
 	for _, d := range everyone {
 		allows = append(allows, filter.DeviceAllow{Domain: d, All: true})
+	}
+	// Sites allowed for one device (PUT /devices/{mac}/allow/{domain}), at
+	// its current addresses.
+	macs := slices.Sorted(maps.Keys(perDevice))
+	for _, mac := range macs {
+		var clients []netip.Addr
+		if ip, err := netip.ParseAddr(current[mac]); err == nil {
+			clients = append(clients, ip)
+		}
+		if s.cfg.IPv4ForMAC != nil {
+			if hw, err := net.ParseMAC(mac); err == nil {
+				if v4 := s.cfg.IPv4ForMAC(hw); v4.IsValid() && !slices.Contains(clients, v4) {
+					clients = append(clients, v4)
+				}
+			}
+		}
+		if len(clients) == 0 {
+			continue
+		}
+		for _, d := range perDevice[mac] {
+			allows = append(allows, filter.DeviceAllow{Domain: d, Clients: clients})
+		}
 	}
 	for _, r := range st.reqs {
 		if r.Kind != RequestSite || r.Status != StatusAllowed || (r.Until != nil && !now.Before(*r.Until)) {

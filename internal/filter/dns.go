@@ -29,6 +29,7 @@ type SafeSearch struct {
 	onBlock    func(Block)
 	onLookup   func(Lookup)
 	allowed    func(client netip.Addr, name string) bool
+	locked     func(client netip.Addr, name string) (locked, ok bool)
 	held       func(client netip.Addr) bool // waiting to sign in: everything answers with localAddr
 	guest      func(client netip.Addr) bool // only the locked categories are blocked
 	localNames map[string]bool              // e.g. "fltr.home.", answered with localAddr
@@ -101,6 +102,13 @@ func (s *SafeSearch) SetOnBlock(f func(Block)) { s.onBlock = f }
 // SetAllowed sets a func reporting whether client may look up name although
 // a domain list blocks it (see DeviceAllows).
 func (s *SafeSearch) SetAllowed(f func(client netip.Addr, name string) bool) { s.allowed = f }
+
+// SetLocked sets a func reporting whether client is a locked device (see
+// DeviceLocks), and if so whether it may look up name. A locked device's
+// other lookups are blocked, reported with List SourceSmartHomeLock.
+func (s *SafeSearch) SetLocked(f func(client netip.Addr, name string) (locked, ok bool)) {
+	s.locked = f
+}
 
 // SetProfiles sets funcs reporting whether a client is held at FLTR's page
 // (every name it looks up answers with the local address) or a guest (only
@@ -274,6 +282,21 @@ func (s *SafeSearch) handler(w dns.ResponseWriter, r *dns.Msg) {
 				}
 				return
 			}
+		}
+	}
+
+	// A locked device (smart home gear) only reaches its usual sites.
+	if s.locked != nil {
+		client := remoteAddr(w.RemoteAddr())
+		n := strings.TrimSuffix(strings.ToLower(q.Name), ".")
+		if locked, ok := s.locked(client, n); locked && !ok && !strings.HasSuffix(n, ".arpa") && !strings.HasSuffix(n, ".local") {
+			resp := new(dns.Msg)
+			resp.SetRcode(r, dns.RcodeNameError) // NXDOMAIN
+			_ = w.WriteMsg(resp)
+			if s.onBlock != nil {
+				s.onBlock(Block{Client: client, Name: n, List: SourceSmartHomeLock, Entry: n})
+			}
+			return
 		}
 	}
 
