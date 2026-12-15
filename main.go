@@ -1058,6 +1058,7 @@ func run(args []string) error {
 	if apiSrv != nil {
 		signinKick = apiSrv.SignInKick()
 	}
+	wasPaused := false
 	syncSignIn := func(now time.Time) {
 		if apiSrv == nil {
 			return
@@ -1073,6 +1074,22 @@ func run(args []string) error {
 		if bt.setHeld(held) && fw != nil {
 			if err := bt.apply(fw, now); err != nil {
 				log.Printf("holding devices to sign in: %v", err)
+			}
+		}
+		// The whole home paused: every device but the exempt ones, which
+		// can change while it lasts (a new phone opening the app).
+		paused, exempt := apiSrv.Pause()
+		if fw != nil {
+			if err := fw.SetPause(paused, exempt); err != nil {
+				log.Printf("pausing the home: %v", err)
+			}
+		}
+		if paused != wasPaused {
+			wasPaused = paused
+			if paused {
+				log.Printf("home paused: no internet but for %d devices (router, the app's phones, smart home)", len(exempt))
+			} else {
+				log.Printf("home resumed")
 			}
 		}
 	}

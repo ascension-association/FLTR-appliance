@@ -12,6 +12,8 @@
 //		set curfew_mac { type ether_addr; counter; }  # devices at bedtime
 //		set curfew4 { type ipv4_addr; }
 //		set curfew6 { type ipv6_addr; }
+//		set pause_on { type ct_dir; }  # "original" while the home is paused
+//		set pause_exempt { type ether_addr; }  # router, parents' phones, smart home
 //		chain forward {
 //			type filter hook forward priority <prio>; policy accept;
 //			# Bedtime: no internet at all for these devices, open connections
@@ -20,6 +22,11 @@
 //			ip saddr @curfew4 reject with icmpx admin-prohibited
 //			ip daddr @curfew4 drop
 //			... (same for ipv6 / @curfew6)
+//			# Home paused: no device but the exempt ones starts or keeps a
+//			# connection going (replies still come back to exempt devices).
+//			# TCP gets a reset, so open connections end at once rather than hang.
+//			meta l4proto tcp  ct direction @pause_on ether saddr != @pause_exempt counter reject with tcp reset
+//			meta l4proto != tcp ct direction @pause_on ether saddr != @pause_exempt counter reject with icmpx admin-prohibited
 //			# client -> server packets of blocked flows
 //			meta l4proto tcp  meta l4proto . ip saddr . th sport . ip daddr . th dport @block4 counter reject with tcp reset
 //			meta l4proto != tcp meta l4proto . ip saddr . th sport . ip daddr . th dport @block4 counter reject with icmpx admin-prohibited
@@ -120,8 +127,12 @@ type Firewall struct {
 	curfew4   *nftables.Set
 	curfew6   *nftables.Set
 	// curfew is what SetCurfew put in the curfew sets, to restore them.
-	curfew       map[*nftables.Set][][]byte
-	keyV4, keyV6 nftables.SetDatatype
+	curfew map[*nftables.Set][][]byte
+	// pauseOn and pauseExempt pause the whole home; pause is what SetPause
+	// put in them, to restore them.
+	pauseOn, pauseExempt *nftables.Set
+	pause                map[*nftables.Set][][]byte
+	keyV4, keyV6         nftables.SetDatatype
 	// elems remembers the block and meter set elements and when they expire,
 	// so that install can restore them after the table was flushed.
 	elems map[*nftables.Set]map[string]time.Time
@@ -163,6 +174,9 @@ func Setup(o Options) (*Firewall, error) {
 	fw.curfew4 = &nftables.Set{Table: t, Name: "curfew4", KeyType: nftables.TypeIPAddr}
 	fw.curfew6 = &nftables.Set{Table: t, Name: "curfew6", KeyType: nftables.TypeIP6Addr}
 	fw.curfew = map[*nftables.Set][][]byte{}
+	fw.pauseOn = &nftables.Set{Table: t, Name: "pause_on", KeyType: nftables.TypeCTDir}
+	fw.pauseExempt = &nftables.Set{Table: t, Name: "pause_exempt", KeyType: nftables.TypeEtherAddr}
+	fw.pause = map[*nftables.Set][][]byte{}
 	fw.elems = map[*nftables.Set]map[string]time.Time{
 		fw.block4: {}, fw.block6: {}, fw.meter4: {}, fw.meter6: {},
 	}
@@ -233,6 +247,15 @@ func (fw *Firewall) install() error {
 			return fmt.Errorf("adding set %s: %w", s.Name, err)
 		}
 	}
+	for _, s := range []*nftables.Set{fw.pauseOn, fw.pauseExempt} {
+		var elems []nftables.SetElement
+		for _, k := range fw.pause[s] {
+			elems = append(elems, nftables.SetElement{Key: k})
+		}
+		if err := c.AddSet(s, elems); err != nil {
+			return fmt.Errorf("adding set %s: %w", s.Name, err)
+		}
+	}
 
 	policy := nftables.ChainPolicyAccept
 	chain := c.AddChain(&nftables.Chain{
@@ -277,6 +300,28 @@ func (fw *Firewall) install() error {
 				verdict,
 			)
 		}
+	}
+
+	// The home paused: right after bedtime, so no allowed or metered flow
+	// gets past it either. Only connections' original direction: replies
+	// from the internet to exempt devices come from the router, but needn't
+	// rely on knowing its MAC address. TCP gets a reset: an ICMP error
+	// leaves an open connection hanging rather than ending it.
+	for _, tcp := range []bool{true, false} {
+		l4op, verdict := expr.CmpOpEq, expr.Any(&expr.Reject{Type: unix.NFT_REJECT_TCP_RST})
+		if !tcp {
+			l4op, verdict = expr.CmpOpNeq, adminProhibited
+		}
+		rule(
+			&expr.Meta{Key: expr.MetaKeyL4PROTO, Register: 1},
+			&expr.Cmp{Op: l4op, Register: 1, Data: []byte{unix.IPPROTO_TCP}},
+			&expr.Ct{Key: expr.CtKeyDIRECTION, Register: 1},
+			&expr.Lookup{SourceRegister: 1, SetName: fw.pauseOn.Name, SetID: fw.pauseOn.ID},
+			&expr.Payload{DestRegister: 1, Base: expr.PayloadBaseLLHeader, Offset: 6, Len: 6},
+			&expr.Lookup{SourceRegister: 1, SetName: fw.pauseExempt.Name, SetID: fw.pauseExempt.ID, Invert: true},
+			&expr.Counter{},
+			verdict,
+		)
 	}
 
 	for _, set := range []*nftables.Set{fw.block4, fw.block6} {
@@ -567,6 +612,50 @@ func (fw *Firewall) SetCurfew(macs []net.HardwareAddr, addrs []netip.Addr) error
 		return fmt.Errorf("setting bedtime devices: %w", err)
 	}
 	fw.curfew = want
+	return nil
+}
+
+// SetPause pauses the whole home's internet (on), or resumes it. While it's
+// paused, every device's traffic through FLTR is refused, open connections
+// included, but the exempt devices' (by MAC address): the router, the
+// parents' phones, smart home devices. It does nothing when nothing changed.
+func (fw *Firewall) SetPause(on bool, exempt []net.HardwareAddr) error {
+	want := map[*nftables.Set][][]byte{}
+	if on {
+		want[fw.pauseOn] = [][]byte{{0}} // IP_CT_DIR_ORIGINAL
+		for _, m := range exempt {
+			if len(m) == 6 {
+				want[fw.pauseExempt] = append(want[fw.pauseExempt], []byte(m))
+			}
+		}
+	}
+	fw.mu.Lock()
+	defer fw.mu.Unlock()
+	changed := false
+	// One batch: both sets change at once.
+	for _, s := range []*nftables.Set{fw.pauseExempt, fw.pauseOn} {
+		if sameKeys(fw.pause[s], want[s]) {
+			continue
+		}
+		changed = true
+		fw.conn.FlushSet(s)
+		if len(want[s]) > 0 {
+			elems := make([]nftables.SetElement, len(want[s]))
+			for i, k := range want[s] {
+				elems[i] = nftables.SetElement{Key: k}
+			}
+			if err := fw.conn.SetAddElements(s, elems); err != nil {
+				return err
+			}
+		}
+	}
+	if !changed {
+		return nil
+	}
+	if err := fw.conn.Flush(); err != nil {
+		return fmt.Errorf("setting the pause: %w", err)
+	}
+	fw.pause = want
 	return nil
 }
 

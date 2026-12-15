@@ -420,6 +420,12 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 		IP:     d.IP.String(), MAC: d.MAC, User: d.User,
 		Token: s.pageToken(d.IP),
 	}
+	if p, ok := s.pausedNow(); ok && !s.staysOnline(d.MAC) {
+		data.Notice = "A parent paused the internet for the whole home until they resume it."
+		if p.Until != nil {
+			data.Notice = "A parent paused the internet for the whole home until " + p.Until.In(s.loc()).Format("3:04 PM") + "."
+		}
+	}
 	if s.isBlocked(d.MAC) {
 		data.Notice = "A parent blocked this device from the internet. Ask them to let it back online in the FLTR app."
 	}

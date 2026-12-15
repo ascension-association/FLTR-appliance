@@ -76,6 +76,7 @@ func TestSaveLoadApply(t *testing.T) {
 // changes any other setting.
 func TestCloneComplete(t *testing.T) {
 	allowance := int64(3600)
+	until := time.Date(2026, 12, 15, 19, 0, 0, 0, time.UTC)
 	s := &Settings{
 		Users: map[string]User{"kid": {
 			AllowanceSeconds: &allowance,
@@ -93,6 +94,7 @@ func TestCloneComplete(t *testing.T) {
 		SteerExclude: []string{"192.168.1.3"},
 		SmartHome:    []string{"aa:bb:cc:dd:ee:03"},
 		DeviceAllow:  map[string][]string{"aa:bb:cc:dd:ee:03": {"nest.com"}},
+		Pause:        &Pause{From: until.Add(-time.Hour), Until: &until},
 	}
 	// Every field is set above, so a new one can't be forgotten here.
 	v := reflect.ValueOf(*s)
@@ -110,8 +112,31 @@ func TestCloneComplete(t *testing.T) {
 	c.SteerExclude[0] = "changed"
 	c.SmartHome[0] = "changed"
 	c.DeviceAllow["aa:bb:cc:dd:ee:03"][0] = "changed"
+	*c.Pause.Until = time.Time{}
 	if s.Users["kid"].Devices[0].Value == "changed" || *s.Users["kid"].AllowanceSeconds == 1 || s.SteerExclude[0] == "changed" ||
-		s.SmartHome[0] == "changed" || s.DeviceAllow["aa:bb:cc:dd:ee:03"][0] == "changed" {
+		s.SmartHome[0] == "changed" || s.DeviceAllow["aa:bb:cc:dd:ee:03"][0] == "changed" || s.Pause.Until.IsZero() {
 		t.Error("Clone shares memory with the original")
+	}
+}
+
+func TestPaused(t *testing.T) {
+	from := time.Date(2026, 12, 15, 18, 0, 0, 0, time.UTC)
+	until := from.Add(time.Hour)
+	for _, tc := range []struct {
+		name  string
+		pause *Pause
+		at    time.Time
+		want  bool
+	}{
+		{"none", nil, from, false},
+		{"until resumed", &Pause{From: from}, from.Add(48 * time.Hour), true},
+		{"before until", &Pause{From: from, Until: &until}, until.Add(-time.Second), true},
+		{"at until", &Pause{From: from, Until: &until}, until, false},
+		{"after until", &Pause{From: from, Until: &until}, until.Add(time.Minute), false},
+	} {
+		s := &Settings{Pause: tc.pause}
+		if _, got := s.Paused(tc.at); got != tc.want {
+			t.Errorf("%s: Paused() = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }

@@ -64,6 +64,26 @@ type Settings struct {
 	// (with their subdomains) a parent allowed for that device only,
 	// although a domain list blocks them.
 	DeviceAllow map[string][]string `json:"device_allow,omitempty"`
+	// Pause, if set, pauses the internet for the whole home (dinner time,
+	// say): every device but the parents' phones, smart home devices and
+	// the router. See Paused.
+	Pause *Pause `json:"pause,omitempty"`
+}
+
+// Pause is a pause of the whole home's internet, from From until Until, or
+// until a parent resumes it when Until is nil.
+type Pause struct {
+	From  time.Time  `json:"from"`
+	Until *time.Time `json:"until,omitempty"`
+}
+
+// Paused returns the pause in effect at now, if any: a pause whose Until
+// has passed is over, though it stays in the file until the next change.
+func (s *Settings) Paused(now time.Time) (Pause, bool) {
+	if s.Pause == nil || (s.Pause.Until != nil && !now.Before(*s.Pause.Until)) {
+		return Pause{}, false
+	}
+	return *s.Pause, true
 }
 
 // NameKey is the key of a device's entry in Names, given a normalized
@@ -150,6 +170,14 @@ func (s *Settings) Clone() *Settings {
 		for mac, ds := range s.DeviceAllow {
 			c.DeviceAllow[mac] = slices.Clone(ds)
 		}
+	}
+	if s.Pause != nil {
+		p := *s.Pause
+		if p.Until != nil {
+			u := *p.Until
+			p.Until = &u
+		}
+		c.Pause = &p
 	}
 	if c.Names == nil {
 		c.Names = map[string]string{}

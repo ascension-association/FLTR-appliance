@@ -529,6 +529,7 @@ device in the list it is. This helps the app pick devices for a user.
   itself; also for a shared device's). `allowed_sites` lists the domains a parent allowed on this
   device only (`PUT /devices/{mac}/allow/{domain}`), for any device. All are
   missing when they don't apply.
+- From FLTR 0.3.13, `app_seen` is when the FLTR app was last used on the device (to within an hour), for the phones the app runs on: they stay online while the home is paused (`PUT /pause`). It is missing for other devices.
 
 ### `DELETE /api/v1/devices/{id}`
 
@@ -552,6 +553,24 @@ opens on it and says it's blocked. Blocking the router, or the phone
 making the request, answers 400. A device with a private (random) MAC
 address can come back under a new one; sign-in for new devices
 (`PUT /signin`) keeps such devices off until someone lets them in.
+
+### `GET /api/v1/pause`, `PUT` and `DELETE /api/v1/pause`
+
+From FLTR 0.3.13 (older appliances answer 404). Pauses the internet for the whole home at once, for dinner time, say. `PUT` pauses it from now, for `{"seconds": 3600}` (1 to 86400), or until a parent resumes it with no body or `{"seconds": 0}`; pausing again starts over from now. `DELETE` resumes it. All three answer:
+
+```json
+{"paused": true, "from": "2026-12-15T01:00:00Z", "until": "2026-12-15T02:00:00Z"}
+```
+
+`until` is missing for a pause until resumed, and `from` and `until` both are when it isn't paused (`{"paused": false}`). A pause whose `until` has passed is over. `PUT` and `DELETE` take effect within 2 seconds, and are logged as a change (`GET /blocks`, reason `change`, `change` `home_paused` or `home_resumed`). The pause is kept in the settings file (`pause`), so it holds across restarts.
+
+While the home is paused, every device's traffic through FLTR is refused, open connections included (TCP is reset), but for the devices that must stay on:
+
+- the phones the app was used on within the last 30 days (`app_seen` in `GET /devices`), so a parent can resume it, and Android doesn't give up on the home Wi-Fi for mobile data;
+- smart home devices (`PUT /smart-home/{mac}`): cameras, doorbells, thermostats;
+- the router.
+
+Shared devices, such as the living room TV, are paused like everyone's. FLTR's page still opens on a paused device and says until when the home is paused. As with bedtime, devices FLTR doesn't steer (`PUT /steer-exclude`), and IPv6 around FLTR while it's allowed (`PUT /ipv6`), aren't paused.
 
 ### `PUT /api/v1/smart-home/{mac}` and `DELETE /api/v1/smart-home/{mac}`
 

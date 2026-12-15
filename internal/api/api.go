@@ -319,6 +319,9 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("DELETE /api/v1/users/{name}/pause", s.pause)
 	mux.HandleFunc("PUT /api/v1/users/{name}/pin", s.putPIN)
 	mux.HandleFunc("DELETE /api/v1/users/{name}/pin", s.deletePIN)
+	mux.HandleFunc("GET /api/v1/pause", s.getPause)
+	mux.HandleFunc("PUT /api/v1/pause", s.putPause)
+	mux.HandleFunc("DELETE /api/v1/pause", s.deletePause)
 	mux.HandleFunc("GET /api/v1/signin", s.getSignIn)
 	mux.HandleFunc("PUT /api/v1/signin", s.putSignIn)
 	mux.HandleFunc("GET /api/v1/ipv6", s.getIPv6)
@@ -473,6 +476,7 @@ func (s *Server) auth(next http.Handler) http.Handler {
 			s.closePairing(ip, "the QR code")
 		}
 		s.noteParent(ip) // a paired phone is a parent's: never held to sign in
+		s.notePhone(ip)  // and stays online while the home is paused
 		next.ServeHTTP(w, r)
 	})
 }
@@ -900,6 +904,9 @@ type Device struct {
 	// AllowedSites: domains a parent allowed on this device only (PUT
 	// /devices/{mac}/allow/{domain}).
 	AllowedSites []string `json:"allowed_sites,omitempty"`
+	// AppSeen: when the FLTR app was last used on it (to within an hour).
+	// Such a phone stays online while the home is paused (PUT /pause).
+	AppSeen time.Time `json:"app_seen,omitzero"`
 }
 
 // Seen records a flow from a client, for GET /devices.
@@ -928,6 +935,9 @@ func (s *Server) Seen(ip netip.Addr, mac net.HardwareAddr, label, ja4, host stri
 		d.Label, d.JA4 = prev.Label, prev.JA4
 	}
 	d.Since = t
+	if prev, ok := s.seen[key]; ok {
+		d.AppSeen = prev.AppSeen
+	}
 	if prev, ok := s.seen[key]; ok && t.Sub(prev.LastSeen) <= activeWindow && !prev.Since.IsZero() {
 		d.Since = prev.Since
 	}
@@ -971,7 +981,7 @@ func (s *Server) loadSeen() {
 			key = d.MAC
 		}
 		// Only what Seen records; the rest is worked out when listed.
-		d := Device{IP: d.IP, MAC: d.MAC, Label: d.Label, JA4: d.JA4, Host: d.Host, LastSeen: d.LastSeen, Since: d.Since}
+		d := Device{IP: d.IP, MAC: d.MAC, Label: d.Label, JA4: d.JA4, Host: d.Host, LastSeen: d.LastSeen, Since: d.Since, AppSeen: d.AppSeen}
 		s.seen[key] = &d
 	}
 }
