@@ -235,6 +235,10 @@ type Config struct {
 	SessionsChanged func()
 	// Event, if set, records an event for the parent (see Event).
 	Event func(kind, message string)
+	// Reset, if set, factory-resets the appliance (POST /reset): it records
+	// the reset durably, for fltr to do at its next start, and returns, then
+	// stops fltr soon after, so the answer gets out first.
+	Reset func() error
 }
 
 // Server is the API server.
@@ -354,6 +358,7 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("GET /api/v1/allowlist", s.getAllowlist)
 	mux.HandleFunc("PUT /api/v1/allowlist/{domain}", s.putAllowed)
 	mux.HandleFunc("DELETE /api/v1/allowlist/{domain}", s.deleteAllowed)
+	mux.HandleFunc("POST /api/v1/reset", s.postReset)
 	s.pairOpen.Store(cfg.Credentials.PairOpen())
 	root := http.NewServeMux()
 	root.HandleFunc("GET /api/v1/pair", s.pairGet)

@@ -109,6 +109,12 @@ func TestWipe(t *testing.T) {
 	for _, f := range []string{"api/token", "api/cert.pem", "api/settings.json", "api/allows.json", "api/unpaired", "api/sub/x", "state.json", "blocks.jsonl", "blocks.jsonl.1", "other"} {
 		os.WriteFile(filepath.Join(dir, f), []byte("x"), 0o600)
 	}
+	if Requested(api) {
+		t.Fatal("Requested before Request")
+	}
+	if err := Request(api); err != nil || !Requested(api) {
+		t.Fatalf("Request: %v, Requested %v", err, Requested(api))
+	}
 	now := time.Date(2026, 11, 28, 15, 0, 0, 0, time.UTC)
 	files := []string{filepath.Join(dir, "state.json"), filepath.Join(dir, "blocks.jsonl"), filepath.Join(dir, "blocks.jsonl.1"), filepath.Join(dir, "missing"), ""}
 	if err := Wipe(api, files, now, now.Add(-time.Hour)); err != nil {
@@ -124,6 +130,9 @@ func TestWipe(t *testing.T) {
 	})
 	if got := strings.Join(left, " "); got != "api/reset.json api/unpaired other" {
 		t.Errorf("left: %s", got)
+	}
+	if Requested(api) {
+		t.Error("still Requested after Wipe")
 	}
 	if got := LastReset(api); !got.Equal(now) {
 		t.Errorf("LastReset = %v", got)

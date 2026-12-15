@@ -232,6 +232,8 @@ device set` (`FLTR_ARGS`, `FLTR_RULES`, `TZ`); `ramekin device release`
 resets those. `GET /api/v1/status` reports the last reset as `last_reset`.
 `-reset-button=false` turns the button off.
 
+The app can do the same reset, for an appliance sold or given away: **Forget this appliance**, then **Reset for a new owner** (FLTR 0.4.1 or later; see `POST /api/v1/reset` in [docs/API.md](docs/API.md)). FLTR restarts to do it, and the same is wiped and kept as with the button.
+
 FLTR logs `reset: RST button held at start` when it sees the button. The
 reset happens before the appliance has set its clock after the power cut, so
 `last_reset` appears once the clock is set, with the time of the reset.

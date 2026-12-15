@@ -97,8 +97,8 @@ func Run(ctx context.Context, c Config) (bool, error) {
 	return true, nil
 }
 
-// MarkerFile, in the app API's directory, records when the last button
-// reset happened.
+// MarkerFile, in the app API's directory, records when the last reset
+// happened, by the button or by an app (see Request).
 const MarkerFile = "reset.json"
 
 // Marker is MarkerFile's content. A reset happens as the appliance starts, often
@@ -161,6 +161,24 @@ func Wipe(apiDir string, files []string, now, after time.Time) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// RequestFile, in the app API's directory, records that an app asked for
+// a factory reset (POST /api/v1/reset): fltr wipes at its next start, as
+// for the button. Wipe removes it with everything else.
+const RequestFile = "reset-requested"
+
+// Request records in apiDir that an app asked for a factory reset, durably,
+// so the reset happens at fltr's next start even after a power cut.
+func Request(apiDir string) error {
+	return atomicfile.Write(filepath.Join(apiDir, RequestFile), []byte("reset at next start\n"), 0o600)
+}
+
+// Requested reports whether an app asked for a factory reset (see Request)
+// that hasn't happened yet.
+func Requested(apiDir string) bool {
+	_, err := os.Stat(filepath.Join(apiDir, RequestFile))
+	return err == nil
 }
 
 func readMarker(apiDir string) (Marker, bool) {

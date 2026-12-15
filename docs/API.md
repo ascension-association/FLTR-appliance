@@ -207,10 +207,10 @@ from before replaces it when it starts, so apps must pair again.
 
 `version` is fltr's release (missing before 0.2.25).
 
-`last_reset` is when the appliance was last reset to factory settings with its
-RST button (see [Factory reset](../README.md#factory-reset)). It is
-missing if it never was, and for the first moments after a reset, until
-the appliance has set its clock. An app that pairs with an appliance that was set up
+`last_reset` is when the appliance was last reset to factory settings, with its
+RST button or from the app (`POST /reset`; see [Factory reset](../README.md#factory-reset)). It is
+missing if it never was, and for the first moments after a button reset,
+until the appliance has set its clock. An app that pairs with an appliance that was set up
 before can use it to tell the parent the appliance was reset, and when.
 
 `protection` is what network protection covers now:
@@ -1023,6 +1023,10 @@ dropping repeats; anything else is a 400. A steered device added to the
 list is handed back to the router within seconds; one removed is steered
 again when it next announces itself or the next scan finds it. The appliance's
 `-exclude` option adds to this list.
+
+### `POST /api/v1/reset`
+
+`{"confirm": "reset"}` resets the appliance to factory settings, as its RST button does (see [Factory reset](../README.md#factory-reset)), for an appliance sold or given away. It answers 202 `{"resetting": true}`, then FLTR stops within a second and Ramekin starts it again. At that start FLTR forgets every paired app, so the token stops working, and its people, rules, names, allowed sites, allowance use and block log. It then starts as a new appliance, and the first app to tap **Find my FLTR appliance** pairs with it. The reset is recorded before the answer, so it happens at the next start even if the power goes out first. A body without the confirmation is a 400. Appliances from before 0.4.1 answer 404. Like the button, it leaves alone the settings given with `ramekin device set`.
 
 ### `PUT /api/v1/users/{name}/pin` and `DELETE /api/v1/users/{name}/pin`
 

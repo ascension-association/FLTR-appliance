@@ -385,13 +385,28 @@ func run(args []string) error {
 	}
 
 	var resetMono time.Time // when this start reset the appliance, if it did
-	if *resetButton {
-		files := []string{*statePath}
-		if *blockLog != "" {
-			files = append(files, *blockLog, *blockLog+".1")
-		}
-		resetMono = factoryReset(*apiDir, files)
+	resetFiles := []string{*statePath}
+	if *blockLog != "" {
+		resetFiles = append(resetFiles, *blockLog, *blockLog+".1")
 	}
+	switch {
+	case *apiDir != "" && reset.Requested(*apiDir):
+		// An app asked for a factory reset (POST /api/v1/reset) and fltr
+		// stopped to do it. The clock was right then, and still is.
+		at := time.Now()
+		if err := reset.Wipe(*apiDir, resetFiles, at, lastGoodTime(*apiDir)); err != nil {
+			log.Printf("reset: %v", err)
+		} else {
+			log.Printf("reset: FLTR is back to factory settings, as the app asked: no apps are paired, and the first app to tap \"Find my FLTR appliance\" pairs")
+			resetMono = at
+		}
+	case *resetButton:
+		resetMono = factoryReset(*apiDir, resetFiles)
+	}
+	// stopForReset stops fltr once an app asked for a factory reset; it
+	// starts again (Ramekin restarts it) and does the reset.
+	stopForReset := make(chan struct{})
+	var resetOnce sync.Once
 	// lastReset is when the RST button last reset the appliance, once known.
 	var lastReset atomic.Pointer[time.Time]
 	var lastImpostorCheck time.Time // smart home impostors, checked once a minute
@@ -733,6 +748,16 @@ func run(args []string) error {
 				}
 			},
 			Event: prot.notice,
+			Reset: func() error {
+				if err := reset.Request(*apiDir); err != nil {
+					return fmt.Errorf("recording the reset: %w", err)
+				}
+				log.Printf("reset: the app asked for a factory reset; restarting to do it")
+				resetOnce.Do(func() {
+					time.AfterFunc(time.Second, func() { close(stopForReset) })
+				})
+				return nil
+			},
 			Apply: func(set *settings.Settings) error {
 				p, err := setPolicy(set)
 				if err == nil {
@@ -1123,6 +1148,9 @@ func run(args []string) error {
 			if apiSrv != nil {
 				apiSrv.SaveSeen()
 			}
+			return nil
+		case <-stopForReset:
+			log.Printf("shutting down for the factory reset")
 			return nil
 		case now := <-ensure.C:
 			reportAlive(now)
