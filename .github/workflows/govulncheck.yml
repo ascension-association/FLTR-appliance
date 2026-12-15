@@ -24,9 +24,12 @@ jobs:
           go-version-file: go.mod
           check-latest: true
       # internal/ndpi is cgo: build nDPI for amd64 so govulncheck can load it.
+      # No cache: saving it after the job has failed the run on a network
+      # hiccup, and nDPI builds in seconds without it.
       - uses: mlugg/setup-zig@v2
         with:
           version: latest
+          use-cache: false
       - name: Build nDPI
         run: |
           sudo apt-get update
