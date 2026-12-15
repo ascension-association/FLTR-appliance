@@ -15,7 +15,9 @@ import (
 // DefaultIPBlocklists are the CIDR/IP range lists loaded into the nftables
 // interval sets when none are specified. These block known DoH servers (which
 // would otherwise bypass the DNS/SNI filtering), known malicious sources,
-// Tor relays, and open SSL proxies.
+// Tor relays, and open SSL and SOCKS proxies (those of the last 30 days:
+// proxies come and go, and the lists are small). The much larger
+// AnonymousList is checked against connections instead.
 // CIDR (.netset), single-IP (.ipset / .txt), and gzipped forms are all
 // handled.
 var DefaultIPBlocklists = []string{
@@ -26,8 +28,9 @@ var DefaultIPBlocklists = []string{
 	"https://iplists.firehol.org/files/iblocklist_onion_router.netset",
 	"https://iplists.firehol.org/files/et_tor.ipset",
 	"https://iplists.firehol.org/files/dm_tor.ipset",
-	"https://iplists.firehol.org/files/tor_exits.ipset",
-	"https://iplists.firehol.org/files/sslproxies.ipset",
+	"https://iplists.firehol.org/files/tor_exits_30d.ipset",
+	"https://iplists.firehol.org/files/sslproxies_30d.ipset",
+	"https://iplists.firehol.org/files/socks_proxy_30d.ipset",
 }
 
 // DefaultIPv6Blocklists are the IPv6 counterparts of DefaultIPBlocklists

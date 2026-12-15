@@ -28,6 +28,7 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -71,6 +72,7 @@ func Main(args []string) {
 	steer6Exempt := flag.String("steer6-exempt", "", "with -steer6, comma-separated MAC addresses of devices whose IPv6 isn't masqueraded, so they can take incoming connections (such as a NAS or game console); their outgoing TCP over IPv6 is then not filtered")
 	allowECH := flag.Bool("ech", false, "allow TLS 1.3 Encrypted Client Hello (blocked by default; it hides SNI from filtering)")
 	blockEncDNS := flag.Bool("block-encrypted-dns", true, "block DoT/DoQ (port 853), known DoH endpoints, and Tor relay ports (9001/9030) so clients can't bypass filtering (uses nftables)")
+	anonList := flag.String("anon-list", "", `with -block-vpn, a large IPv4 list of anonymous proxies and VPN servers, kept in memory instead of nftables: connections to its servers are checked every minute, and those reached without a DNS lookup and carrying real traffic are blocked (default: FireHOL Anonymous; "none" disables)`)
 	blockVPN := flag.Bool("block-vpn", true, "block VPNs: WireGuard handshakes on any UDP port, default VPN/mesh protocol ports, VPN provider/tool domains, and commercial VPN server IP ranges (uses nftables)")
 	redirectDNS := flag.Bool("redirect-dns", true, "transparently redirect steered clients' port-53 DNS to this resolver (requires the resolver on :53; uses nftables)")
 	refresh := flag.Duration("refresh", 12*time.Hour, "how often to re-fetch domain and IP blocklists (0 disables)")
@@ -425,6 +427,34 @@ func Main(args []string) {
 		}
 	}
 
+	// Anonymous proxies: too many for nftables, so checked against the
+	// connections devices make (see anonWatch).
+	var anon *anonWatch
+	anonURL := strings.TrimSpace(*anonList)
+	if anonURL == "" {
+		anonURL = filter.AnonymousList
+	}
+	if blocker != nil && *blockVPN && !strings.EqualFold(anonURL, "none") {
+		anon = newAnonWatch(blocker, func(e BlockEvent) {
+			if *supervised {
+				writeBlockEvent(ctl, e)
+			}
+		}, append(slices.Clone(allowIPs), seedIPs...))
+		if allowIPv6 {
+			anon.nat64 = filter.WellKnownNAT64
+		}
+		go func() {
+			anon.load(anonURL)
+			go anon.run(anonSweep, make(chan struct{}))
+			if *refresh <= 0 {
+				return
+			}
+			for range time.Tick(*refresh) {
+				anon.load(anonURL)
+			}
+		}()
+	}
+
 	// Safe-search DNS resolver. Clients whose DNS reaches this host get
 	// forced-safe answers for the covered sites, blocked domains sinkholed, and
 	// normal resolution for the rest. It starts before the lists download, with
@@ -469,10 +499,22 @@ func Main(args []string) {
 		ss.SetOnBlock(reporter.report)
 		// Tell fltr what each device looks up, once a minute, for its
 		// history and to name connections it saw no name for.
+		// Anonymous proxies reached by name are ordinary servers.
+		var onLookup []func(filter.Lookup)
 		if *supervised {
 			lookups := newLookupReporter(func(e NetEvent) { writeNetEvent(ctl, e) })
-			ss.SetOnLookup(lookups.record)
+			onLookup = append(onLookup, lookups.record)
 			go lookups.run(time.Minute, make(chan struct{}))
+		}
+		if anon != nil {
+			onLookup = append(onLookup, anon.lookup)
+		}
+		if len(onLookup) > 0 {
+			ss.SetOnLookup(func(l filter.Lookup) {
+				for _, f := range onLookup {
+					f(l)
+				}
+			})
 		}
 		if *allowFile != "" {
 			allows := filter.NewDeviceAllows(*allowFile)

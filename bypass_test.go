@@ -1,10 +1,12 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/ascension-association/FLTR-appliance/internal/api"
 	"github.com/ascension-association/FLTR-appliance/internal/network"
 )
 
@@ -81,5 +83,26 @@ func TestBypassWatch(t *testing.T) {
 	}
 	if n := events(); n != 1 {
 		t.Errorf("lookups hours apart raised an event")
+	}
+}
+
+func TestBypassWatchProxyConnection(t *testing.T) {
+	now := time.Date(2026, 12, 14, 16, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	prot := newProtection("", clock)
+	w := newBypassWatch(prot, func() map[string]string { return nil }, func(client string) (string, string) {
+		return "sam", "mac aa:bb:cc:dd:ee:01"
+	})
+	w.now = clock
+	// One connection to an anonymous proxy is enough.
+	w.observe(network.BlockEvent{Client: "192.168.1.10", Host: "5.6.7.8", Category: "VPNs & proxies", Proxy: true, Proto: "udp", Port: 51820})
+	_, evs := prot.report()
+	i := slices.IndexFunc(evs, func(e api.Event) bool { return e.Kind == eventBypass })
+	if i < 0 {
+		t.Fatalf("no %s event: %+v", eventBypass, evs)
+	}
+	if e := evs[i]; e.User != "sam" || !slices.Equal(e.Sites, []string{"5.6.7.8"}) ||
+		e.Message != "Sam, on 192.168.1.10, connected to VPN or proxy services (5.6.7.8): an app may be trying to get around FLTR. FLTR blocked them." {
+		t.Errorf("event = %+v", e)
 	}
 }

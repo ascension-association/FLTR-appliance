@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -62,6 +63,12 @@ func newBypassWatch(prot *protection, names func() map[string]string, whose func
 // observe takes one blocked lookup.
 func (w *bypassWatch) observe(ev network.BlockEvent) {
 	if w == nil || ev.Allowed || ev.Category != "VPNs & proxies" {
+		return
+	}
+	if ev.Proxy {
+		// A connection to a known anonymous proxy, with real traffic: no
+		// app does that by chance, so once is enough.
+		w.report(ev.Client, []string{ev.Host}, w.now())
 		return
 	}
 	entry := ev.Entry
@@ -151,10 +158,22 @@ func bypassMessage(e api.Event, smart bool) string {
 		sites = sites[:3]
 	}
 	if smart {
-		return fmt.Sprintf("%s, a smart home device, looked up VPN or proxy services (%s%s). That's unusual for it: "+
+		return fmt.Sprintf("%s, a smart home device, %s VPN or proxy services (%s%s). That's unusual for it: "+
 			"someone may be posing as it, or it may have been tampered with. FLTR blocked them.",
-			who, strings.Join(sites, ", "), more)
+			who, bypassVerb(e.Sites), strings.Join(sites, ", "), more)
 	}
-	return fmt.Sprintf("%s looked up VPN or proxy services (%s%s): an app may be trying to get around FLTR. FLTR blocked them.",
-		who, strings.Join(sites, ", "), more)
+	return fmt.Sprintf("%s %s VPN or proxy services (%s%s): an app may be trying to get around FLTR. FLTR blocked them.",
+		who, bypassVerb(e.Sites), strings.Join(sites, ", "), more)
+}
+
+// bypassVerb says how a device tried the services: by looking up their
+// names, or by connecting to their servers (addresses, from network
+// protection's anonymous proxy check).
+func bypassVerb(sites []string) string {
+	for _, s := range sites {
+		if _, err := netip.ParseAddr(s); err == nil {
+			return "connected to"
+		}
+	}
+	return "looked up"
 }

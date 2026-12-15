@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ascension-association/FLTR-appliance/internal/blocklog"
 	"github.com/ascension-association/FLTR-appliance/internal/network"
 	"github.com/ascension-association/FLTR-appliance/internal/policy"
 )
@@ -33,5 +34,16 @@ func TestDNSBlockEntry(t *testing.T) {
 	}
 	if dnsBlockLogger(nil, nil) != nil {
 		t.Error("logger without a block log")
+	}
+}
+
+func TestDNSBlockEntryProxy(t *testing.T) {
+	e := dnsBlockEntry(network.BlockEvent{
+		Client: "192.168.1.10", Host: "5.6.7.8", List: "FireHOL Anonymous", Category: "VPNs & proxies",
+		Proxy: true, Proto: "udp", Port: 51820,
+	}, nil)
+	if e.Proto != "udp" || e.Server != "5.6.7.8" || e.ServerPort != 51820 || e.Class != "Anonymous proxy" ||
+		e.Reason != blocklog.ReasonBlocklist || e.List != "FireHOL Anonymous" || e.Category != "VPNs & proxies" {
+		t.Errorf("entry = %+v", e)
 	}
 }

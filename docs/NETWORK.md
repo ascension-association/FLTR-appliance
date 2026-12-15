@@ -51,6 +51,7 @@ Run `fltr network -help` to list all options and their defaults.
 - `-ech` allow TLS 1.3 Encrypted Client Hello (blocked by default)
 - `-block-encrypted-dns` block DoT/DoQ + known DoH endpoints + Tor relay ports 9001/9030 (default on; uses nftables)
 - `-block-vpn` block VPNs: WireGuard handshakes on any UDP port, default VPN / mesh protocol ports, VPN provider and tool domains, and commercial VPN server IP ranges (default on; `-block-vpn=false` disables; uses nftables)
+- `-anon-list` with `-block-vpn`, a large IPv4 list of anonymous proxies and VPN servers checked against devices' connections instead of loaded into nftables (default: [FireHOL Anonymous](https://iplists.firehol.org/?ipset=firehol_anonymous); `none` disables); see [Anonymous Proxies](#anonymous-proxies)
 - `-redirect-dns` transparently redirect clients' port-53 DNS to this resolver (default on; needs resolver on :53)
 - `-refresh` how often to re-fetch domain + IP blocklists (default `12h`; `0` disables)
 - `-allow-file` JSON file of domains a parent allowed for some devices, reread when it changes (fltr passes `/data/api/allows.json`; see [FLTR's page](../README.md#fltrs-page))
@@ -75,6 +76,15 @@ github.com: not blocked by DNS
 ```
 
 The entry in parentheses is what matched: the listed (parent) domain or the containing IP range. Domains that aren't sinkholed are also resolved with the local resolver and each address is checked against the IP lists. Allowlist overrides, safe-search rewrites, reserved ranges, and dropped IPv6 are reported too.
+
+### Anonymous Proxies
+
+[FireHOL Anonymous](https://iplists.firehol.org/?ipset=firehol_anonymous) lists some 3.6 million addresses of open proxies, VPN servers and Tor exits, almost all single addresses: as nftables interval sets it slowed the appliance down. Network protection keeps it in memory instead (about 15 MB, a lookup well under a microsecond) and, once a minute, checks the connections in the conntrack table against it. A server on the list is blocked (added to `blocked_v4`, so it's refused from then on) when false positives are unlikely:
+
+- no device got its address from a DNS lookup through FLTR in the last 24 hours: apps reach their servers by name, while VPN apps often connect by address (their names are on the domain lists, so lookups for them fail); and
+- the connection carried real traffic: 1 MB, or it lasted from one check to the next (so a connection is caught within one to two minutes).
+
+The list's cloud addresses change hands (about one AWS address in 160 is on it), so the first rule keeps a game or app server that took over such an address from being blocked. A block is lifted when a device later gets the address from a DNS lookup, when the list no longer has it (refreshed with the others), or when network protection restarts; the device then trips it again if it's still at it. Each block is logged (`GET /blocks`, class "Anonymous proxy", list "FireHOL Anonymous", category "VPNs & proxies") and tells the parent at once (a `bypass_attempt` event). The appliance's own connections and `-allow-ips` are never blocked.
 
 ### Safe-Search
 
@@ -118,8 +128,13 @@ Many of these lists update daily. The appliance re-fetches both layers on an int
   - [dm_tor](https://iplists.firehol.org/?ipset=dm_tor) ([dan.me.uk](https://www.dan.me.uk/tornodes)): blocks Tor relays
   - [et_tor](https://iplists.firehol.org/?ipset=et_tor) ([Emerging Threats](https://rules.emergingthreats.net/)): blocks Tor relays
   - [iblocklist_onion_router](https://iplists.firehol.org/?ipset=iblocklist_onion_router) ([I-Blocklist](https://www.iblocklist.com/)): blocks Tor relays
-  - [sslproxies](https://iplists.firehol.org/?ipset=sslproxies) ([SSLProxies](https://www.sslproxies.org/)): blocks open SSL proxies
-  - [tor_exits](https://iplists.firehol.org/?ipset=tor_exits) ([Tor Project](https://check.torproject.org/)): blocks Tor exit relays
+  - [firehol_anonymous](https://iplists.firehol.org/?ipset=firehol_anonymous): finds and blocks anonymous proxies and VPN servers devices connect to (see [Anonymous Proxies](#anonymous-proxies)), from
+    - [DroneBL](https://dronebl.org/): open proxies and other anonymizers
+    - IP2Location IP2Proxy LITE: FLTR uses the IP2Proxy LITE database for [proxy and VPN detection](https://www.ip2location.com) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/))
+    - FireHOL's proxy lists
+  - [socks_proxy_30d](https://iplists.firehol.org/?ipset=socks_proxy_30d) ([Free Proxy List](https://www.socks-proxy.net/)): blocks open SOCKS proxies of the last 30 days
+  - [sslproxies_30d](https://iplists.firehol.org/?ipset=sslproxies_30d) ([SSLProxies](https://www.sslproxies.org/)): blocks open SSL proxies of the last 30 days
+  - [tor_exits_30d](https://iplists.firehol.org/?ipset=tor_exits_30d) ([Tor Project](https://check.torproject.org/)): blocks Tor exit relays of the last 30 days
 - [CERT Polska](https://cert.pl/en/warning-list/): blocks phishing domains checked by Poland's national CERT
 - [Echap](https://github.com/AssoEchap/stalkerware-indicators): blocks the servers stalkerware apps report to. This includes commercial monitoring apps such as mSpy and FlexiSPY
 - [HaGeZi](https://github.com/hagezi/dns-blocklists): blocks piracy sites, gambling sites, porn, native device/app/OS trackers, pop-up ads, scam/fake stores, search engines without safe search, malware, phishing and command-and-control domains from threat-intelligence feeds, encrypted DNS, VPN, Tor, and proxy bypass domains

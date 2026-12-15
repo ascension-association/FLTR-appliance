@@ -21,6 +21,12 @@ type BlockEvent struct {
 	Source   string    `json:"source,omitempty"` // the list's URL or source name
 	// Allowed: a parent allowed the name, so it wasn't blocked after all.
 	Allowed bool `json:"allowed,omitempty"`
+	// Proxy: not a lookup but a connection to an anonymous proxy or VPN
+	// server (Host, its address) on filter.AnonymousList, which network
+	// protection then blocked (see anonWatch), with its protocol and port.
+	Proxy bool   `json:"proxy,omitempty"`
+	Proto string `json:"proto,omitempty"`
+	Port  uint16 `json:"port,omitempty"`
 }
 
 // BlockEvent is also sent, with Allowed, for a lookup a list blocks that a

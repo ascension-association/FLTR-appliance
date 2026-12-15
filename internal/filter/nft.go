@@ -664,3 +664,31 @@ func (b *IPBlocker) AddIPs(ips []netip.Addr) error {
 	}
 	return b.conn.Flush()
 }
+
+// RemoveIPs takes several IPs out of the named sets again, flushing once.
+// IPs that aren't in them are fine: nothing is reported for them.
+func (b *IPBlocker) RemoveIPs(ips []netip.Addr) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, ip := range addrsWithNAT64(ips, b.nat64) {
+		var set *nftables.Set
+		var key []byte
+		if ip.Is4() {
+			a := ip.As4()
+			set, key = b.set4, a[:]
+		} else if ip.Is6() {
+			a := ip.As16()
+			set, key = b.set6, a[:]
+		}
+		if set == nil {
+			continue
+		}
+		// One element per batch: deleting an element that isn't there fails
+		// the whole batch.
+		if err := b.conn.SetDeleteElements(set, []nftables.SetElement{{Key: key}}); err != nil {
+			return err
+		}
+		_ = b.conn.Flush()
+	}
+	return nil
+}

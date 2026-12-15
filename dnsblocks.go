@@ -33,6 +33,10 @@ func dnsBlockEntry(ev network.BlockEvent, p *policy.Policy) blocklog.Entry {
 	if ev.Allowed {
 		e.Reason = blocklog.ReasonAllowed
 	}
+	if ev.Proxy {
+		// A connection to an anonymous proxy, not a lookup.
+		e.Proto, e.ServerPort, e.Class, e.Server = ev.Proto, ev.Port, "Anonymous proxy", ev.Host
+	}
 	if e.Time.IsZero() {
 		e.Time = time.Now().UTC()
 	}
