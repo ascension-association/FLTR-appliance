@@ -28,13 +28,18 @@ import (
 //     that it's locked to them (and to sites a parent allows): anything else
 //     it looks up is blocked (see filter.DeviceLocks).
 //   - What it says about itself on the network (DHCP fingerprint, host
-//     name, OS), from the first time FLTR hears it. Something using its
-//     address that says otherwise is likely another device posing as it:
-//     SmartHomeImpostors reports it, for an alert.
+//     name, OS), from the first time FLTR hears it. Many devices say more
+//     than one thing (a TV asks for its network settings one way from
+//     standby and another when it's on), so for the learning week every
+//     way it's heard is learned, without an alert. After that, something
+//     using its address that says otherwise is likely another device
+//     posing as it: SmartHomeImpostors reports it, for an alert. A parent
+//     saying it's really the device adds what it said to what's learned.
 
 const (
 	learnFor        = 7 * 24 * time.Hour
 	maxLearnedSites = 200 // per device
+	maxKnownPins    = 8   // other ways a device was heard as itself, per device
 )
 
 // alwaysForSmartHome are domains a locked device may always look up: time
@@ -45,11 +50,14 @@ var alwaysForSmartHome = []string{"ntp.org", "time.google.com", "time.apple.com"
 type smartState struct {
 	Marked  time.Time `json:"marked"`
 	Learned []string  `json:"learned,omitempty"` // registrable domains, sorted
-	// Pin is what the device said about itself when FLTR first heard it.
-	Pin *smartPin `json:"pin,omitempty"`
-	// Impostor: what didn't match Pin, and when, until the device is
+	// Pin is what the device said about itself when FLTR first heard it,
+	// and Known the other ways it was heard as itself: in its learning
+	// week, or when a parent said it's really the device.
+	Pin   *smartPin  `json:"pin,omitempty"`
+	Known []smartPin `json:"known,omitempty"`
+	// Impostor: what matched none of them, and when, until the device is
 	// heard as itself again or a parent says it's really the device (PUT
-	// /smart-home/{mac} again).
+	// /smart-home/{mac} again, or PUT /devices/{mac}/trust).
 	Impostor *smartPin `json:"impostor,omitempty"`
 }
 
@@ -79,6 +87,44 @@ func (p *smartPin) differs(now smartPin) string {
 		return "asks for its network settings differently from before"
 	}
 	return ""
+}
+
+// differs says how now differs from what d was heard saying (its Pin, in
+// words), or "" if it matches its Pin or another way it was heard as itself.
+func (d *smartState) differs(now smartPin) string {
+	how := d.Pin.differs(now)
+	if how == "" {
+		return ""
+	}
+	for _, k := range d.Known {
+		if k.differs(now) == "" {
+			return ""
+		}
+	}
+	return how
+}
+
+// know adds p to the ways d was heard as itself.
+func (d *smartState) know(p smartPin) {
+	if d.Pin == nil {
+		d.Pin = &p
+		return
+	}
+	if len(d.Known) >= maxKnownPins {
+		d.Known = d.Known[1:] // the oldest goes
+	}
+	d.Known = append(d.Known, p)
+}
+
+// accept takes what d's impostor said as d itself: a parent said it's
+// really the device.
+func (d *smartState) accept() bool {
+	if d.Impostor == nil {
+		return false
+	}
+	d.know(*d.Impostor)
+	d.Impostor = nil
+	return true
 }
 
 type smartStore struct {
@@ -118,13 +164,13 @@ func (st *smartStore) saveLocked() {
 }
 
 // marked starts learning about mac, newly marked as smart home gear; marked
-// again, it forgets what it last heard (a parent said it's really the
-// device), keeping what it learned.
+// again, it takes what it last heard as the device (a parent said it's
+// really the device), keeping what it learned.
 func (st *smartStore) marked(mac string, now time.Time) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if d := st.devs[mac]; d != nil {
-		d.Pin, d.Impostor = nil, nil
+		d.accept()
 	} else {
 		st.devs[mac] = &smartState{Marked: now}
 	}
@@ -302,13 +348,12 @@ func watched(set *settings.Settings) map[string]string {
 	return w
 }
 
-// trust forgets what FLTR heard mac say about itself, after a parent said
-// it's really the device; it listens afresh.
+// trust takes what FLTR last heard mac's impostor say as mac itself, after
+// a parent said it's really the device.
 func (st *smartStore) trust(mac string) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if d := st.devs[mac]; d != nil && (d.Pin != nil || d.Impostor != nil) {
-		d.Pin, d.Impostor = nil, nil
+	if d := st.devs[mac]; d != nil && d.accept() {
 		st.saveLocked()
 	}
 }
@@ -362,7 +407,14 @@ func (s *Server) SmartHomeImpostors() []Impostor {
 			changed = true
 			continue
 		}
-		how := d.Pin.differs(cur)
+		how := d.differs(cur)
+		if how != "" && now.Before(d.Marked.Add(learnFor)) {
+			// Still learning: another way the device says who it is.
+			d.know(cur)
+			d.Impostor = nil
+			changed = true
+			continue
+		}
 		if how == "" {
 			if d.Impostor != nil { // the device itself was heard again
 				d.Impostor = nil

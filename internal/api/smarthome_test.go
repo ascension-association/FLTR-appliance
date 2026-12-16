@@ -213,6 +213,16 @@ func TestSmartHomeImpostors(t *testing.T) {
 	if imps := f.srv.SmartHomeImpostors(); len(imps) != 0 {
 		t.Errorf("first heard: %+v", imps)
 	}
+	// In its learning week, another way it asks for its network settings
+	// (from standby, say) is learned, not reported.
+	info = devinfo.Info{OS: "Linux", Hostname: "RingDoorbell-23", DHCPParams: "1,3,6,15"}
+	if imps := f.srv.SmartHomeImpostors(); len(imps) != 0 {
+		t.Errorf("learning week: %+v", imps)
+	}
+	f.now = f.now.Add(learnFor)
+	if imps := f.srv.SmartHomeImpostors(); len(imps) != 0 {
+		t.Errorf("heard as it was in its learning week: %+v", imps)
+	}
 	// A phone with the doorbell's MAC address.
 	info = devinfo.Info{OS: "Android", Hostname: "Pixel-8", DHCPParams: "1,3,6,15,26,28,51,58,59,43,114"}
 	imps := f.srv.SmartHomeImpostors()
@@ -246,8 +256,20 @@ func TestSmartHomeImpostors(t *testing.T) {
 	if imps := f.srv.SmartHomeImpostors(); len(imps) != 0 {
 		t.Errorf("after the parent said it's the device: %+v", imps)
 	}
-	if st, _ := f.srv.smart.get(doorbellMAC); st.Pin == nil || st.Pin.Hostname != "RingDoorbell-99" {
-		t.Errorf("not pinned again: %+v", st.Pin)
+	if st, _ := f.srv.smart.get(doorbellMAC); st.Pin == nil || st.Pin.Hostname != "RingDoorbell-23" ||
+		!slices.ContainsFunc(st.Known, func(p smartPin) bool { return p.Hostname == "RingDoorbell-99" }) {
+		t.Errorf("not learned: %+v %+v", st.Pin, st.Known)
+	}
+	// Heard either way, it's itself; the phone still isn't.
+	for _, in := range []devinfo.Info{{OS: "Linux", Hostname: "RingDoorbell-99"}, {OS: "Linux", Hostname: "RingDoorbell-23", DHCPParams: "1,3,6,12,15,28,42"}} {
+		info = in
+		if imps := f.srv.SmartHomeImpostors(); len(imps) != 0 {
+			t.Errorf("%+v: impostors = %+v", in, imps)
+		}
+	}
+	info = devinfo.Info{OS: "Android", Hostname: "Pixel-8"}
+	if imps := f.srv.SmartHomeImpostors(); len(imps) != 1 {
+		t.Errorf("phone after trust: %+v", imps)
 	}
 }
 
@@ -301,10 +323,11 @@ func TestSharedDevice(t *testing.T) {
 		t.Errorf("PUT pin = %d, want 400", code)
 	}
 
-	// Watched for impostors, like smart home gear.
+	// Watched for impostors, like smart home gear, after a learning week.
 	if imps := f.srv.SmartHomeImpostors(); len(imps) != 0 {
 		t.Errorf("first heard: %+v", imps)
 	}
+	f.now = f.now.Add(learnFor)
 	info = devinfo.Info{OS: "Android", Hostname: "Pixel-8"}
 	imps := f.srv.SmartHomeImpostors()
 	if len(imps) != 1 || imps[0].Shared != "Living_room_TV" {
