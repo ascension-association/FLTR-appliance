@@ -385,7 +385,7 @@ A rule with `allow=DURATION` (at most `24h`) lets its sources use what the proto
   counts. FLTR admits a user's metered connections while they have time left,
   and counts each connection's bytes with nftables per-element counters. Every
   minute (`-usage-interval`) in which a user's metered connections moved at least
-  64 KiB (`-active-bytes`) is charged as one minute. Video playback moves
+  64 KiB is charged as one minute. Video playback moves
   megabytes per minute. A paused video or an idle background tab only sends
   keepalives, so it isn't charged. A user watching on two devices at once is
   charged once per minute, not twice.
@@ -864,7 +864,6 @@ Pass flags through `FLTR_ARGS` (or the `%runscript` in `fltr.def`).
 | `-state`                   | `/data/state.json`*                             | File where allowance use is kept across restarts                                                                                       |
 | `-reset-time`, `-timezone` | `00:00`, `Local`                                | When daily allowances reset; `Local` follows `TZ`                                                                                      |
 | `-usage-interval`          | `1m`                                            | How often use is measured; each active interval is charged in full                                                                     |
-| `-active-bytes`            | `65536`                                         | Bytes per interval for YouTube use to count as active                                                                                  |
 | `-protocols`               | every category the app offers but calls (above) | nDPI protocol names, or `category:NAME`, to block; see `fltr protocols`                                                                |
 | `-block-timeout`           | `10m`                                           | How long a blocked connection stays in the set                                                                                         |
 | `-max-packets`             | `24`                                            | Packets per flow to classify before giving up                                                                                          |

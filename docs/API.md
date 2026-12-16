@@ -750,7 +750,7 @@ and for a user's managed time:
   on the user's entry (no `device`) for someone's devices, whichever device
   it was, and on the device's entry for devices that aren't anyone's. An
   app was in use during a usage interval (`-usage-interval`) when its
-  connections moved at least `-active-bytes`, as for managed time. `TLS`,
+  connections moved at least 64 KiB, as for managed time. `TLS`,
   `QUIC` and `HTTP` are sites nDPI doesn't know as an app. Use
   `GET /protocols` to group apps by category.
 - `site_seconds` (from FLTR 0.3.10) breaks that `TLS`, `QUIC` and `HTTP`
