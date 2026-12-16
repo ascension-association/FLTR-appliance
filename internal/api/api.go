@@ -203,6 +203,12 @@ type Config struct {
 	// AutoPair lets the first app on the home network get the token from
 	// POST /pair, without the QR code, until an app has paired.
 	AutoPair bool
+	// PairWindow, if set, closes AutoPair this long after a new token
+	// (first start or a factory reset), for an appliance nobody pairs
+	// with: someone who plugs it in only for network protection shouldn't
+	// leave the first device on the home network free to take control
+	// months later. The window starts once the clock is set.
+	PairWindow time.Duration
 	// Name is shown to apps looking for an appliance to pair with.
 	Name string
 	// DeviceInfo, if set, returns what a device said about itself on the
@@ -260,6 +266,8 @@ type Server struct {
 
 	pairMu   sync.Mutex
 	pairOpen atomic.Bool // no app has paired with the token yet
+	// pairStart is when the pairing window started (zero: not yet). Guarded by pairMu.
+	pairStart time.Time
 
 	servers []*http.Server
 
@@ -360,6 +368,7 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("DELETE /api/v1/allowlist/{domain}", s.deleteAllowed)
 	mux.HandleFunc("POST /api/v1/reset", s.postReset)
 	s.pairOpen.Store(cfg.Credentials.PairOpen())
+	s.pairStart = cfg.Credentials.pairWindowStart()
 	root := http.NewServeMux()
 	root.HandleFunc("GET /api/v1/pair", s.pairGet)
 	root.HandleFunc("POST /api/v1/pair", s.pairPost)
@@ -368,8 +377,75 @@ func New(cfg Config) *Server {
 	return s
 }
 
+// clockSetAfter is a time the appliance's clock is past once it's set: an
+// appliance without a battery-backed clock starts far earlier, until it
+// reaches a time server.
+var clockSetAfter = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
 // PairOpen reports whether an app can pair now without the QR code.
-func (s *Server) PairOpen() bool { return s.cfg.AutoPair && s.pairOpen.Load() }
+func (s *Server) PairOpen() bool {
+	s.pairMu.Lock()
+	defer s.pairMu.Unlock()
+	return s.pairOpenLocked()
+}
+
+// pairOpenLocked is PairOpen with pairMu held.
+func (s *Server) pairOpenLocked() bool {
+	return s.cfg.AutoPair && s.pairOpen.Load() && !s.pairExpiredLocked()
+}
+
+// pairExpiredLocked reports whether the pairing window (Config.PairWindow)
+// has passed. The first time it sees the clock set while pairing is open,
+// it starts the window and records when, so the window survives restarts.
+func (s *Server) pairExpiredLocked() bool {
+	if s.cfg.PairWindow <= 0 || !s.pairOpen.Load() {
+		return false
+	}
+	now := s.cfg.Now()
+	if s.pairStart.IsZero() {
+		if now.Before(clockSetAfter) {
+			return false // the window hasn't started: the clock isn't set yet
+		}
+		if err := s.cfg.Credentials.startPairWindow(now); err != nil {
+			log.Printf("api: starting the pairing window: %v", err)
+			return false
+		}
+		s.pairStart = now
+		log.Printf("app API: pairing without the QR code closes at %s unless an app pairs first (-auto-pair-window=%s)",
+			now.Add(s.cfg.PairWindow).Local().Format(time.RFC1123), s.cfg.PairWindow)
+		return false
+	}
+	return !now.Before(s.pairStart.Add(s.cfg.PairWindow))
+}
+
+// WatchPairWindow starts the pairing window as soon as the clock is set,
+// rather than when an app first asks, and logs when it closes. It returns
+// once pairing without the QR code has closed, either way.
+func (s *Server) WatchPairWindow(ctx context.Context) {
+	if !s.cfg.AutoPair || s.cfg.PairWindow <= 0 {
+		return
+	}
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		s.pairMu.Lock()
+		paired, expired := !s.pairOpen.Load(), s.pairExpiredLocked()
+		s.pairMu.Unlock()
+		if paired {
+			return
+		}
+		if expired {
+			log.Printf("app API: no app paired within %s, so pairing without the QR code has closed. "+
+				"Pair with the QR code, or factory-reset the appliance to open it again", s.cfg.PairWindow)
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
 
 // Handler returns the API's HTTP handler, without TLS.
 func (s *Server) Handler() http.Handler { return s.handler }
@@ -489,7 +565,10 @@ func (s *Server) auth(next http.Handler) http.Handler {
 // pairGet tells an app looking for an appliance whether it can pair without the
 // QR code.
 func (s *Server) pairGet(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"fltr": true, "name": s.cfg.Name, "open": s.PairOpen()})
+	s.pairMu.Lock()
+	open, expired := s.pairOpenLocked(), s.cfg.AutoPair && s.pairExpiredLocked()
+	s.pairMu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{"fltr": true, "name": s.cfg.Name, "open": open, "expired": expired})
 }
 
 // pairPost gives the token to the first app that asks while no app has
@@ -498,8 +577,13 @@ func (s *Server) pairGet(w http.ResponseWriter, r *http.Request) {
 func (s *Server) pairPost(w http.ResponseWriter, r *http.Request) {
 	s.pairMu.Lock()
 	defer s.pairMu.Unlock()
-	if !s.PairOpen() {
-		writeError(w, http.StatusConflict, "an app has already paired; scan the QR code from fltr's log instead")
+	if !s.pairOpenLocked() {
+		msg := "an app has already paired; scan the QR code from fltr's log instead"
+		if s.cfg.AutoPair && s.pairExpiredLocked() {
+			msg = fmt.Sprintf("no app paired within %s of setup, so pairing without the QR code has closed; "+
+				"scan the QR code, or factory-reset the appliance to open it again", s.cfg.PairWindow)
+		}
+		writeError(w, http.StatusConflict, msg)
 		return
 	}
 	if err := s.closePairingLocked(clientIP(r), "auto-pairing"); err != nil {

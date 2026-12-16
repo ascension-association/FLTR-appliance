@@ -215,7 +215,7 @@ On the NanoPi R76S, the RST button resets FLTR to factory settings:
 FLTR then forgets every paired app, its people, rules, names and allowed
 sites (`/data/api`), the allowance use (`/data/state.json`) and the block
 log, and starts as a new appliance. The first app to tap **Find my FLTR appliance**
-pairs with it.
+within 72 hours pairs with it.
 
 Before that, SYS is on steadily for a moment at power-on, blinks slowly
 while the appliance starts, then blinks quickly for 5 seconds once FLTR sees the
@@ -432,11 +432,9 @@ can control FLTR, so keep it private. Reading a device's log takes its
 Ramekin credentials, which already allow replacing its software; to keep the
 QR code out of the log after pairing, set `FLTR_ARGS=-log-pairing=never`.
 
-Setting up doesn't need the log at all: until an app has paired, the app's
-**Find my FLTR appliance** button finds FLTR on the home Wi-Fi and pairs without
-the QR code. After the first app pairs (either way), this stops, and only a
-new token from `-unpair` opens it again. During setup, any device on the home
-network could pair first. If that worries you, set `-auto-pair=false`.
+Setting up doesn't need the log at all: until an app has paired, the app's **Find my FLTR appliance** button finds FLTR on the home Wi-Fi and pairs without the QR code. After the first app pairs (either way), this stops, and only a new token (from `-unpair` or a [factory reset](#factory-reset)) opens it again. During setup, any device on the home network could pair first. If that worries you, set `-auto-pair=false`.
+
+If no app pairs within 72 hours of setup, this closes too (`-auto-pair-window`), so an appliance plugged in only for network protection doesn't stay open for the first device on the home network to take over months later. The 72 hours start when the appliance's clock is set, and a restart doesn't reset them. After that, pair with the QR code, or factory-reset the appliance for a fresh 72 hours. The app says so when it finds an appliance that has closed.
 Other phones pair with the QR code: from the log, or from an app that's already paired (Settings → Pairing → **Pair another admin phone**, FLTR app 0.3.20 and later).
 
 To unpair every app, replace the token with `-unpair`. It takes any value,
@@ -841,43 +839,44 @@ survives minor version changes, as in `*_55b375c5d22e_*` above.
 
 Pass flags through `FLTR_ARGS` (or the `%runscript` in `fltr.def`).
 
-| Flag                       | Default                                         | Description                                                                                                                            |
-| -------------------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `-ip`, `-mac`, `-ja4`      |                                                 | Rules; repeatable or comma-separated                                                                                                   |
-| `-rules`                   | `/etc/fltr/rules.txt`*                          | Rules file; reloaded when it changes                                                                                                   |
-| `-labels`                  | `/etc/fltr/labels.txt`*                         | File naming client software by JA4; reloaded when it changes                                                                           |
-| `-api`                     | `:8443`                                         | Address of the app API, or `off`; repeatable. Only the home network can connect                                                        |
-| `-api-dir`                 | `/data/api`                                     | Token, TLS certificate and `settings.json` of the app API                                                                              |
-| `-api-url`                 |                                                 | URL for the app in the pairing QR code (default: the device's first LAN address)                                                       |
-| `-unpair`                  |                                                 | Replace the API token, unpairing every app, once per distinct value                                                                    |
-| `-auto-pair`               | `true`                                          | Until an app has paired, let the first app on the home network pair without the QR code                                                |
-| `-page`                    | `:80`                                           | Address of [FLTR's page](#fltrs-page) for everyone on the home network (with the app API); `""` for none                               |
-| `-page-tls`                | `:443`                                          | Address of FLTR's page over HTTPS, once the appliance has the certificate for `my.fltr.us`; `""` for none                              |
-| `-page-cert`               | the `page-cert` branch                          | URL the certificate for `my.fltr.us` and its encrypted key are published under; `""` for none (the page is HTTP only)                  |
-| `-page-name`               | `my.fltr.us,fltr.home,fltr.internal,fltr.local` | Names FLTR's page answers to, comma-separated, the first being the one to tell people; `.local` names are announced with multicast DNS |
-| `-reset-button`            | `true`                                          | [Factory reset](#factory-reset) when the RST button is held while the appliance powers on                                              |
-| `-device-info`             | `true`                                          | [Learn what devices are](#what-fltr-learns-about-devices) from their DHCP, mDNS and SSDP/UPnP announcements                            |
-| `-log-pairing`             | `new` (`always`*)                               | When to log the pairing QR code: `new` (when the token is created), `always` or `never`                                                |
-| `-network`                 | `auto`                                          | Run [network protection](#network-protection): `auto` (only on a one-interface appliance next to the router), `on` or `off`            |
-| `-network-args`            |                                                 | Options for network protection, separated by spaces                                                                                    |
-| `-allowance`               | `0`                                             | Daily allowance for rules and users without `allow=`; 0 means always blocked                                                           |
-| `-state`                   | `/data/state.json`*                             | File where allowance use is kept across restarts                                                                                       |
-| `-reset-time`, `-timezone` | `00:00`, `Local`                                | When daily allowances reset; `Local` follows `TZ`                                                                                      |
-| `-usage-interval`          | `1m`                                            | How often use is measured; each active interval is charged in full                                                                     |
-| `-protocols`               | every category the app offers but calls (above) | nDPI protocol names, or `category:NAME`, to block; see `fltr protocols`                                                                |
-| `-block-timeout`           | `10m`                                           | How long a blocked connection stays in the set                                                                                         |
-| `-max-packets`             | `24`                                            | Packets per flow to classify before giving up                                                                                          |
-| `-mode`                    | `auto`                                          | `queue` (inline), `log` (passive) or `auto` (queue; log only with `-fail-open`)                                                        |
-| `-fail-open`               | `false`                                         | Let traffic through unfiltered when FLTR is down or overloaded                                                                         |
-| `-block-log`               | `/data/blocks.jsonl`*                           | Append blocked flows as JSON lines to this file                                                                                        |
-| `-block-log-max-size`      | `10485760`                                      | Rotate the block log to `FILE.1` beyond this many bytes; 0 for no limit                                                                |
-| `-no-reset`                | `false`                                         | Don't send TCP RSTs or ICMP errors to blocked clients                                                                                  |
-| `-queue-num`               | `4269`                                          | NFQUEUE numbers in queue mode; this one and the next are used                                                                          |
-| `-nflog-group`             | `4269`                                          | NFLOG group in log mode                                                                                                                |
-| `-table`, `-priority`      | `gk_fltr`, `-10`                                | nftables table name and forward chain priority                                                                                         |
-| `-ready-file`              | `/run/fltr/ready`                               | Written once filtering has started, for `fltr health`                                                                                  |
-| `-ndpi-license`            | `not-for-profit`                                | nDPI 6 license mode; see below                                                                                                         |
-| `-v`                       | `false`                                         | Log every classified flow                                                                                                              |
+| Flag                       | Default                                         | Description                                                                                                                                          |
+| -------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-ip`, `-mac`, `-ja4`      |                                                 | Rules; repeatable or comma-separated                                                                                                                 |
+| `-rules`                   | `/etc/fltr/rules.txt`*                          | Rules file; reloaded when it changes                                                                                                                 |
+| `-labels`                  | `/etc/fltr/labels.txt`*                         | File naming client software by JA4; reloaded when it changes                                                                                         |
+| `-api`                     | `:8443`                                         | Address of the app API, or `off`; repeatable. Only the home network can connect                                                                      |
+| `-api-dir`                 | `/data/api`                                     | Token, TLS certificate and `settings.json` of the app API                                                                                            |
+| `-api-url`                 |                                                 | URL for the app in the pairing QR code (default: the device's first LAN address)                                                                     |
+| `-unpair`                  |                                                 | Replace the API token, unpairing every app, once per distinct value                                                                                  |
+| `-auto-pair`               | `true`                                          | Until an app has paired, let the first app on the home network pair without the QR code                                                              |
+| `-auto-pair-window`        | `72h`                                           | Close `-auto-pair` this long after setup (first start or a factory reset) if no app has paired, counted from when the clock is set; `0` for no limit |
+| `-page`                    | `:80`                                           | Address of [FLTR's page](#fltrs-page) for everyone on the home network (with the app API); `""` for none                                             |
+| `-page-tls`                | `:443`                                          | Address of FLTR's page over HTTPS, once the appliance has the certificate for `my.fltr.us`; `""` for none                                            |
+| `-page-cert`               | the `page-cert` branch                          | URL the certificate for `my.fltr.us` and its encrypted key are published under; `""` for none (the page is HTTP only)                                |
+| `-page-name`               | `my.fltr.us,fltr.home,fltr.internal,fltr.local` | Names FLTR's page answers to, comma-separated, the first being the one to tell people; `.local` names are announced with multicast DNS               |
+| `-reset-button`            | `true`                                          | [Factory reset](#factory-reset) when the RST button is held while the appliance powers on                                                            |
+| `-device-info`             | `true`                                          | [Learn what devices are](#what-fltr-learns-about-devices) from their DHCP, mDNS and SSDP/UPnP announcements                                          |
+| `-log-pairing`             | `new` (`always`*)                               | When to log the pairing QR code: `new` (when the token is created), `always` or `never`                                                              |
+| `-network`                 | `auto`                                          | Run [network protection](#network-protection): `auto` (only on a one-interface appliance next to the router), `on` or `off`                          |
+| `-network-args`            |                                                 | Options for network protection, separated by spaces                                                                                                  |
+| `-allowance`               | `0`                                             | Daily allowance for rules and users without `allow=`; 0 means always blocked                                                                         |
+| `-state`                   | `/data/state.json`*                             | File where allowance use is kept across restarts                                                                                                     |
+| `-reset-time`, `-timezone` | `00:00`, `Local`                                | When daily allowances reset; `Local` follows `TZ`                                                                                                    |
+| `-usage-interval`          | `1m`                                            | How often use is measured; each active interval is charged in full                                                                                   |
+| `-protocols`               | every category the app offers but calls (above) | nDPI protocol names, or `category:NAME`, to block; see `fltr protocols`                                                                              |
+| `-block-timeout`           | `10m`                                           | How long a blocked connection stays in the set                                                                                                       |
+| `-max-packets`             | `24`                                            | Packets per flow to classify before giving up                                                                                                        |
+| `-mode`                    | `auto`                                          | `queue` (inline), `log` (passive) or `auto` (queue; log only with `-fail-open`)                                                                      |
+| `-fail-open`               | `false`                                         | Let traffic through unfiltered when FLTR is down or overloaded                                                                                       |
+| `-block-log`               | `/data/blocks.jsonl`*                           | Append blocked flows as JSON lines to this file                                                                                                      |
+| `-block-log-max-size`      | `10485760`                                      | Rotate the block log to `FILE.1` beyond this many bytes; 0 for no limit                                                                              |
+| `-no-reset`                | `false`                                         | Don't send TCP RSTs or ICMP errors to blocked clients                                                                                                |
+| `-queue-num`               | `4269`                                          | NFQUEUE numbers in queue mode; this one and the next are used                                                                                        |
+| `-nflog-group`             | `4269`                                          | NFLOG group in log mode                                                                                                                              |
+| `-table`, `-priority`      | `gk_fltr`, `-10`                                | nftables table name and forward chain priority                                                                                                       |
+| `-ready-file`              | `/run/fltr/ready`                               | Written once filtering has started, for `fltr health`                                                                                                |
+| `-ndpi-license`            | `not-for-profit`                                | nDPI 6 license mode; see below                                                                                                                       |
+| `-v`                       | `false`                                         | Log every classified flow                                                                                                                            |
 
 \* set by the image's `%runscript`; the program itself defaults to none (or
 `new` for `-log-pairing`).

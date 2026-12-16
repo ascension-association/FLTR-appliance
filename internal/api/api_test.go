@@ -600,9 +600,94 @@ func (f *fixture) pair(srv *Server, method, remote string, out any) int {
 }
 
 type pairInfo struct {
-	FLTR bool   `json:"fltr"`
-	Name string `json:"name"`
-	Open bool   `json:"open"`
+	FLTR    bool   `json:"fltr"`
+	Name    string `json:"name"`
+	Open    bool   `json:"open"`
+	Expired bool   `json:"expired"`
+}
+
+// windowServer is a server like f's, with a 72h pairing window and its own clock.
+func (f *fixture) windowServer(now *time.Time) *Server {
+	return New(Config{
+		Credentials: f.srv.cfg.Credentials,
+		Home:        testHome().Contains,
+		AutoPair:    true,
+		PairWindow:  72 * time.Hour,
+		Now:         func() time.Time { return *now },
+	})
+}
+
+func TestAutoPairWindow(t *testing.T) {
+	f := newFixture(t)
+	const home = "192.168.1.70:1234"
+	now := f.now
+	srv := f.windowServer(&now)
+	var info pairInfo
+	if f.pair(srv, "GET", home, &info); !info.Open || info.Expired {
+		t.Fatalf("GET /pair at setup = %+v, want open", info)
+	}
+	if got := f.srv.cfg.Credentials.pairWindowStart(); !got.Equal(f.now) {
+		t.Fatalf("window start on disk = %v, want %v", got, f.now)
+	}
+
+	now = f.now.Add(71 * time.Hour)
+	if f.pair(srv, "GET", home, &info); !info.Open {
+		t.Fatal("GET /pair after 71h: closed, want open")
+	}
+
+	// A restart keeps the window's start, so it still closes on time.
+	now = f.now.Add(72 * time.Hour)
+	srv = f.windowServer(&now)
+	if f.pair(srv, "GET", home, &info); info.Open || !info.Expired {
+		t.Fatalf("GET /pair after 72h = %+v, want closed and expired", info)
+	}
+	r := httptest.NewRequest("POST", "/api/v1/pair", nil)
+	r.RemoteAddr = home
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, r)
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "factory-reset") {
+		t.Fatalf("POST /pair after 72h = %d %s, want 409 about a factory reset", w.Code, w.Body)
+	}
+
+	// The QR code still works, and once an app has paired, it's "paired", not "expired".
+	if code := f.do("GET", "/api/v1/status", "", nil); code != http.StatusOK {
+		t.Fatalf("status with the token after the window: %d", code)
+	}
+	srv = f.windowServer(&now)
+	if f.pair(srv, "GET", home, &info); info.Open || info.Expired {
+		t.Fatalf("GET /pair after pairing = %+v, want closed, not expired", info)
+	}
+}
+
+func TestAutoPairWindowWaitsForTheClock(t *testing.T) {
+	f := newFixture(t)
+	const home = "192.168.1.70:1234"
+	now := time.Date(1970, 1, 1, 0, 5, 0, 0, time.UTC) // no battery-backed clock, no time server yet
+	srv := f.windowServer(&now)
+	var info pairInfo
+	if f.pair(srv, "GET", home, &info); !info.Open {
+		t.Fatal("GET /pair before the clock is set: closed, want open")
+	}
+	if got := f.srv.cfg.Credentials.pairWindowStart(); !got.IsZero() {
+		t.Fatalf("window started at %v before the clock was set", got)
+	}
+	now = f.now
+	if f.pair(srv, "GET", home, &info); !info.Open {
+		t.Fatal("GET /pair once the clock is set: closed, want open")
+	}
+	now = f.now.Add(72 * time.Hour)
+	if f.pair(srv, "GET", home, &info); info.Open || !info.Expired {
+		t.Fatalf("GET /pair 72h after the clock was set = %+v, want expired", info)
+	}
+}
+
+func TestAutoPairNoWindow(t *testing.T) {
+	f := newFixture(t) // PairWindow 0: no limit
+	f.now = f.now.Add(365 * 24 * time.Hour)
+	var info pairInfo
+	if f.pair(f.srv, "GET", "192.168.1.70:1234", &info); !info.Open || info.Expired {
+		t.Fatalf("GET /pair a year on with no window = %+v, want open", info)
+	}
 }
 
 func TestAutoPair(t *testing.T) {

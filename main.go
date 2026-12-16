@@ -339,6 +339,7 @@ func run(args []string) error {
 		pageCertURL  = fs.String("page-cert", pageCertBase, `URL the certificate for my.fltr.us and its encrypted key are published under (by .github/workflows/page-cert.yml), or "" for none`)
 		pageName     = fs.String("page-name", strings.Join(api.DefaultPageNames, ","), "comma-separated names FLTR's page answers to, the first being the one to tell people; network protection's resolver answers them, and .local names are announced with multicast DNS")
 		autoPair     = fs.Bool("auto-pair", true, "until an app has paired, let the first app on the home network pair without the QR code")
+		pairWindow   = fs.Duration("auto-pair-window", 72*time.Hour, "close -auto-pair this long after setup (first start or a factory reset) if no app has paired, counted from when the clock is set; 0 for no limit")
 		logPairing   = fs.String("log-pairing", "new", "when to log the app pairing QR code: new (when the token is created), always (at every start) or never")
 		resetButton  = fs.Bool("reset-button", true, "factory reset (forget paired apps, settings, allowance use and the block log) when the appliance's RST button is held while it powers on, and stays held 5s after fltr starts")
 		deviceInfo   = fs.Bool("device-info", true, "learn what devices are (manufacturer, model, name) from their DHCP requests, mDNS and SSDP/UPnP announcements on the home network, for the app")
@@ -736,6 +737,7 @@ func run(args []string) error {
 		name, _ := os.Hostname()
 		apiSrv = api.New(api.Config{
 			AutoPair:     *autoPair,
+			PairWindow:   *pairWindow,
 			Name:         name,
 			Credentials:  creds,
 			SettingsPath: c.settingsFile,
@@ -977,6 +979,7 @@ func run(args []string) error {
 		if apiSrv.PairOpen() {
 			log.Printf("app API: no app has paired yet, so the first phone on the home network that taps \"Find my FLTR appliance\" in the app pairs without the QR code (-auto-pair=false turns this off)")
 		}
+		go apiSrv.WatchPairWindow(ctx)
 	}
 	if c.labelsFile != "" {
 		log.Printf("%d client labels from %s", lbls.Len(), c.labelsFile)

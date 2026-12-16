@@ -11,6 +11,7 @@ usage and change allowances from a phone. It is on by default, on port 8443.
 -api-url=https://fltr.lan:8443     # optional: the URL the app should use, for the QR code
 -log-pairing=always            # set by the image: log the QR code at every start
 -auto-pair=false               # optional: don't let the first app pair without the QR code
+-auto-pair-window=72h          # optional: close auto-pairing this long after setup if no app pairs (0: no limit)
 -unpair=2026-11-12             # optional: replace the token once per value
 ```
 
@@ -83,6 +84,8 @@ without the QR code. FLTR records the first pairing, by either method, in
 first start or with `-unpair`) opens it again. Tokens made before this
 feature existed stay closed. `-auto-pair=false` turns it off.
 
+If no app pairs within `-auto-pair-window` (default 72h) of a new token, auto-pairing closes too, and only the QR code pairs until the next new token. The window starts the first time FLTR sees the clock set (2026 or later; an appliance without a battery-backed clock starts far earlier until it reaches a time server), and its start is kept in `-api-dir`, so restarts don't extend it.
+
 This trades some safety for ease: during setup, any device on the home
 network can pair first. If the parent's app can't pair this way because
 someone else got there first, use `-unpair` and pair again.
@@ -90,10 +93,10 @@ someone else got there first, use `-unpair` and pair again.
 These two endpoints need no token, but they still work only from the
 home network:
 
-- `GET /api/v1/pair` returns `{"fltr": true, "name": "<host name>", "open": true}`.
-  `open` is whether an app can pair now.
+- `GET /api/v1/pair` returns `{"fltr": true, "name": "<host name>", "open": true, "expired": false}`.
+  `open` is whether an app can pair now. `expired` is true when it can't because the window closed with no app paired, rather than because an app paired (FLTR 0.4.2 and later; older appliances leave it out).
 - `POST /api/v1/pair` returns `{"token": "<64 hex chars>"}` to the first
-  caller while `open` is true, and closes it. After that it returns 409.
+  caller while `open` is true, and closes it. After that, or once the window has closed, it returns 409.
 
 There is no pin to check before pairing, so the app trusts on first use. It
 takes the pin from the certificate of the connection that got the token, and

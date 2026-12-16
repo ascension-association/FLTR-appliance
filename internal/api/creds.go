@@ -55,13 +55,34 @@ func spkiPin(cert tls.Certificate) (string, error) {
 // pairOpenFile marks a token that no app has used yet. While it exists,
 // an app on the home network may pair without the QR code (see
 // Server.pairPost). Only a new token creates it, so devices paired before
-// this existed stay closed.
+// this existed stay closed. It holds when the pairing window started
+// (RFC 3339), or nothing until the appliance's clock is set (see
+// Config.PairWindow).
 const pairOpenFile = "pair-open"
 
 // PairOpen reports whether no app has paired with the current token yet.
 func (c *Credentials) PairOpen() bool {
 	_, err := os.Stat(filepath.Join(c.Dir, pairOpenFile))
 	return err == nil
+}
+
+// pairWindowStart returns when the pairing window started: zero if it
+// hasn't yet, or if pairing is closed.
+func (c *Credentials) pairWindowStart() time.Time {
+	b, err := os.ReadFile(filepath.Join(c.Dir, pairOpenFile))
+	if err != nil {
+		return time.Time{}
+	}
+	t, err := time.Parse(time.RFC3339, strings.TrimSpace(string(b)))
+	if err != nil {
+		return time.Time{}
+	}
+	return t
+}
+
+// startPairWindow records that the pairing window started at t.
+func (c *Credentials) startPairWindow(t time.Time) error {
+	return atomicfile.Write(filepath.Join(c.Dir, pairOpenFile), []byte(t.UTC().Format(time.RFC3339)+"\n"), 0o600)
 }
 
 // closePairing records that an app has paired with the current token.
