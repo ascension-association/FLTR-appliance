@@ -114,6 +114,9 @@ func DescribeList(source string) ListInfo {
 	if li, ok := listInfo[source]; ok {
 		return li
 	}
+	if c, ok := strings.CutPrefix(source, testSourcePrefix); ok {
+		return ListInfo{Name: "FLTR's test sites", Category: c}
+	}
 	name := source
 	if u, err := url.Parse(source); err == nil && u.Host != "" {
 		name = strings.TrimSuffix(u.Host+u.Path, "/")

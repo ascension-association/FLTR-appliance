@@ -203,6 +203,8 @@ func Main(args []string) {
 		dnsURLs = append(dnsURLs, filter.DefaultBlocklists...)
 	}
 	dnsURLs = append(dnsURLs, filter.NoSafeSearchBlocklist)
+	// Test sites, blocked as the categories the lists cover.
+	domainSources = append(domainSources, filter.TestSources(dnsURLs)...)
 	// Force-blocked domains win over the allowlists; Blocklist keeps them
 	// across reloads itself.
 	domainSources = append(domainSources,
