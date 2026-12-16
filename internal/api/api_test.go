@@ -186,6 +186,30 @@ func TestStatus(t *testing.T) {
 	}
 }
 
+func TestStatusApplianceUptime(t *testing.T) {
+	f := newFixture(t)
+	var raw map[string]any
+	f.do("GET", "/api/v1/status", "", &raw)
+	if _, ok := raw["appliance_uptime_seconds"]; ok {
+		t.Errorf("appliance_uptime_seconds = %v while unknown, want it left out", raw["appliance_uptime_seconds"])
+	}
+
+	status := f.srv.cfg.Status
+	f.srv.cfg.Status = func() Status {
+		st := status()
+		st.SystemUptime = 26*time.Hour + 1500*time.Millisecond // on since yesterday; fltr restarted an hour ago
+		return st
+	}
+	var st struct {
+		UptimeSeconds          int64 `json:"uptime_seconds"`
+		ApplianceUptimeSeconds int64 `json:"appliance_uptime_seconds"`
+	}
+	f.do("GET", "/api/v1/status", "", &st)
+	if st.UptimeSeconds != 3600 || st.ApplianceUptimeSeconds != 26*3600+1 {
+		t.Errorf("status = %+v, want fltr up 3600s and the appliance %ds", st, 26*3600+1)
+	}
+}
+
 func TestDevicesRouter(t *testing.T) {
 	f := newFixture(t)
 	gwMAC, _ := net.ParseMAC("02:00:00:00:00:fe")

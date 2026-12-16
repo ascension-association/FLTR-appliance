@@ -52,6 +52,10 @@ type Status struct {
 	FailClosed bool      `json:"fail_closed"`
 	Protocols  []string  `json:"protocols"`
 	Started    time.Time `json:"started"`
+	// SystemUptime is how long the appliance itself has been on (since it
+	// booted), which a new release or a restart of fltr doesn't reset; 0 if
+	// unknown. GET /status reports it as appliance_uptime_seconds.
+	SystemUptime time.Duration `json:"-"`
 	// LastReset is when the appliance was last reset to factory settings with
 	// its RST button; left out if never.
 	LastReset time.Time `json:"last_reset,omitzero"`
@@ -654,22 +658,25 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Status
-		Time          time.Time      `json:"time"`
-		UptimeSeconds int64          `json:"uptime_seconds"`
-		NextReset     time.Time      `json:"next_reset"`
-		Rules         map[string]int `json:"rules"`
-		Users         int            `json:"users"`
-		Protection    *Protection    `json:"protection,omitempty"`
-		Events        []Event        `json:"events"`
+		Time          time.Time `json:"time"`
+		UptimeSeconds int64     `json:"uptime_seconds"`
+		// ApplianceUptimeSeconds is left out when unknown.
+		ApplianceUptimeSeconds int64          `json:"appliance_uptime_seconds,omitempty"`
+		NextReset              time.Time      `json:"next_reset"`
+		Rules                  map[string]int `json:"rules"`
+		Users                  int            `json:"users"`
+		Protection             *Protection    `json:"protection,omitempty"`
+		Events                 []Event        `json:"events"`
 	}{
-		Status:        st,
-		Time:          now,
-		UptimeSeconds: int64(now.Sub(st.Started) / time.Second),
-		NextReset:     s.cfg.Tracker.PeriodStart(now).AddDate(0, 0, 1),
-		Rules:         p.Counts(),
-		Users:         len(p.Users()),
-		Protection:    prot,
-		Events:        events,
+		Status:                 st,
+		Time:                   now,
+		UptimeSeconds:          int64(now.Sub(st.Started) / time.Second),
+		ApplianceUptimeSeconds: int64(st.SystemUptime / time.Second),
+		NextReset:              s.cfg.Tracker.PeriodStart(now).AddDate(0, 0, 1),
+		Rules:                  p.Counts(),
+		Users:                  len(p.Users()),
+		Protection:             prot,
+		Events:                 events,
 	})
 }
 

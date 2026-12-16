@@ -177,6 +177,7 @@ from before replaces it when it starts, so apps must pair again.
   "tls_key_exchange": "X25519MLKEM768",
   "time": "2026-10-12T15:00:00Z",
   "uptime_seconds": 25200,
+  "appliance_uptime_seconds": 93600,
   "next_reset": "2026-10-13T06:00:00Z",
   "rules": { "ip": 1, "mac": 3, "ja4": 0 },
   "users": 2,
@@ -206,6 +207,8 @@ from before replaces it when it starts, so apps must pair again.
 ```
 
 `version` is fltr's release (missing before 0.2.25).
+
+`uptime_seconds` is how long fltr has been running since it last started, which a new release, a restart or a power cut resets. `appliance_uptime_seconds` is how long the appliance itself has been on since it booted, which a new release doesn't reset (FLTR 0.4.3 and later; left out if the appliance can't tell).
 
 `last_reset` is when the appliance was last reset to factory settings, with its
 RST button or from the app (`POST /reset`; see [Factory reset](../README.md#factory-reset)). It is

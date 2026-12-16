@@ -775,12 +775,13 @@ func run(args []string) error {
 			},
 			Status: func() api.Status {
 				st := api.Status{
-					Version:    version,
-					Mode:       fw.Mode().String(),
-					FailClosed: !*failOpen && fw.Mode() == firewall.ModeQueue,
-					Protocols:  *curProtos.Load(),
-					Started:    started,
-					LastReset:  *lastReset.Load(),
+					Version:      version,
+					Mode:         fw.Mode().String(),
+					FailClosed:   !*failOpen && fw.Mode() == firewall.ModeQueue,
+					Protocols:    *curProtos.Load(),
+					Started:      started,
+					SystemUptime: systemUptime(),
+					LastReset:    *lastReset.Load(),
 				}
 				tzMu.Lock()
 				st.TimeZone, st.TimeZoneSource = tzName(tracker.Location()), tzSource
