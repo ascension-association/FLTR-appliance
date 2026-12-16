@@ -437,7 +437,7 @@ Setting up doesn't need the log at all: until an app has paired, the app's
 the QR code. After the first app pairs (either way), this stops, and only a
 new token from `-unpair` opens it again. During setup, any device on the home
 network could pair first. If that worries you, set `-auto-pair=false`.
-Other phones pair with the QR code.
+Other phones pair with the QR code: from the log, or from an app that's already paired (Settings → Pairing → **Pair another admin phone**, FLTR app 0.3.20 and later).
 
 To unpair every app, replace the token with `-unpair`. It takes any value,
 such as the date, and acts once per value, so it can stay set:
