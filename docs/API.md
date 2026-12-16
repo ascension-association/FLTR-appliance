@@ -145,10 +145,7 @@ from before replaces it when it starts, so apps must pair again.
 
 ## Model
 
-- A **user** is a person who can have several devices. Their devices share
-  one **daily allowance** of active YouTube minutes (or of whatever the
-  protocol list holds: `-protocols`, or the list set with
-  `PUT /protocols`).
+- A **user** is a person who can have several devices. Their devices share one **daily allowance** of active minutes in whatever the protocol list holds: by default every category the app offers but calls (`-protocols`), or the list set with `PUT /protocols`. Other use, such as web browsing, isn't counted.
 - Users come from two places. The **rules file** (`rules.txt`, edited by hand)
   and the **settings file** (`settings.json`, written by this API). The app's
   device rules apply before the rules file, and an allowance set by the app
@@ -635,7 +632,12 @@ category (both sorted case-insensitively):
     "YouTubeKids",
     "category:SocialNetwork"
   ],
-  "default": ["YouTube", "YouTubeUpload", "YouTubeKids"],
+  "default": [
+    "category:Media",
+    "category:SocialNetwork",
+    "category:Streaming",
+    "..."
+  ],
   "custom": true,
   "categories": [
     { "name": "Media", "protocols": ["YouTube", "YouTubeUpload", "..."] },

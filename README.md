@@ -10,9 +10,7 @@ can be matched by any of the following:
 - **JA4 client fingerprint**, such as `t13d1516h2_8daaf6152771_02713d6af862`.
   Patterns can use `*`, for example `t13d*_8daaf6152771_*`.
 
-YouTube is the default, but FLTR can block anything nDPI detects, such as
-Instagram, Facebook or TikTok, or whole categories like social networks. See
-[Choosing what to block](#choosing-what-to-block).
+By default FLTR limits every kind of app the app offers but calls: video sites, social media, streaming, games, messaging, music, shopping, AI chatbots and more. It can limit or block anything nDPI detects, such as just Instagram or TikTok, or whole categories like social networks. See [Choosing what to block](#choosing-what-to-block).
 
 Sources can also get a **daily allowance**, for example 2 hours of screentime per
 day, measured in active minutes and shared by a user's devices. See
@@ -375,8 +373,7 @@ use `FLTR_ARGS=-v` to see every classified flow in the regular log.
 
 ## Daily allowances
 
-A rule with `allow=DURATION` (at most `24h`) lets its sources use YouTube for
-that long each day instead of blocking it outright:
+A rule with `allow=DURATION` (at most `24h`) lets its sources use what the protocol list holds (see [Choosing what to block](#choosing-what-to-block)) for that long each day instead of blocking it outright. Everything else, such as web browsing, schoolwork and calls, isn't counted:
 
 - **Users.** Rules with the same `user=NAME` share one allowance, so a user
   can have several devices, identified by IP or MAC. A user's allowance is set
@@ -384,17 +381,17 @@ that long each day instead of blocking it outright:
   must agree). A rule with `allow=` but no user has an allowance of its own.
   `-allowance=DURATION` sets the allowance of rules and users that have no
   `allow=`. The default is 0, which means always blocked.
-- **Active minutes.** Only time spent actually using YouTube counts. FLTR
-  admits a user's YouTube connections while they have time left, and counts
-  each connection's bytes with nftables per-element counters. Every minute
-  (`-usage-interval`) in which a user's YouTube connections moved at least
+- **Active minutes.** Only time spent actually using what's on the list
+  counts. FLTR admits a user's metered connections while they have time left,
+  and counts each connection's bytes with nftables per-element counters. Every
+  minute (`-usage-interval`) in which a user's metered connections moved at least
   64 KiB (`-active-bytes`) is charged as one minute. Video playback moves
   megabytes per minute. A paused video or an idle background tab only sends
   keepalives, so it isn't charged. A user watching on two devices at once is
   charged once per minute, not twice.
 - **Running out.** When a user's time is used up, FLTR blocks their open
-  YouTube connections, which then end immediately. TCP connections are reset;
-  QUIC connections get an ICMP error. New YouTube connections are blocked until
+  metered connections, which then end immediately. TCP connections are reset;
+  QUIC connections get an ICMP error. New metered connections are blocked until
   the reset. These blocks are written to the block log with
   `"reason":"allowance_exhausted"`.
 - **Daily reset.** Allowances reset at `-reset-time` (default `00:00`) in
@@ -417,7 +414,7 @@ With `-v`, FLTR also logs each minute charged.
 The accuracy is one usage interval. The interval in which a connection starts
 is charged in full, so someone may get up to a minute less than the full
 allowance. If you lower an allowance below what a user has already used, or
-remove it, their open YouTube connections are cut at the next usage interval.
+remove it, their open metered connections are cut at the next usage interval.
 
 ## App API
 

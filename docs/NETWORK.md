@@ -1,6 +1,6 @@
 ## Network protection
 
-FLTR's network protection steers a LAN's traffic through the Ramekin device with targeted ARP, blocks malware, and enforces family-friendly DNS. FLTR then applies its YouTube rules and time limits to the steered traffic. See [Network protection](../README.md#network-protection) in the README for when it starts and how it works with filtering.
+FLTR's network protection steers a LAN's traffic through the Ramekin device with targeted ARP, blocks malware, and enforces family-friendly DNS. FLTR then applies its rules and time limits to the steered traffic. See [Network protection](../README.md#network-protection) in the README for when it starts and how it works with filtering.
 
 ### Usage
 
