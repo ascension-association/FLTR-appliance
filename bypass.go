@@ -158,11 +158,12 @@ func bypassMessage(e api.Event, smart bool) string {
 		sites = sites[:3]
 	}
 	if smart {
-		return fmt.Sprintf("%s, a smart home device, %s VPN or proxy services (%s%s). That's unusual for it: "+
-			"someone may be posing as it, or it may have been tampered with. FLTR blocked them.",
+		return fmt.Sprintf("%s, a smart home device, %s VPN or proxy services (%s%s). FLTR blocked them. "+
+			"Smart home devices don't usually do that, so you may want to check its settings.",
 			who, bypassVerb(e.Sites), strings.Join(sites, ", "), more)
 	}
-	return fmt.Sprintf("%s %s VPN or proxy services (%s%s): an app may be trying to get around FLTR. FLTR blocked them.",
+	return fmt.Sprintf("%s %s VPN or proxy services (%s%s). FLTR blocked them, as it does for everyone. "+
+		"Phones and apps often do this on their own, such as a built-in privacy feature, so it's usually nothing to worry about.",
 		who, bypassVerb(e.Sites), strings.Join(sites, ", "), more)
 }
 

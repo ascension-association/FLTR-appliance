@@ -102,7 +102,8 @@ func TestBypassWatchProxyConnection(t *testing.T) {
 		t.Fatalf("no %s event: %+v", eventBypass, evs)
 	}
 	if e := evs[i]; e.User != "sam" || !slices.Equal(e.Sites, []string{"5.6.7.8"}) ||
-		e.Message != "Sam, on 192.168.1.10, connected to VPN or proxy services (5.6.7.8): an app may be trying to get around FLTR. FLTR blocked them." {
+		e.Message != "Sam, on 192.168.1.10, connected to VPN or proxy services (5.6.7.8). FLTR blocked them, as it does for everyone. "+
+			"Phones and apps often do this on their own, such as a built-in privacy feature, so it's usually nothing to worry about." {
 		t.Errorf("event = %+v", e)
 	}
 }

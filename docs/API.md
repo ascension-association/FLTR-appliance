@@ -278,8 +278,9 @@ but grows as the night goes on: `user` is the person, `minutes` how many
 minutes they were online between `from` and `to`, `devices` the names of
 the devices, and `message` sums it up), or
 `bypass_attempt` (from FLTR 0.3.11: a device looked up 3 different VPN or
-proxy services within 10 minutes, as an app trying to get around FLTR
-does; iCloud Private Relay and other lookups phones make on their own
+proxy services within 10 minutes, which FLTR blocked. That's often a phone's
+or app's own privacy feature, not someone trying to get around FLTR, so from
+FLTR 0.4.4 the message says so calmly; iCloud Private Relay and other lookups phones make on their own
 don't count. One event per person, or device that isn't anyone's, per day,
 which grows like `night_activity`: `user`, `from`, `devices`, and `sites`
 the services looked up, which network protection blocked; for a smart home
