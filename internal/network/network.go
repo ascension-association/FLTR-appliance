@@ -31,6 +31,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -203,6 +204,11 @@ func Main(args []string) {
 		dnsURLs = append(dnsURLs, filter.DefaultBlocklists...)
 	}
 	dnsURLs = append(dnsURLs, filter.NoSafeSearchBlocklist)
+	// The app's OISD setting: Big in place of Small, read before the first
+	// load so a home that chose Big never starts with Small.
+	oisd := &oisdSwitch{path: *settingsFile, base: dnsURLs}
+	oisd.read()
+	dnsURLs = oisd.urls()
 	// Test sites, blocked as the categories the lists cover.
 	domainSources = append(domainSources, filter.TestSources(dnsURLs)...)
 	// Force-blocked domains win over the allowlists; Blocklist keeps them
@@ -560,11 +566,19 @@ func Main(args []string) {
 	// Download the domain and IP lists in the background, so DNS keeps
 	// working meanwhile. Reload builds the domain lists apart and swaps them
 	// in, so lookups never wait on a download.
+	// One reload at a time, so a slow one can't swap in lists older than a
+	// later one's.
+	var reloadMu sync.Mutex
+	reloadDomains := func() {
+		reloadMu.Lock()
+		defer reloadMu.Unlock()
+		bl.Reload(oisd.urls(), allowURLs, domainSources, allow)
+	}
 	listsLoaded := make(chan struct{})
 	go func() {
 		defer close(listsLoaded)
 		if bl != nil {
-			bl.Reload(dnsURLs, allowURLs, domainSources, allow) // uses defaults when dnsURLs is empty
+			reloadDomains()
 		}
 		if blocker != nil && ipBlockEnabled {
 			if prefixes := filter.LoadIPBlocklists(ipURLs); len(prefixes) > 0 {
@@ -581,6 +595,17 @@ func Main(args []string) {
 		<-listsLoaded
 	}
 
+	// The app's OISD setting, whenever it changes.
+	if bl != nil && oisd.applies() && *settingsFile != "" {
+		go func() {
+			<-listsLoaded
+			oisd.watch(2*time.Second, func() {
+				reloadDomains()
+				logTotals(bl, blocker, len(seedIPs), report)
+			})
+		}()
+	}
+
 	// Periodically re-fetch both blocklist layers so daily-updated lists stay
 	// current without a restart.
 	if *refresh > 0 && (bl != nil || (blocker != nil && ipBlockEnabled)) {
@@ -589,7 +614,7 @@ func Main(args []string) {
 			defer t.Stop()
 			for range t.C {
 				if bl != nil {
-					bl.Reload(dnsURLs, allowURLs, domainSources, allow)
+					reloadDomains()
 				}
 				if blocker != nil && ipBlockEnabled {
 					if prefixes := filter.LoadIPBlocklists(ipURLs); len(prefixes) > 0 {

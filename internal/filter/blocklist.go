@@ -30,7 +30,7 @@ import (
 // Malware, Remote (remote-control tools), Risk, Scam, Shock (gore), and Typo
 // (typosquatting) lists (see https://github.com/ShadowWhisperer/BlockLists).
 var DefaultBlocklists = []string{
-	"https://small.oisd.nl/",
+	OISDSmall,
 	"https://nsfw.oisd.nl/",
 	"https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/anti.piracy-onlydomains.txt",
 	"https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/gambling-onlydomains.txt",
@@ -607,6 +607,11 @@ func (b *Blocklist) LoadDefaults(urls []string) {
 	}
 	for _, u := range urls {
 		n, err := b.LoadURL(u)
+		if fb, ok := listFallback[u]; ok && err != nil {
+			log.Printf("blocklist: %v; loading %s instead", err, fb)
+			u = fb
+			n, err = b.LoadURL(u)
+		}
 		if err != nil {
 			log.Printf("blocklist: %v", err)
 			continue

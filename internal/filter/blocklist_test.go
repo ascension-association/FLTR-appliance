@@ -124,3 +124,22 @@ func TestBlocklistCategories(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadDefaultsFallback(t *testing.T) {
+	small := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("||ads.example^\n"))
+	}))
+	defer small.Close()
+	big := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "down", http.StatusServiceUnavailable)
+	}))
+	defer big.Close()
+	listFallback[big.URL] = small.URL
+	defer delete(listFallback, big.URL)
+
+	b := NewBlocklist()
+	b.LoadDefaults([]string{big.URL})
+	if !b.Blocked("ads.example.") {
+		t.Fatal("big list down: want the smaller one loaded instead")
+	}
+}

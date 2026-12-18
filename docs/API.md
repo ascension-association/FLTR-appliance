@@ -890,7 +890,7 @@ Each entry's `reason` is one of:
 A device's blocks for the same listed domain are logged once every 10
 minutes: devices retry blocked names and look each one up several times.
 Lists that block all day in the background, without anyone noticing, aren't
-logged: ads and trackers (OISD), device and app tracking (HaGeZi's native
+logged: ads and trackers (OISD Small or Big), device and app tracking (HaGeZi's native
 tracker lists) and pop-up ads. `fltr network -check=<domain>` still shows
 every list that has a domain.
 
@@ -1023,6 +1023,10 @@ filters IPv6 like IPv4, with two cables (bridge mode) or one (it steers
 devices' IPv6 through itself). It takes effect within seconds. Before 0.4.0
 it was off by default; since then IPv6 is blocked unless a parent turned the
 switch off again.
+
+### `GET /api/v1/oisd` and `PUT /api/v1/oisd`
+
+From FLTR 0.4.8. `{"big": false}`: whether ads, trackers and malware are blocked with [OISD Big](https://oisd.nl/) rather than OISD Small, the default (the app's **Block more ads and trackers** switch). Big blocks far more, but now and then a site someone wanted; Small breaks next to nothing. The setting is kept in the settings file (`oisd_big`), and network protection downloads the other list and switches to it within a minute or so. If OISD Big can't be downloaded, OISD Small is loaded instead. It applies only while network protection uses its default lists: a `-blocklists` without OISD Small is left as it is. Changes are logged (reason `change`, `change` `oisd`).
 
 ### `GET /api/v1/steer-exclude` and `PUT /api/v1/steer-exclude`
 
