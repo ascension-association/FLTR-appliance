@@ -64,10 +64,12 @@ type Settings struct {
 	// (with their subdomains) a parent allowed for that device only,
 	// although a domain list blocks them.
 	DeviceAllow map[string][]string `json:"device_allow,omitempty"`
-	// OISDBig blocks ads, trackers and malware with OISD Big instead of
-	// OISD Small, the default: far more of them, but now and then a site
-	// someone wanted. Only when network protection uses its default lists.
-	OISDBig bool `json:"oisd_big,omitempty"`
+	// OISDSmall blocks with OISD Small, basic ads mostly, instead of OISD
+	// Big, the default (ads, phishing, malware, spyware, tracking and more).
+	// Only when network protection uses its default lists. It replaced
+	// oisd_big (0.4.8, when Small was the default); an oisd_big left in the
+	// file is ignored.
+	OISDSmall bool `json:"oisd_small,omitempty"`
 	// Pause, if set, pauses the internet for the whole home (dinner time,
 	// say): every device but the parents' phones, smart home devices and
 	// the router. See Paused.
@@ -175,7 +177,7 @@ func (s *Settings) IPv6Blocked() bool { return !s.AllowIPv6 }
 
 // Clone returns a deep copy of s.
 func (s *Settings) Clone() *Settings {
-	c := &Settings{Users: make(map[string]User, len(s.Users)), Names: maps.Clone(s.Names), Protocols: slices.Clone(s.Protocols), Allow: slices.Clone(s.Allow), TimeZone: s.TimeZone, SignIn: s.SignIn, Blocked: slices.Clone(s.Blocked), AllowIPv6: s.AllowIPv6, SteerExclude: slices.Clone(s.SteerExclude), SmartHome: slices.Clone(s.SmartHome), OISDBig: s.OISDBig}
+	c := &Settings{Users: make(map[string]User, len(s.Users)), Names: maps.Clone(s.Names), Protocols: slices.Clone(s.Protocols), Allow: slices.Clone(s.Allow), TimeZone: s.TimeZone, SignIn: s.SignIn, Blocked: slices.Clone(s.Blocked), AllowIPv6: s.AllowIPv6, SteerExclude: slices.Clone(s.SteerExclude), SmartHome: slices.Clone(s.SmartHome), OISDSmall: s.OISDSmall}
 	if s.DeviceAllow != nil {
 		c.DeviceAllow = make(map[string][]string, len(s.DeviceAllow))
 		for mac, ds := range s.DeviceAllow {

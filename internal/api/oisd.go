@@ -7,14 +7,14 @@ import (
 )
 
 // getOISD is GET /oisd: whether ads, trackers and malware are blocked with
-// OISD Big rather than OISD Small, the default (settings.OISDBig).
+// OISD Big, the default, rather than OISD Small (settings.OISDSmall).
 func (s *Server) getOISD(w http.ResponseWriter, r *http.Request) {
 	set, err := settings.Load(s.cfg.SettingsPath)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"big": set.OISDBig})
+	writeJSON(w, http.StatusOK, map[string]bool{"big": !set.OISDSmall})
 }
 
 // putOISD is PUT /oisd, {"big": bool}. Network protection picks the change
@@ -31,8 +31,8 @@ func (s *Server) putOISD(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	changed := false
 	code, err := s.changeSettings(func(set *settings.Settings) error {
-		changed = set.OISDBig != *body.Big
-		set.OISDBig = *body.Big
+		changed = set.OISDSmall == *body.Big
+		set.OISDSmall = !*body.Big
 		return nil
 	})
 	s.mu.Unlock()
@@ -41,9 +41,9 @@ func (s *Server) putOISD(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if changed {
-		which := "OISD Small (the default)"
+		which := "OISD Small"
 		if *body.Big {
-			which = "OISD Big"
+			which = "OISD Big (the default)"
 		}
 		s.audit(r, "oisd", "", "ads, trackers and malware blocked with "+which)
 	}

@@ -11,15 +11,15 @@ import (
 	"github.com/ascension-association/FLTR-appliance/internal/settings"
 )
 
-// oisdSwitch applies the app's OISD setting (settings.OISDBig) to the domain
-// lists: OISD Big in place of OISD Small. Lists that don't include OISD
-// Small (a -blocklists of someone's own) are left as they are.
+// oisdSwitch applies the app's OISD setting (settings.OISDSmall) to the domain
+// lists: OISD Small in place of OISD Big, the default. Lists that don't
+// include OISD Big (a -blocklists of someone's own) are left as they are.
 type oisdSwitch struct {
 	path string // the settings file; "" for none
 	base []string
 
 	mu     sync.Mutex
-	big    bool
+	small  bool
 	mtime  time.Time
 	loaded bool
 }
@@ -28,22 +28,22 @@ type oisdSwitch struct {
 func (s *oisdSwitch) urls() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return oisdURLs(s.base, s.big)
+	return oisdURLs(s.base, s.small)
 }
 
-// oisdURLs is base with OISD Small swapped for OISD Big when big.
-func oisdURLs(base []string, big bool) []string {
+// oisdURLs is base with OISD Big swapped for OISD Small when small.
+func oisdURLs(base []string, small bool) []string {
 	out := slices.Clone(base)
-	if big {
-		if i := slices.Index(out, filter.OISDSmall); i >= 0 {
-			out[i] = filter.OISDBig
+	if small {
+		if i := slices.Index(out, filter.OISDBig); i >= 0 {
+			out[i] = filter.OISDSmall
 		}
 	}
 	return out
 }
 
 // applies reports whether the setting changes anything for base.
-func (s *oisdSwitch) applies() bool { return slices.Contains(s.base, filter.OISDSmall) }
+func (s *oisdSwitch) applies() bool { return slices.Contains(s.base, filter.OISDBig) }
 
 // read rereads the settings file if it changed, and reports whether the
 // lists to load changed.
@@ -65,13 +65,13 @@ func (s *oisdSwitch) read() bool {
 		return false // half-written or broken: keep what we have
 	}
 	s.mtime = mtime
-	changed := s.loaded && set.OISDBig != s.big
-	s.big, s.loaded = set.OISDBig, true
-	if changed || set.OISDBig {
-		if set.OISDBig {
-			log.Print("blocklist: OISD Big in place of OISD Small (the app's setting)")
+	changed := s.loaded && set.OISDSmall != s.small
+	s.small, s.loaded = set.OISDSmall, true
+	if changed || set.OISDSmall {
+		if set.OISDSmall {
+			log.Print("blocklist: OISD Small in place of OISD Big (the app's setting)")
 		} else {
-			log.Print("blocklist: back to OISD Small (the app's setting)")
+			log.Print("blocklist: back to OISD Big (the app's setting)")
 		}
 	}
 	return changed

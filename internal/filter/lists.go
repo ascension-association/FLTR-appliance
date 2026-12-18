@@ -37,17 +37,17 @@ var lockedCategories = map[string]bool{
 // ListInfo.Locked).
 func LockedCategory(category string) bool { return lockedCategories[category] }
 
-// OISD's ads, trackers and malware list comes in two sizes: Small, the
-// default, blocks what's most used and breaks next to nothing; Big blocks
-// far more, sometimes a site someone wanted. Parents choose Big in the app
-// (settings.OISDBig).
+// OISD's ads, trackers and malware list comes in two sizes: Big, the
+// default, blocks ads, phishing, malvertising, malware, spyware,
+// ransomware, cryptojacking and tracking; Small, basic ads mostly. Parents
+// can choose Small in the app (settings.OISDSmall).
 const (
 	OISDSmall = "https://small.oisd.nl/"
 	OISDBig   = "https://big.oisd.nl/"
 )
 
 // listFallback: a list to load instead when one can't be fetched, so a
-// home that chose OISD Big still gets OISD Small rather than nothing.
+// home still gets OISD Small rather than nothing when OISD Big is down.
 var listFallback = map[string]string{OISDBig: OISDSmall}
 
 const (

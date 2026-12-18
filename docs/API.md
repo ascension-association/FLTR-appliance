@@ -894,7 +894,7 @@ From FLTR 0.4.8, a device's packets count as a try only when it also looked up a
 A device's blocks for the same listed domain are logged once every 10
 minutes: devices retry blocked names and look each one up several times.
 Lists that block all day in the background, without anyone noticing, aren't
-logged: ads and trackers (OISD Small or Big), device and app tracking (HaGeZi's native
+logged: ads and trackers (OISD Big or Small), device and app tracking (HaGeZi's native
 tracker lists) and pop-up ads. `fltr network -check=<domain>` still shows
 every list that has a domain.
 
@@ -1030,7 +1030,7 @@ switch off again.
 
 ### `GET /api/v1/oisd` and `PUT /api/v1/oisd`
 
-From FLTR 0.4.8. `{"big": false}`: whether ads, trackers and malware are blocked with [OISD Big](https://oisd.nl/) rather than OISD Small, the default (the app's **Block more ads and trackers** switch). Big blocks far more, but now and then a site someone wanted; Small breaks next to nothing. The setting is kept in the settings file (`oisd_big`), and network protection downloads the other list and switches to it within a minute or so. If OISD Big can't be downloaded, OISD Small is loaded instead. It applies only while network protection uses its default lists: a `-blocklists` without OISD Small is left as it is. Changes are logged (reason `change`, `change` `oisd`).
+From FLTR 0.4.8. `{"big": true}`: whether ads, trackers and malware are blocked with [OISD Big](https://oisd.nl/), the default, rather than OISD Small (the app's **Block malware and trackers** switch). Big blocks ads, phishing, malvertising, malware, spyware, ransomware, cryptojacking and tracking; Small, basic ads mostly. Choosing Small is kept in the settings file (`oisd_small`), and network protection downloads the other list and switches to it within a minute or so. If OISD Big can't be downloaded, OISD Small is loaded instead. It applies only while network protection uses its default lists: a `-blocklists` without OISD Big is left as it is. Changes are logged (reason `change`, `change` `oisd`). In 0.4.8 Small was the default and Big a choice (`oisd_big`); from 0.4.9 Big is the default for every home, and an `oisd_big` left in the settings file is ignored.
 
 ### `GET /api/v1/steer-exclude` and `PUT /api/v1/steer-exclude`
 

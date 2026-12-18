@@ -10,10 +10,10 @@ import (
 func TestOISDSwitch(t *testing.T) {
 	f := newFixture(t)
 	var got map[string]bool
-	if code := f.do("GET", "/api/v1/oisd", "", &got); code != http.StatusOK || got["big"] {
-		t.Fatalf("GET /oisd = %d %v, want 200 small (the default)", code, got)
+	if code := f.do("GET", "/api/v1/oisd", "", &got); code != http.StatusOK || !got["big"] {
+		t.Fatalf("GET /oisd = %d %v, want 200 big (the default)", code, got)
 	}
-	for _, big := range []bool{true, false} {
+	for _, big := range []bool{false, true} {
 		body := `{"big": false}`
 		if big {
 			body = `{"big": true}`
@@ -22,8 +22,8 @@ func TestOISDSwitch(t *testing.T) {
 			t.Fatalf("PUT %s = %d %v", body, code, got)
 		}
 		set, err := settings.Load(f.srv.cfg.SettingsPath)
-		if err != nil || set.OISDBig != big {
-			t.Fatalf("settings after PUT %s: oisd_big = %v, %v", body, set.OISDBig, err)
+		if err != nil || set.OISDSmall == big {
+			t.Fatalf("settings after PUT %s: oisd_small = %v, %v", body, set.OISDSmall, err)
 		}
 		if code := f.do("GET", "/api/v1/oisd", "", &got); code != http.StatusOK || got["big"] != big {
 			t.Fatalf("GET after PUT %s = %d %v", body, code, got)

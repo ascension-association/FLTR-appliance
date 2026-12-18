@@ -34,7 +34,7 @@ Run `fltr network -help` to list all options and their defaults.
 - `-dns` listen address for the safe-search resolver (default `:53`; `""` disables)
 - `-upstream` primary upstream DNS server (default `4.150.168.57`; `:53` assumed)
 - `-upstream2` secondary/failover upstream DNS server (default `104.197.28.121`)
-- `-blocklists` comma-separated blocklist URLs. Search engines that don't enforce safe search (HaGeZi No Safe Search) are blocked on top of these, always (default: OISD Small, or OISD Big when the app's **Block more ads and trackers** is on, + OISD NSFW + HaGeZi Anti-Piracy + HaGeZi Gambling + HaGeZi NSFW + StevenBlack Fake News + HaGeZi Native Trackers + HaGeZi Pop-Up Ads + HaGeZi Fake + HaGeZi Threat Intelligence Medium + CERT Polska + Echap Stalkerware + ShadowWhisperer Gambling/Malware/Remote/Risk/Scam/Shock/Typo)
+- `-blocklists` comma-separated blocklist URLs. Search engines that don't enforce safe search (HaGeZi No Safe Search) are blocked on top of these, always (default: OISD Big, or OISD Small when the app's **Block malware and trackers** is off, + OISD NSFW + HaGeZi Anti-Piracy + HaGeZi Gambling + HaGeZi NSFW + StevenBlack Fake News + HaGeZi Native Trackers + HaGeZi Pop-Up Ads + HaGeZi Fake + HaGeZi Threat Intelligence Medium + CERT Polska + Echap Stalkerware + ShadowWhisperer Gambling/Malware/Remote/Risk/Scam/Shock/Typo)
   - Test sites, to check that blocking works, are blocked as their category whenever a list of that category is loaded, and reported like any site on it: [exampleadultsite.com](http://exampleadultsite.com) (`Adult content`), [examplemalwaredomain.com](http://examplemalwaredomain.com), [examplebotnetdomain.com](http://examplebotnetdomain.com) and [malware.wicar.org](http://malware.wicar.org) (`Malware`), and [internetbadguys.com](http://internetbadguys.com) (`Phishing`). From FLTR 0.4.4; before, they were always blocked as `Custom`.
 - `-block` comma-separated domains to always sinkhole (adds to built-in defaults)
 - `-allowlists` comma-separated allowlist URLs, same formats as `-blocklists` (default: ShadowWhisperer Whitelist + BadBlock captive/certs/time/push/safe-browsing/captcha whitelists; `none` disables)
@@ -68,7 +68,7 @@ On your workstation, with the binary from `make`:
 ```
 $ bin/fltr-amd64 network -check metrics.icloud.com,2.144.0.1,github.com
 metrics.icloud.com: BLOCKED (DNS sinkhole)
-    https://small.oisd.nl/ (metrics.icloud.com)
+    https://big.oisd.nl/ (metrics.icloud.com)
     https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.apple-onlydomains.txt (metrics.icloud.com)
 2.144.0.1: BLOCKED (IP)
     https://www.ipdeny.com/ipblocks/data/aggregated/ir-aggregated.zone (2.144.0.0/14)
@@ -141,7 +141,7 @@ Many of these lists update daily. The appliance re-fetches both layers on an int
 - [HaGeZi](https://github.com/hagezi/dns-blocklists): blocks piracy sites, gambling sites, porn, native device/app/OS trackers, pop-up ads, scam/fake stores, search engines without safe search, malware, phishing and command-and-control domains from threat-intelligence feeds, encrypted DNS, VPN, Tor, and proxy bypass domains
 - [I-Blocklist](https://www.iblocklist.com/list?list=dufcxgnbjsdwmwctgfuj): blocks people who have shared child pornography in the P2P community
 - [ipdeny](https://www.ipdeny.com/): provides geo data
-- [oisd](https://oisd.nl/): blocks ads, malware, and porn (OISD Small by default, OISD Big when the app asks for it)
+- [oisd](https://oisd.nl/): blocks ads, malware, and porn (OISD Big by default, OISD Small when the app asks for it)
 - [Safe Surfer](https://safesurfer.io): provides family-friendly upstream DNS filtering
 - [ShadowWhisperer](https://github.com/ShadowWhisperer/BlockLists): blocks gambling, malware, phishing, remote-control tools, risky hosts, scams, gore, typosquatting, VPN, and proxy domains
 - [StevenBlack](https://github.com/StevenBlack/hosts): blocks fake news sites

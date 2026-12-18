@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// DefaultBlocklists are the lists loaded when none are specified: OISD Small
+// DefaultBlocklists are the lists loaded when none are specified: OISD Big
 // (ads/trackers/malware) and OISD NSFW (adult content), both served in ABP
 // syntax (see https://oisd.nl/), plus HaGeZi Anti-Piracy (piracy sites),
 // HaGeZi Gambling (gambling sites), and HaGeZi NSFW (adult content not in
@@ -30,7 +30,7 @@ import (
 // Malware, Remote (remote-control tools), Risk, Scam, Shock (gore), and Typo
 // (typosquatting) lists (see https://github.com/ShadowWhisperer/BlockLists).
 var DefaultBlocklists = []string{
-	OISDSmall,
+	OISDBig,
 	"https://nsfw.oisd.nl/",
 	"https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/anti.piracy-onlydomains.txt",
 	"https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/gambling-onlydomains.txt",

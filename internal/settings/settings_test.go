@@ -94,7 +94,7 @@ func TestCloneComplete(t *testing.T) {
 		SteerExclude: []string{"192.168.1.3"},
 		SmartHome:    []string{"aa:bb:cc:dd:ee:03"},
 		DeviceAllow:  map[string][]string{"aa:bb:cc:dd:ee:03": {"nest.com"}},
-		OISDBig:      true,
+		OISDSmall:    true,
 		Pause:        &Pause{From: until.Add(-time.Hour), Until: &until},
 	}
 	// Every field is set above, so a new one can't be forgotten here.
