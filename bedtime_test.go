@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ascension-association/FLTR-appliance/internal/blocklog"
 	"github.com/ascension-association/FLTR-appliance/internal/policy"
 )
 
@@ -31,7 +32,7 @@ func TestBedtimeDevices(t *testing.T) {
 	neighbors := map[netip.Addr]net.HardwareAddr{netip.MustParseAddr("192.168.1.10"): mac}
 
 	night := time.Date(2026, 11, 28, 23, 0, 0, 0, phoenix)
-	macs, addrs, users := b.devices(night, neighbors)
+	macs, addrs, users, _ := b.devices(night, neighbors)
 	if len(macs) != 1 || macs[0].String() != "aa:bb:cc:dd:ee:01" || users["aa:bb:cc:dd:ee:01"] != "alice" {
 		t.Errorf("macs = %v, users %v", macs, users)
 	}
@@ -43,12 +44,49 @@ func TestBedtimeDevices(t *testing.T) {
 		t.Errorf("addrs = %v, want alice's ip rule and her phone's current address (not the /24)", addrs)
 	}
 	// In the afternoon, or for bob (no bedtime), nothing.
-	if macs, addrs, _ := b.devices(time.Date(2026, 11, 28, 15, 0, 0, 0, phoenix), neighbors); len(macs)+len(addrs) != 0 {
+	if macs, addrs, _, _ := b.devices(time.Date(2026, 11, 28, 15, 0, 0, 0, phoenix), neighbors); len(macs)+len(addrs) != 0 {
 		t.Errorf("afternoon: %v %v", macs, addrs)
 	}
 	// 23:00 in Phoenix is 06:00 UTC: still bedtime, by the appliance's timezone.
-	if macs, _, _ := b.devices(night.UTC(), neighbors); len(macs) != 1 {
+	if macs, _, _, _ := b.devices(night.UTC(), neighbors); len(macs) != 1 {
 		t.Error("judged by UTC instead of the appliance's timezone")
+	}
+}
+
+func TestTimeUpCutsInternet(t *testing.T) {
+	b, _, phoenix := testBedtimes(t)
+	bob, _ := net.ParseMAC("aa:bb:cc:dd:ee:02")
+	neighbors := map[netip.Addr]net.HardwareAddr{netip.MustParseAddr("192.168.1.20"): bob}
+	afternoon := time.Date(2026, 11, 28, 15, 0, 0, 0, phoenix)
+	reason := ""
+	b.timeUp = func(user string, _ time.Duration, _ time.Time) string {
+		if user == "bob" {
+			return reason
+		}
+		return ""
+	}
+
+	// Time left: online as usual.
+	if macs, addrs, _, _ := b.devices(afternoon, neighbors); len(macs)+len(addrs) != 0 {
+		t.Errorf("time left: cut off %v %v", macs, addrs)
+	}
+	// Time up, or paused: no internet at all, like bedtime.
+	for _, r := range []string{blocklog.ReasonAllowance, blocklog.ReasonPaused} {
+		reason = r
+		macs, addrs, users, why := b.devices(afternoon, neighbors)
+		if len(macs) != 1 || macs[0].String() != bob.String() || users[bob.String()] != "bob" || why["bob"] != r {
+			t.Errorf("%s: macs %v, users %v, why %v", r, macs, users, why)
+		}
+		if len(addrs) != 1 || addrs[0] != netip.MustParseAddr("192.168.1.20") {
+			t.Errorf("%s: addrs %v, want bob's current address", r, addrs)
+		}
+	}
+	// Bedtime is the reason while it lasts, whatever the time left.
+	mac, _ := net.ParseMAC("aa:bb:cc:dd:ee:01")
+	b.timeUp = func(string, time.Duration, time.Time) string { return blocklog.ReasonAllowance }
+	_, _, _, why := b.devices(time.Date(2026, 11, 28, 23, 0, 0, 0, phoenix), map[netip.Addr]net.HardwareAddr{netip.MustParseAddr("192.168.1.10"): mac})
+	if why["alice"] != blocklog.ReasonBedtime || why["bob"] != blocklog.ReasonAllowance {
+		t.Errorf("why = %v", why)
 	}
 }
 

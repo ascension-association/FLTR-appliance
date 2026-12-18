@@ -687,6 +687,18 @@ func run(args []string) error {
 		}
 		return set.Names
 	}, sink, prot)
+	// Once a user's screen time is up, or they're paused, no internet at all
+	// until the daily reset, not just no apps.
+	bt.timeUp = func(user string, allowance time.Duration, now time.Time) string {
+		g := "user:" + user
+		if tracker.Usage(g, now).Paused {
+			return blocklog.ReasonPaused
+		}
+		if tracker.Remaining(g, allowance, now) == 0 {
+			return blocklog.ReasonAllowance
+		}
+		return ""
+	}
 	// VPN and proxy attempts, from network protection's blocked lookups.
 	bypass := newBypassWatch(prot, func() map[string]string {
 		set, err := settings.Load(c.settingsFile)
@@ -744,6 +756,13 @@ func run(args []string) error {
 			Tracker:      tracker,
 			Policy:       curPol.Load,
 			ProfileFile:  filepath.Join(*apiDir, "profiles.json"),
+			ScreenTimeChanged: func() {
+				if fw != nil {
+					if err := bt.apply(fw, time.Now()); err != nil {
+						log.Printf("applying bedtimes: %v", err)
+					}
+				}
+			},
 			SessionsChanged: func() {
 				if _, err := setPolicy(nil); err != nil {
 					log.Printf("signed-in devices: %v", err)
@@ -1183,11 +1202,11 @@ func run(args []string) error {
 				}
 			}
 			for g, a := range res.Exhausted {
-				log.Printf("allowance %s: %s used up; blocking its connections until %s",
+				log.Printf("allowance %s: %s used up; no internet until %s",
 					groupName(g), fmtDur(a), tracker.PeriodStart(now).AddDate(0, 0, 1).Format("Mon 15:04 MST"))
 			}
 			for g := range res.Paused {
-				log.Printf("allowance %s: paused; blocking its connections until %s",
+				log.Printf("allowance %s: paused; no internet until %s",
 					groupName(g), tracker.PeriodStart(now).AddDate(0, 0, 1).Format("Mon 15:04 MST"))
 			}
 			for _, cut := range res.Cut {

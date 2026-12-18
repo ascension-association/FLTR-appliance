@@ -61,6 +61,15 @@ type Entry struct {
 // its user's bedtime (logged at most every 15 minutes per device).
 const ReasonBedtime = "bedtime"
 
+// ReasonAllowance and ReasonPaused are Entry.Reason for a connection blocked
+// because its user's screen time is up, or they're paused. A device that
+// tries to go online then gets no internet at all; its tries are logged with
+// Class "Internet", at most every 15 minutes, as at bedtime.
+const (
+	ReasonAllowance = "allowance_exhausted"
+	ReasonPaused    = "paused"
+)
+
 // ReasonChange is Entry.Reason for a change a parent made to what FLTR
 // blocks: not a block, but kept in the same log so the change leaves a trace.
 const ReasonChange = "change"

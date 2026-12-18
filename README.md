@@ -373,14 +373,14 @@ use `FLTR_ARGS=-v` to see every classified flow in the regular log.
 
 ## Daily allowances
 
-A rule with `allow=DURATION` (at most `24h`) lets its sources use what the protocol list holds (see [Choosing what to block](#choosing-what-to-block)) for that long each day instead of blocking it outright. Everything else, such as web browsing, schoolwork and calls, isn't counted:
+A rule with `allow=DURATION` (at most `24h`) lets its sources use what the protocol list holds (see [Choosing what to block](#choosing-what-to-block)) for that long each day instead of blocking it outright. Everything else, such as web browsing, schoolwork and calls, isn't counted, but once a user's time is up they get no internet at all until the reset:
 
 - **Users.** Rules with the same `user=NAME` share one allowance, so a user
   can have several devices, identified by IP or MAC. A user's allowance is set
   with `allow=` on any of their rules (if it is set more than once, the values
   must agree). A rule with `allow=` but no user has an allowance of its own.
   `-allowance=DURATION` sets the allowance of rules and users that have no
-  `allow=`. The default is 0, which means always blocked.
+  `allow=`. The default is 0, which means always blocked (for a user, no internet at all).
 - **Active minutes.** Only time spent actually using what's on the list
   counts. FLTR admits a user's metered connections while they have time left,
   and counts each connection's bytes with nftables per-element counters. Every
@@ -389,11 +389,7 @@ A rule with `allow=DURATION` (at most `24h`) lets its sources use what the proto
   megabytes per minute. A paused video or an idle background tab only sends
   keepalives, so it isn't charged. A user watching on two devices at once is
   charged once per minute, not twice.
-- **Running out.** When a user's time is used up, FLTR blocks their open
-  metered connections, which then end immediately. TCP connections are reset;
-  QUIC connections get an ICMP error. New metered connections are blocked until
-  the reset. These blocks are written to the block log with
-  `"reason":"allowance_exhausted"`.
+- **Running out.** When a user's time is used up, FLTR blocks their open metered connections, which then end immediately (TCP connections are reset; QUIC connections get an ICMP error), and within a minute their devices get no internet at all until the reset, as at bedtime. FLTR's page and DNS still answer, so they can ask for more time. Extra time from a parent brings the internet back at once. The blocks are written to the block log with `"reason":"allowance_exhausted"`; devices that keep trying are logged with `"class":"Internet"` at most every 15 minutes. Pausing a user (`PUT /users/{name}/pause`) cuts them off the same way, with `"reason":"paused"`.
 - **Daily reset.** Allowances reset at `-reset-time` (default `00:00`) in
   the device's timezone. It is UTC unless you set `TZ` (or `-timezone`), for
   example `--env TZ=America/Denver`.
@@ -406,7 +402,7 @@ The log shows metered connections and how much time is left:
 
 ```
 METER tcp 192.168.1.10:55590 -> 142.250.1.1:443 TLS.YouTube mac=aa:bb:cc:dd:ee:01 host=www.youtube.com ... rule=mac:aa:bb:cc:dd:ee:01 user=alice allowance=2h left=1h12m
-allowance alice: 2h used up; blocking its connections until Tue 00:00 MDT
+allowance alice: 2h used up; no internet until Tue 00:00 MDT
 ```
 
 With `-v`, FLTR also logs each minute charged.

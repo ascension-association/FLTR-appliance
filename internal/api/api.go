@@ -243,6 +243,10 @@ type Config struct {
 	// SessionsChanged, if set, is called when a person's signed-in devices
 	// changed, to rebuild the policy (which includes SessionDevices).
 	SessionsChanged func()
+	// ScreenTimeChanged, if set, is called after a user was given extra
+	// time, paused or resumed, so a user cut off for being out of time gets
+	// the internet back now (or loses it), not at the next tick.
+	ScreenTimeChanged func()
 	// Event, if set, records an event for the parent (see Event).
 	Event func(kind, message string)
 	// Reset, if set, factory-resets the appliance (POST /reset): it records
@@ -929,6 +933,7 @@ func (s *Server) addExtra(w http.ResponseWriter, r *http.Request) {
 	s.cfg.Tracker.AddExtra("user:"+name, time.Duration(body.Seconds)*time.Second, s.cfg.Now())
 	s.saveTracker()
 	s.mu.Unlock()
+	s.screenTimeChanged()
 	s.respondUser(w, name)
 }
 
@@ -942,7 +947,14 @@ func (s *Server) pause(w http.ResponseWriter, r *http.Request) {
 	s.cfg.Tracker.SetPaused("user:"+name, r.Method == http.MethodPut, s.cfg.Now())
 	s.saveTracker()
 	s.mu.Unlock()
+	s.screenTimeChanged()
 	s.respondUser(w, name)
+}
+
+func (s *Server) screenTimeChanged() {
+	if s.cfg.ScreenTimeChanged != nil {
+		s.cfg.ScreenTimeChanged()
+	}
 }
 
 func (s *Server) saveTracker() {

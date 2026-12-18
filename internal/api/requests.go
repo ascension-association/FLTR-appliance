@@ -249,6 +249,7 @@ func (s *Server) decide(id, decision string, until *time.Time) (Request, int, er
 		s.cfg.Tracker.AddExtra("user:"+r.User, time.Duration(r.Minutes)*time.Minute, now)
 		s.saveTracker()
 		s.mu.Unlock()
+		s.screenTimeChanged()
 	}
 	s.SyncAllows()
 	return r, http.StatusOK, nil

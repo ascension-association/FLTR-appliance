@@ -429,12 +429,14 @@ none.
 
 Grants extra time until the next reset and returns the user object.
 `seconds` must be non-zero and between −86400 and 86400. A negative value
-takes extra time back, but extra time never goes below 0.
+takes extra time back, but extra time never goes below 0. A user who was out of time gets the internet back at once.
 
 ### `PUT /api/v1/users/{name}/pause` and `DELETE /api/v1/users/{name}/pause`
 
 `PUT` pauses the user until the next reset, so they have no time left.
-`DELETE` resumes them. Both return the user object.
+`DELETE` resumes them. Both return the user object, and take effect at once.
+
+From FLTR 0.4.7, a user who is out of time for the day, or paused, gets no internet at all until the reset, as at bedtime: not just the protocols FLTR meters. Their devices are found and cut off the same way, FLTR's page and DNS still answer (so they can ask for more time), and devices that try to go online are logged with reason `allowance_exhausted` or `paused` and `class` `Internet`, at most every 15 minutes per device. An allowance of 0 means no internet at all.
 
 ### `PUT /api/v1/users/{name}/bedtime` and `DELETE /api/v1/users/{name}/bedtime`
 
@@ -622,8 +624,7 @@ kept in the settings file and don't affect filtering.
 
 ### `GET /api/v1/protocols` and `PUT /api/v1/protocols`
 
-The protocol list is what FLTR meters against each user's daily allowance,
-and blocks once it runs out: nDPI protocol names such as `YouTube`, or
+The protocol list is what FLTR meters against each user's daily allowance (once it runs out, the user gets no internet at all): nDPI protocol names such as `YouTube`, or
 `category:NAME` for every protocol in an nDPI category. The appliance starts with
 `-protocols`; a list set here is kept in the settings file and replaces it,
 across restarts, until it is reset.
@@ -839,8 +840,10 @@ Only the last 1 MiB of the current log file is searched.
 Each entry's `reason` is one of:
 
 - `rule`: blocked outright.
-- `allowance_exhausted`: the user's time ran out.
-- `paused`: the user was paused.
+- `allowance_exhausted`: the user's time ran out. From FLTR 0.4.7, a
+  device that tried to go online after that has `proto` `any` and `class`
+  `Internet`, logged at most every 15 minutes per device.
+- `paused`: the user was paused (the same, from FLTR 0.4.7).
 - `bedtime`: a device tried to go online during its user's bedtime. These
   have `proto` `any` and `class` `Bedtime`, and are logged at most every 15
   minutes per device.

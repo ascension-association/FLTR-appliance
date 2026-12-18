@@ -20,7 +20,8 @@ import (
 )
 
 const (
-	// bedtimeLogEvery is how often a device's tries during bedtime are logged.
+	// bedtimeLogEvery is how often a device's tries during bedtime, or after
+	// its user's time is up, are logged.
 	bedtimeLogEvery = 15 * time.Minute
 	// Night activity: a person's devices moving this much in a minute between
 	// nightFrom and nightTo (appliance time) count as a minute online late at night,
@@ -32,19 +33,25 @@ const (
 )
 
 // bedtimes keeps the firewall's bedtime sets in step with the users'
-// bedtimes, by the appliance's clock and timezone only, and reports devices that
-// try to go online during bedtime, or are busy late at night without one.
+// bedtimes and screen time, by the appliance's clock and timezone only, and
+// reports devices that try to go online when they can't, or are busy late at
+// night without a bedtime. A user whose screen time is up for the day, or who
+// is paused, gets no internet at all until the daily reset, as at bedtime.
 type bedtimes struct {
 	pol   func() *policy.Policy
 	loc   func() *time.Location
 	names func() map[string]string // device names by "mac ..." / "ip ..."
 	sink  *blockSink
 	prot  *protection
+	// timeUp reports why user has no screen time left now
+	// (blocklog.ReasonPaused or blocklog.ReasonAllowance), or "" if they
+	// have some. Nil: screen time never cuts the internet.
+	timeUp func(user string, allowance time.Duration, now time.Time) string
 
 	// mu: apply runs from the usage tick and from the API, after a change.
 	mu       sync.Mutex
 	held     []net.HardwareAddr   // devices waiting to sign in: no internet either
-	counters map[string]uint64    // per MAC, the bytes tried during bedtime
+	counters map[string]uint64    // per MAC, the bytes tried while cut off
 	logged   map[string]time.Time // per MAC, when a try was last logged
 }
 
@@ -55,18 +62,33 @@ func newBedtimes(pol func() *policy.Policy, loc func() *time.Location, names fun
 	}
 }
 
-// devices returns the MAC and IP addresses of the devices at bedtime now,
-// with the user of each MAC address.
-func (b *bedtimes) devices(now time.Time, neighbors map[netip.Addr]net.HardwareAddr) ([]net.HardwareAddr, []netip.Addr, map[string]string) {
-	p, loc := b.pol(), b.loc()
+// cutOff reports why u gets no internet now: blocklog.ReasonBedtime during
+// their bedtime, blocklog.ReasonPaused or blocklog.ReasonAllowance once
+// their screen time is up; "" if they may go online.
+func (b *bedtimes) cutOff(p *policy.Policy, u policy.User, now time.Time) string {
+	if bt, ok := p.Bedtime(u.Name); ok && bt.Active(now, b.loc()) {
+		return blocklog.ReasonBedtime
+	}
+	if b.timeUp != nil {
+		return b.timeUp(u.Name, u.Allowance, now)
+	}
+	return ""
+}
+
+// devices returns the MAC and IP addresses of the devices cut off now (see
+// cutOff), with the user of each MAC address and why each user is cut off.
+func (b *bedtimes) devices(now time.Time, neighbors map[netip.Addr]net.HardwareAddr) ([]net.HardwareAddr, []netip.Addr, map[string]string, map[string]string) {
+	p := b.pol()
 	var macs []net.HardwareAddr
 	var addrs []netip.Addr
 	users := map[string]string{}
+	why := map[string]string{}
 	for _, u := range p.Users() {
-		bt, ok := p.Bedtime(u.Name)
-		if !ok || !bt.Active(now, loc) {
+		reason := b.cutOff(p, u, now)
+		if reason == "" {
 			continue
 		}
+		why[u.Name] = reason
 		for _, r := range u.Rules {
 			kind, value, _ := strings.Cut(r, " ")
 			switch kind {
@@ -89,7 +111,7 @@ func (b *bedtimes) devices(now time.Time, neighbors map[netip.Addr]net.HardwareA
 			addrs = append(addrs, ip)
 		}
 	}
-	return macs, addrs, users
+	return macs, addrs, users, why
 }
 
 // setHeld sets the devices held to sign in, which get no internet either,
@@ -107,8 +129,8 @@ func (b *bedtimes) setHeld(held []net.HardwareAddr) bool {
 	return true
 }
 
-// apply puts the devices at bedtime now into the firewall, and logs devices
-// that tried to go online during bedtime since the last call.
+// apply puts the devices cut off now into the firewall, and logs devices
+// that tried to go online while cut off since the last call.
 func (b *bedtimes) apply(fw *firewall.Firewall, now time.Time) error {
 	if fw == nil {
 		return nil
@@ -116,7 +138,7 @@ func (b *bedtimes) apply(fw *firewall.Firewall, now time.Time) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	neighbors := netinfo.Neighbors()
-	macs, addrs, users := b.devices(now, neighbors)
+	macs, addrs, users, why := b.devices(now, neighbors)
 	// Devices held to sign in share the set; they aren't logged as bedtime.
 	for _, hw := range b.held {
 		if _, ok := users[hw.String()]; !ok {
@@ -140,16 +162,23 @@ func (b *bedtimes) apply(fw *firewall.Firewall, now time.Time) error {
 			prev = 0 // the set was refilled
 		}
 		if _, ok := users[mac]; !ok {
-			continue // held to sign in, not at bedtime
+			continue // held to sign in, not cut off
 		}
 		if n == prev || now.Sub(b.logged[mac]) < bedtimeLogEvery {
 			continue
 		}
 		b.logged[mac] = now
-		if err := b.sink.Write(blocklog.Entry{
+		e := blocklog.Entry{
 			Time: now.UTC(), Proto: "any", Client: ipOf[mac], MAC: mac, Class: "Bedtime",
-			User: users[mac], Reason: blocklog.ReasonBedtime,
-		}); err != nil {
+			User: users[mac], Reason: why[users[mac]],
+		}
+		if e.Reason != blocklog.ReasonBedtime {
+			e.Class = "Internet"
+			if a, ok := b.pol().Allowance("user:" + e.User); ok {
+				e.Allowance = fmtDur(a)
+			}
+		}
+		if err := b.sink.Write(e); err != nil {
 			log.Printf("writing block log: %v", err)
 		}
 	}
