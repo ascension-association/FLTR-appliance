@@ -53,12 +53,18 @@ type bedtimes struct {
 	held     []net.HardwareAddr   // devices waiting to sign in: no internet either
 	counters map[string]uint64    // per MAC, the bytes tried while cut off
 	logged   map[string]time.Time // per MAC, when a try was last logged
+	// sites: per device address, the sites it looked up lately that aren't
+	// background services (see lookedUp); sawDNS, whether the resolver has
+	// reported any lookups at all.
+	sites  map[netip.Addr]map[string]siteSeen
+	sawDNS bool
 }
 
 func newBedtimes(pol func() *policy.Policy, loc func() *time.Location, names func() map[string]string, sink *blockSink, prot *protection) *bedtimes {
 	return &bedtimes{
 		pol: pol, loc: loc, names: names, sink: sink, prot: prot,
 		counters: map[string]uint64{}, logged: map[string]time.Time{},
+		sites: map[netip.Addr]map[string]siteSeen{},
 	}
 }
 
@@ -153,9 +159,12 @@ func (b *bedtimes) apply(fw *firewall.Firewall, now time.Time) error {
 		return err
 	}
 	ipOf := map[string]string{}
+	macOf := make(map[netip.Addr]string, len(neighbors))
 	for ip, hw := range neighbors {
 		ipOf[hw.String()] = ip.String()
+		macOf[ip] = hw.String()
 	}
+	b.forget(now)
 	for mac, n := range counters {
 		prev := b.counters[mac]
 		if n < prev {
@@ -167,10 +176,19 @@ func (b *bedtimes) apply(fw *firewall.Firewall, now time.Time) error {
 		if n == prev || now.Sub(b.logged[mac]) < bedtimeLogEvery {
 			continue
 		}
+		// Only packets that come with lookups of a few sites are someone
+		// trying; the rest is the device checking in by itself.
+		sites, tried := b.triedSites(mac, macOf, now)
+		if !tried {
+			continue
+		}
 		b.logged[mac] = now
 		e := blocklog.Entry{
 			Time: now.UTC(), Proto: "any", Client: ipOf[mac], MAC: mac, Class: "Bedtime",
-			User: users[mac], Reason: why[users[mac]],
+			User: users[mac], Reason: why[users[mac]], Sites: sites,
+		}
+		if len(sites) > 0 {
+			e.Host = sites[0]
 		}
 		if e.Reason != blocklog.ReasonBedtime {
 			e.Class = "Internet"

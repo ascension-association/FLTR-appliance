@@ -456,7 +456,8 @@ object, which has `bedtime` (`from`, `to`) when set, `bedtime_now`, and
   addresses) and single-address IP rules; an IP range or a JA4 rule isn't
   one person's device, so it isn't covered.
 - Devices that try to go online during bedtime are logged with reason
-  `bedtime` (at most every 15 minutes per device).
+  `bedtime` (at most every 15 minutes per device). See `GET /blocks` for
+  what counts as a try.
 
 ### `GET /api/v1/devices`
 
@@ -847,6 +848,9 @@ Each entry's `reason` is one of:
 - `bedtime`: a device tried to go online during its user's bedtime. These
   have `proto` `any` and `class` `Bedtime`, and are logged at most every 15
   minutes per device.
+
+From FLTR 0.4.8, a device's packets count as a try only when it also looked up at least 3 different sites (such as `youtube.com`) in the minutes before, leaving out what devices look up by themselves: connection and time checks, push notifications, OS and app updates, certificate checks, iCloud and other sync. A phone checking in from a drawer isn't someone trying to go online. Such entries have `host` (the site looked up most) and `sites` (up to 5, most first). If FLTR doesn't answer the home's DNS, every try counts, as before, without `sites`.
+
 - `blocklist`: network protection's DNS resolver blocked the lookup of
   `host` because a domain list has it. `list` names the list for people
   (e.g. `HaGeZi Gambling`, or `Your blocked sites` for `-block`), `category`

@@ -21,7 +21,13 @@ func IsRoutine(e Entry) bool {
 	if e.Reason != ReasonBlocklist {
 		return false
 	}
-	h := strings.TrimSuffix(strings.ToLower(e.Host), ".")
+	return RoutineHost(e.Host)
+}
+
+// RoutineHost reports whether host is one of the encrypted DNS resolvers
+// devices try by themselves (see routineHosts), or a subdomain of one.
+func RoutineHost(host string) bool {
+	h := strings.TrimSuffix(strings.ToLower(host), ".")
 	for _, r := range routineHosts {
 		if h == r || strings.HasSuffix(h, "."+r) {
 			return true

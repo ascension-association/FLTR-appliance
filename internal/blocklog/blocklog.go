@@ -48,6 +48,11 @@ type Entry struct {
 	// phone that changed it; Host the site, if any.
 	Change string `json:"change,omitempty"`
 	Detail string `json:"detail,omitempty"`
+	// Sites, for a try while cut off (reasons "bedtime",
+	// "allowance_exhausted" and "paused"): the sites the device looked up
+	// then, most first; Host is the first. Empty if FLTR doesn't answer the
+	// home's DNS.
+	Sites []string `json:"sites,omitempty"`
 	// Routine: a block nobody asked for, worth keeping but not telling a
 	// parent about, such as a browser checking for encrypted DNS (see
 	// IsRoutine). Set when the log is read, so older entries get it too.

@@ -1059,6 +1059,15 @@ func run(args []string) error {
 				}
 				if e.Kind == network.EventLookups {
 					lookedUp(bw, sink.hourly, e, time.Now())
+					if ip, err := netip.ParseAddr(e.Client); err == nil {
+						names := maps.Clone(e.Lookups)
+						for n := range e.Addrs {
+							if _, ok := names[n]; !ok {
+								names[n] = 0
+							}
+						}
+						bt.lookedUp(ip, names, time.Now())
+					}
 					if apiSrv != nil {
 						if ip, err := netip.ParseAddr(e.Client); err == nil {
 							names := slices.Collect(maps.Keys(e.Lookups))
