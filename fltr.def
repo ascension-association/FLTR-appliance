@@ -44,10 +44,13 @@ Stage: build
     CGO_ENABLED=1 GOOS=linux GOARCH={{ TARGETARCH }} CC="zig cc -target $target" \
         go build -trimpath -ldflags '-s -w -linkmode=external "-extldflags=-static -s"' -o /fltr .
 
-# Final stage: what runs on the device. fltr is a single static binary; the
-# base image provides CA certificates for network protection's blocklist downloads.
+# Final stage: what runs on the device. fltr is a single static binary that
+# runs no other programs, so the final image is Chainguard's static image: CA
+# certificates (for network protection's blocklist downloads), time zone data
+# and nothing else. With no shell, glibc or package manager in it, their
+# vulnerabilities can't hold up a release.
 Bootstrap: docker
-From: cgr.dev/chainguard/wolfi-base:latest
+From: cgr.dev/chainguard/static:latest
 Stage: final
 
 %files from build
@@ -60,13 +63,6 @@ Stage: final
     rules.txt /etc/fltr/rules.txt
     labels.txt /etc/fltr/labels.txt
     keys/page-cert.agekey /etc/fltr/page-cert.agekey
-
-%post
-    # Chainguard's base image pins its packages, so unpin them and upgrade:
-    # this installs Wolfi's latest security fixes even before the base image
-    # is rebuilt with them.
-    sed -i 's/[=<>~].*//' /etc/apk/world
-    apk upgrade --no-cache
 
 %runscript
     # ramekind runs this on the device. State lives in /data, which survives

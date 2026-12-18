@@ -899,9 +899,7 @@ has two stages:
   zig as the C cross compiler (the nDPI source is checked against a pinned
   SHA-256), and links a fully static `fltr`. nDPI, Go modules and zig's cache
   are kept in `build/cache` between builds.
-- The **final stage** is `wolfi-base` (about 11 MB), with `fltr`, `rules.txt`
-  and `labels.txt`. It provides the CA certificates network protection needs to
-  download blocklists.
+- The **final stage** is Chainguard's `static` image with `fltr`, `rules.txt` and `labels.txt`. It provides the CA certificates network protection needs to download blocklists, and has no shell, libc or package manager, since `fltr` is static and runs no other programs.
 
 To run `inspect` and `protocols`, or the tests, build on the workstation. You
 need Go, [zig](https://ziglang.org/download/) and autotools
