@@ -128,9 +128,12 @@ func appOf(class string) string {
 // for; their time is also kept per site (history.Entry.SiteSeconds).
 var webApps = map[string]bool{"TLS": true, "QUIC": true, "HTTP": true}
 
-// tick credits the bytes moved since the last tick, and returns them per
-// user and device. The first tick only takes stock: connections open when
-// FLTR started aren't credited with what they moved before.
+// tick credits the bytes moved since the last tick, and returns per user
+// and device those moved with sites that aren't background services (see
+// backgroundName): what a person online moves, not a phone left charging
+// that updates its apps and backs up its photos. The first tick only takes
+// stock: connections open when FLTR started aren't credited with what they
+// moved before.
 func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
 	if b == nil {
 		return nil, nil
@@ -145,6 +148,7 @@ func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
 	counted := make(map[connKey]uint64, len(conns))
 	type credit struct{ user, device, domain string }
 	sums := map[credit]int64{}
+	awake := map[[2]string]int64{} // bytes not with background services
 	type use struct{ user, device, app string }
 	apps := map[use]uint64{}
 	sites := map[use]uint64{} // app is the site, for webApps
@@ -181,6 +185,7 @@ func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
 		// Without a name from the connection itself, the name the device
 		// looked up that gave this server.
 		dnsName := b.answered(client, server)
+		name := dnsName
 		if dnsName != "" {
 			domain = siteOf(dnsName)
 		}
@@ -191,6 +196,7 @@ func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
 			}
 			if host != "" {
 				domain = siteOf(host)
+				name = host
 			}
 			if n.app != "" {
 				u := use{w[0], w[1], n.app}
@@ -207,6 +213,10 @@ func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
 			b.hosts[t] = n
 		}
 		sums[credit{w[0], w[1], domain}] += delta
+		// A connection without a name counts: nothing says it's background.
+		if name == "" || !backgroundName(name) {
+			awake[w] += delta
+		}
 	}
 	// The time since the last tick, at most one interval: after a pause
 	// (FLTR busy, or the clock jumped) the apps weren't watched.
@@ -237,12 +247,10 @@ func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
 			delete(b.answers, k)
 		}
 	}
-	moved := map[[2]string]int64{}
 	for c, n := range sums {
 		b.hourly.Bytes(c.user, c.device, c.domain, n, now)
-		moved[[2]string{c.user, c.device}] += n
 	}
-	return moved, nil
+	return awake, nil
 }
 
 // siteOf names a host by its registrable domain, so a video's many servers

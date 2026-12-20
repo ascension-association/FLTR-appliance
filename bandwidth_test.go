@@ -152,3 +152,38 @@ func TestBandwidthNamesByLookup(t *testing.T) {
 		t.Errorf("top lookups = %+v, want %+v", dev.TopLookups, want)
 	}
 }
+
+// A phone charging at night updates its apps and backs up its photos: none
+// of that is someone online, so tick doesn't return it for night activity.
+func TestBandwidthBackgroundNotAwake(t *testing.T) {
+	l, _ := history.Open(filepath.Join(t.TempDir(), "h"))
+	h := history.NewHourly(l)
+	home := netip.MustParsePrefix("192.168.1.0/24")
+	b := newBandwidth(h, home.Contains, func(netip.Addr) (string, string) { return "ben", "mac aa:bb:cc:dd:ee:04" })
+	at := time.Date(2026, 12, 19, 23, 48, 0, 0, time.UTC)
+	conn := func(id uint32, port uint16, server, host string) conntrack.Conn {
+		c := conntrack.Conn{ID: id, Proto: 6, Client: netip.AddrPortFrom(netip.MustParseAddr("192.168.1.40"), port), Server: netip.MustParseAddrPort(server)}
+		b.note(engine.Decision{Tuple: engine.Tuple{Proto: 6, Client: c.Client, Server: c.Server}, Host: host, Class: "TLS"}, at)
+		return c
+	}
+	update := conn(1, 5000, "142.250.1.10:443", "r2---sn-abc.gvt1.com")         // an app update from the store
+	backup := conn(2, 5001, "142.250.1.11:443", "photosdata-pa.googleapis.com") // photo backup
+	video := conn(3, 5002, "142.250.1.12:443", "rr3---sn-abc.googlevideo.com")
+	var conns []conntrack.Conn
+	b.dump = func() ([]conntrack.Conn, error) { return conns, nil }
+	conns = []conntrack.Conn{update, backup}
+	b.tick(at)
+	update.BytesIn, backup.BytesOut = 40<<20, 8<<20
+	conns = []conntrack.Conn{update, backup}
+	awake, err := b.tick(at.Add(time.Minute))
+	if err != nil || awake[[2]string{"ben", "mac aa:bb:cc:dd:ee:04"}] != 0 {
+		t.Errorf("updates and backup = %v, %v; want nothing", awake, err)
+	}
+	// They still count as bandwidth; a video is someone online.
+	video.BytesIn = 3 << 20
+	conns = []conntrack.Conn{update, backup, video}
+	awake, _ = b.tick(at.Add(2 * time.Minute))
+	if n := awake[[2]string{"ben", "mac aa:bb:cc:dd:ee:04"}]; n != 3<<20 {
+		t.Errorf("with a video, %d bytes awake; want %d", n, 3<<20)
+	}
+}

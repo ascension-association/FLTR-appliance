@@ -24,9 +24,11 @@ const (
 	// its user's time is up, are logged.
 	bedtimeLogEvery = 15 * time.Minute
 	// Night activity: a person's devices moving this much in a minute between
-	// nightFrom and nightTo (appliance time) count as a minute online late at night,
-	// worth telling the parent unless the person has a bedtime. The same
-	// hours as the app's default bedtime.
+	// nightFrom and nightTo (appliance time) with sites that aren't
+	// background services count as a minute online late at night, worth
+	// telling the parent unless the person has a bedtime. A phone charging
+	// overnight updates its apps and system and backs up its photos, which
+	// isn't anyone online.
 	nightBytes = 1 << 20
 	nightFrom  = 22*time.Hour + 30*time.Minute
 	nightTo    = 4*time.Hour + 30*time.Minute
@@ -204,7 +206,8 @@ func (b *bedtimes) apply(fw *firewall.Firewall, now time.Time) error {
 	return nil
 }
 
-// busy is told what each device moved in the last minute (from bandwidth),
+// busy is told what each device moved in the last minute with sites that
+// aren't background services (from bandwidth),
 // and reports a person busy online late at night when they have no
 // bedtime: one event per person per night, which grows with how long
 // they were online and on which devices.

@@ -273,7 +273,10 @@ after the appliance has been in bridge mode again), `request` (someone asked for
 something on FLTR's page; `request_id` names it in `GET /requests`),
 `night_activity` (a person without a bedtime was online late at night:
 one of their devices moved over 1 MB in a minute between 10:30 PM and 4:30 AM,
-appliance time. One event per person per night, which keeps its `id` and `time`
+appliance time, with sites that aren't background services: from FLTR 0.4.10,
+app and system updates, photo and cloud backup, push notifications and
+connection checks don't count, so a phone left charging overnight isn't
+reported. One event per person per night, which keeps its `id` and `time`
 but grows as the night goes on: `user` is the person, `minutes` how many
 minutes they were online between `from` and `to`, `devices` the names of
 the devices, and `message` sums it up), or
