@@ -209,7 +209,7 @@ func (b *bedtimes) apply(fw *firewall.Firewall, now time.Time) error {
 // busy is told what each device moved in the last minute with sites that
 // aren't background services (from bandwidth),
 // and reports a person busy online late at night when they have no
-// bedtime: one event per person per night, which grows with how long
+// bedtime that night: one event per person per night, which grows with how long
 // they were online and on which devices.
 func (b *bedtimes) busy(now time.Time, moved map[[2]string]int64) {
 	if b.prot == nil {
@@ -223,6 +223,7 @@ func (b *bedtimes) busy(now time.Time, moved map[[2]string]int64) {
 	if !ok {
 		return
 	}
+	evening, _ := time.ParseInLocation("2006-01-02", night, loc)
 	p := b.pol()
 	names := b.names()
 	busy := map[string][]string{} // device names by person
@@ -231,8 +232,10 @@ func (b *bedtimes) busy(now time.Time, moved map[[2]string]int64) {
 		if user == "" || n < nightBytes {
 			continue
 		}
-		if _, ok := p.Bedtime(user); ok {
-			continue // bedtime blocks and reports them already
+		if bt, ok := p.Bedtime(user); ok {
+			if _, _, tonight := bt.Night(evening.Weekday()); tonight {
+				continue // bedtime blocks and reports them already
+			}
 		}
 		busy[user] = append(busy[user], names[device]) // "" for one without a name
 	}

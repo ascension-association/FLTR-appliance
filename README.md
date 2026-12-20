@@ -381,6 +381,7 @@ A rule with `allow=DURATION` (at most `24h`) lets its sources use what the proto
   must agree). A rule with `allow=` but no user has an allowance of its own.
   `-allowance=DURATION` sets the allowance of rules and users that have no
   `allow=`. The default is 0, which means always blocked (for a user, no internet at all).
+- **Days of the week.** In the app, a user's allowance can differ by day, such as two hours on weekdays and three at the weekend, and so can their bedtime, night by night (`allowance_days` and bedtime `days` in [docs/API.md](docs/API.md)). The day follows the daily reset.
 - **Active minutes.** Only time spent actually using what's on the list
   counts. FLTR admits a user's metered connections while they have time left,
   and counts each connection's bytes with nftables per-element counters. Every

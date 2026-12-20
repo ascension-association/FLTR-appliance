@@ -2,6 +2,8 @@ package api
 
 import (
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/ascension-association/FLTR-appliance/internal/blocklog"
 	"github.com/ascension-association/FLTR-appliance/internal/policy"
@@ -10,20 +12,21 @@ import (
 
 // putBedtime is PUT /users/{name}/bedtime, {"from": "22:00", "to": "05:00"}:
 // the user's devices get no internet at all from "from" to "to", every day,
-// by the appliance's clock and timezone.
+// by the appliance's clock and timezone. "days" gives nights of the week a
+// bedtime of their own, or none: {"fri": {"from": "23:00", "to": "08:00"},
+// "sat": {"off": true}}, by the day the night starts.
 func (s *Server) putBedtime(w http.ResponseWriter, r *http.Request) {
 	var body settings.Bedtime
 	if err := decode(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	bt, err := policy.ParseBedtime(body.From, body.To)
+	bt, err := body.Policy()
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	body = settings.Bedtime{From: bt.FromString(), To: bt.ToString()}
-	s.changeBedtime(w, r, &body)
+	s.changeBedtime(w, r, settings.BedtimeOf(bt))
 }
 
 // deleteBedtime is DELETE /users/{name}/bedtime.
@@ -52,10 +55,29 @@ func (s *Server) changeBedtime(w http.ResponseWriter, r *http.Request, bt *setti
 		return
 	}
 	switch {
-	case bt != nil && (old == nil || *old != *bt):
-		s.audit(r, blocklog.ChangeBedtime, "", "bedtime for "+name+" set to "+bt.From+" to "+bt.To)
+	case bt != nil && !old.Equal(bt):
+		s.audit(r, blocklog.ChangeBedtime, "", "bedtime for "+name+" set to "+bedtimeText(bt))
 	case bt == nil && old != nil:
 		s.audit(r, blocklog.ChangeBedtime, "", "bedtime for "+name+" turned off")
 	}
 	s.respondUser(w, name)
+}
+
+// bedtimeText describes bt for the change log: "21:00 to 06:00, Fri
+// 22:30 to 08:00, Sat none".
+func bedtimeText(bt *settings.Bedtime) string {
+	text := bt.From + " to " + bt.To
+	for d := time.Sunday; d <= time.Saturday; d++ {
+		day, ok := bt.Days[policy.DayKey(d)]
+		if !ok {
+			continue
+		}
+		name := strings.ToUpper(policy.DayKey(d)[:1]) + policy.DayKey(d)[1:]
+		if day.Off {
+			text += ", " + name + " none"
+		} else {
+			text += ", " + name + " " + day.From + " to " + day.To
+		}
+	}
+	return text
 }

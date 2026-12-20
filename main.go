@@ -92,6 +92,19 @@ type common struct {
 	// sessionDevices, if set, returns each person's devices signed in on
 	// FLTR's page, by MAC address (see api.Server.SessionDevices).
 	sessionDevices func() map[string][]string
+	// dayStart, once set, returns when the day of screen time containing
+	// now started (the daily reset), for allowances by day of the week.
+	dayStart atomic.Pointer[func(time.Time) time.Time]
+}
+
+// today is the weekday the day of screen time started on: until the
+// daily reset, the day before's.
+func (c *common) today() time.Weekday {
+	now := time.Now()
+	if f := c.dayStart.Load(); f != nil {
+		return (*f)(now).Weekday()
+	}
+	return now.Weekday()
 }
 
 // defaultProtocols is what counts toward screen time until a parent
@@ -136,6 +149,7 @@ func (c *common) policyWith(set *settings.Settings) (*policy.Policy, error) {
 		return nil, fmt.Errorf("invalid -allowance %s", c.allowance)
 	}
 	b.SetDefaultAllowance(c.allowance)
+	b.SetToday(c.today)
 	// The app's per-device rules go first, so they win over broader rules.
 	if err := set.Apply(&b); err != nil {
 		return nil, fmt.Errorf("settings: %w", err)
@@ -493,6 +507,8 @@ func run(args []string) error {
 		ActiveBytes: *activeBytes,
 		StatePath:   *statePath,
 	})
+	periodStart := tracker.PeriodStart
+	c.dayStart.Store(&periodStart)
 	if err := tracker.Load(time.Now()); err != nil {
 		log.Printf("loading allowance state: %v (starting fresh)", err)
 	}

@@ -271,7 +271,7 @@ remember the last `id` it showed and notify about newer ones. `kind` is a
 to the router, so FLTR keeps steering all of them; the next one comes only
 after the appliance has been in bridge mode again), `request` (someone asked for
 something on FLTR's page; `request_id` names it in `GET /requests`),
-`night_activity` (a person without a bedtime was online late at night:
+`night_activity` (a person without a bedtime that night was online late at night:
 one of their devices moved over 1 MB in a minute between 10:30 PM and 4:30 AM,
 appliance time, with sites that aren't background services: from FLTR 0.4.10,
 app and system updates, photo and cloud backup, push notifications and
@@ -373,9 +373,10 @@ Returns all users, sorted by name, as an array of user objects:
 }
 ```
 
-- `remaining_seconds` is `allowance + extra − used`, floored at 0, and 0
+- `allowance_seconds` is today's allowance. `remaining_seconds` is `allowance + extra − used`, floored at 0, and 0
   while the user is paused. An `allowance_seconds` of 0 means always blocked
   unless extra time is granted.
+- From FLTR 0.4.10, `allowance_days` is each day's allowance (`"mon"` … `"sun"`), present only when days of the week have their own. Which day it is follows the daily reset: until the reset, it's still the day before.
 - `managed` is true if the user has an entry in the settings file, so
   `DELETE` applies to it.
 - Each device's `source` is `settings` (editable through the API) or `rules`
@@ -407,6 +408,7 @@ Creates or replaces the user's settings:
 - `devices` replaces the user's settings devices, not their `rules` devices.
   The `type` is `ip` (an address or prefix) or `mac`. Values are normalized,
   as in the example response above.
+- From FLTR 0.4.10, `allowance_days` gives days of the week an allowance of their own, in seconds over `allowance_seconds`: `{"sat": 10800, "sun": 10800}` for two hours on weekdays and three at the weekend. Days are `mon`, `tue`, `wed`, `thu`, `fri`, `sat` and `sun`; each can be 0 to 86400. Leaving it out keeps the days the user has, and `{}` removes them.
 - At least one of `allowance_seconds` or `devices` is required.
 
 Returns the resulting user object. A device that already belongs to another
@@ -451,6 +453,7 @@ object, which has `bedtime` (`from`, `to`) when set, `bedtime_now`, and
 `bedtime_ends` while it's bedtime. Changes are logged (reason `change`,
 `change` `bedtime`).
 
+- From FLTR 0.4.10, `days` gives nights of the week a bedtime of their own, or none, by the day the night starts: `{"from": "21:00", "to": "06:00", "days": {"fri": {"from": "22:30", "to": "08:00"}, "sat": {"off": true}}}` is 9 PM to 6 AM, but Friday night 10:30 PM to 8 AM and no bedtime on Saturday night. A night's morning belongs to it: Friday's bedtime above ends Saturday at 8 AM. `PUT` replaces the whole bedtime, days included, and the user object has `days` only when some night has its own. A person whose night has no bedtime counts as having none for `night_activity`.
 - Times are the appliance's clock in its timezone (`PUT /timezone`). A device's
   own clock or timezone changes nothing.
 - It takes effect within a minute, and at once when set. FLTR's page and

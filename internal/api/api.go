@@ -701,14 +701,17 @@ func (s *Server) activeDevices(now time.Time) int {
 
 // User is a user as the API reports it.
 type User struct {
-	Name             string       `json:"name"`
-	AllowanceSeconds int64        `json:"allowance_seconds"`
-	UsedSeconds      int64        `json:"used_seconds"`
-	ExtraSeconds     int64        `json:"extra_seconds"`
-	RemainingSeconds int64        `json:"remaining_seconds"`
-	Paused           bool         `json:"paused"`
-	Managed          bool         `json:"managed"` // has an entry in the settings file
-	Devices          []UserDevice `json:"devices"`
+	Name string `json:"name"`
+	// AllowanceSeconds is today's allowance; AllowanceDays, when days of
+	// the week have their own, each day's ("mon" ... "sun").
+	AllowanceSeconds int64            `json:"allowance_seconds"`
+	AllowanceDays    map[string]int64 `json:"allowance_days,omitempty"`
+	UsedSeconds      int64            `json:"used_seconds"`
+	ExtraSeconds     int64            `json:"extra_seconds"`
+	RemainingSeconds int64            `json:"remaining_seconds"`
+	Paused           bool             `json:"paused"`
+	Managed          bool             `json:"managed"` // has an entry in the settings file
+	Devices          []UserDevice     `json:"devices"`
 	// Bedtime is when the user's devices get no internet at all (appliance time),
 	// if set; BedtimeNow whether it's bedtime now, and BedtimeEnds when it
 	// ends.
@@ -754,8 +757,14 @@ func (s *Server) users() ([]User, error) {
 			HasPIN:           su.PIN != "",
 			Shared:           su.Shared,
 		}
+		if week, own := s.cfg.Policy().DayAllowances(pu.Name); own {
+			u.AllowanceDays = map[string]int64{}
+			for d, a := range week {
+				u.AllowanceDays[policy.DayKey(time.Weekday(d))] = secs(a)
+			}
+		}
 		if bt, ok := s.cfg.Policy().Bedtime(pu.Name); ok {
-			u.Bedtime = &settings.Bedtime{From: bt.FromString(), To: bt.ToString()}
+			u.Bedtime = settings.BedtimeOf(bt)
 			if bt.Active(now, s.loc()) {
 				end := bt.End(now, s.loc())
 				u.BedtimeNow, u.BedtimeEnds = true, &end
@@ -858,16 +867,31 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) {
 		if a := body.AllowanceSeconds; a != nil && (*a < 0 || *a > 86400) {
 			return fmt.Errorf("allowance_seconds %d out of range (0 to 86400)", *a)
 		}
+		for k, a := range body.AllowanceDays {
+			if _, err := policy.ParseDay(k); err != nil {
+				return fmt.Errorf("allowance_days: %w", err)
+			}
+			if a < 0 || a > 86400 {
+				return fmt.Errorf("allowance_days %s: %d out of range (0 to 86400)", k, a)
+			}
+		}
 		if body.AllowanceSeconds == nil && len(body.Devices) == 0 {
 			return errors.New("a user needs allowance_seconds or at least one device")
 		}
-		// Keep what this call doesn't set (bedtime, PIN); shared, once set,
+		// Keep what this call doesn't set (bedtime, PIN, days left out of
+		// an older app's call); shared, once set,
 		// stays until the user is deleted.
 		u := set.Users[name]
 		if body.Shared {
 			u.Shared, u.PIN = true, ""
 		}
 		u.AllowanceSeconds, u.Devices = body.AllowanceSeconds, []settings.Device{}
+		if body.AllowanceDays != nil { // left out: kept; {}: none
+			u.AllowanceDays = body.AllowanceDays
+			if len(u.AllowanceDays) == 0 {
+				u.AllowanceDays = nil
+			}
+		}
 		for _, d := range body.Devices {
 			if d.Type != "ip" && d.Type != "mac" {
 				return fmt.Errorf("invalid device type %q (want ip or mac)", d.Type)

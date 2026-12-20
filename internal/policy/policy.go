@@ -16,6 +16,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -47,7 +48,7 @@ type Match struct {
 	// rule without a user, "rule:<rule>". Empty if there is no allowance.
 	Group     string
 	User      string        // user name, if any
-	Allowance time.Duration // daily allowance; 0 means always blocked
+	Allowance time.Duration // today's allowance; 0 means always blocked
 }
 
 // Policy is an immutable list of rules.
@@ -57,6 +58,10 @@ type Policy struct {
 	allowances map[string]time.Duration
 	def        time.Duration
 	bedtimes   map[string]Bedtime
+	// days holds users' allowances for days of the week that have their
+	// own; today names the day of screen time it is now (nil: no such days).
+	days  map[string]map[time.Weekday]time.Duration
+	today func() time.Weekday
 }
 
 // Builder accumulates rules. The zero value is ready to use.
@@ -66,6 +71,8 @@ type Builder struct {
 	overrides  map[string]time.Duration
 	def        time.Duration
 	bedtimes   map[string]Bedtime
+	days       map[string]map[time.Weekday]time.Duration
+	today      func() time.Weekday
 }
 
 // SetDefaultAllowance sets the allowance for rules and users that don't
@@ -87,6 +94,29 @@ func (b *Builder) SetAllowance(user string, d time.Duration) error {
 	b.overrides[user] = d
 	return nil
 }
+
+// SetDayAllowance gives user an allowance of their own on day of the week,
+// over their every-day one.
+func (b *Builder) SetDayAllowance(user string, day time.Weekday, d time.Duration) error {
+	if err := CheckUser(user); err != nil {
+		return err
+	}
+	if d < 0 || d > 24*time.Hour {
+		return fmt.Errorf("invalid %s allowance %s for user %s (at most 24h)", DayKey(day), d, user)
+	}
+	if b.days == nil {
+		b.days = map[string]map[time.Weekday]time.Duration{}
+	}
+	if b.days[user] == nil {
+		b.days[user] = map[time.Weekday]time.Duration{}
+	}
+	b.days[user][day] = d
+	return nil
+}
+
+// SetToday tells the policy which day of screen time it is now (the
+// weekday the day started on, at the daily reset), for SetDayAllowance.
+func (b *Builder) SetToday(today func() time.Weekday) { b.today = today }
 
 var userName = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 
@@ -238,6 +268,11 @@ func (b *Builder) Policy() *Policy {
 		allowances: make(map[string]time.Duration),
 		def:        b.def,
 		bedtimes:   make(map[string]Bedtime, len(b.bedtimes)),
+		days:       make(map[string]map[time.Weekday]time.Duration, len(b.days)),
+		today:      b.today,
+	}
+	for u, days := range b.days {
+		p.days[u] = maps.Clone(days)
 	}
 	for u, bt := range b.bedtimes {
 		p.bedtimes[u] = bt
@@ -254,21 +289,50 @@ func (b *Builder) Policy() *Policy {
 	for u, a := range b.overrides {
 		p.allowances[u] = a
 	}
+	// A user with only days of their own still exists.
+	for u := range b.days {
+		if _, ok := p.allowances[u]; !ok {
+			p.allowances[u] = b.def
+		}
+	}
 	return p
+}
+
+// allowance is user's allowance today: their day's own, if it has one.
+func (p *Policy) allowance(user string) time.Duration {
+	if days := p.days[user]; len(days) > 0 && p.today != nil {
+		if a, ok := days[p.today()]; ok {
+			return a
+		}
+	}
+	return p.allowances[user]
+}
+
+// DayAllowances returns user's allowance on each day of the week, Sunday
+// first, and whether any day has its own.
+func (p *Policy) DayAllowances(user string) ([7]time.Duration, bool) {
+	var week [7]time.Duration
+	for d := range week {
+		week[d] = p.allowances[user]
+		if a, ok := p.days[user][time.Weekday(d)]; ok {
+			week[d] = a
+		}
+	}
+	return week, len(p.days[user]) > 0
 }
 
 // User is a user and the rules naming them.
 type User struct {
 	Name      string
-	Allowance time.Duration
-	Rules     []string // e.g. "mac aa:bb:cc:dd:ee:01"
+	Allowance time.Duration // today's (see SetDayAllowance)
+	Rules     []string      // e.g. "mac aa:bb:cc:dd:ee:01"
 }
 
 // Users returns the users, sorted by name.
 func (p *Policy) Users() []User {
 	us := make([]User, 0, len(p.allowances))
-	for name, a := range p.allowances {
-		u := User{Name: name, Allowance: a}
+	for name := range p.allowances {
+		u := User{Name: name, Allowance: p.allowance(name)}
 		for _, r := range p.rules {
 			if r.user == name {
 				u.Rules = append(u.Rules, r.String())
@@ -330,7 +394,7 @@ func (p *Policy) Match(ip netip.Addr, mac net.HardwareAddr, ja4 string) (Match, 
 		m := Match{Rule: r.String(), User: r.user}
 		switch {
 		case r.user != "":
-			m.Allowance = p.allowances[r.user]
+			m.Allowance = p.allowance(r.user)
 			m.Group = "user:" + r.user
 		case r.allowance > 0:
 			m.Allowance = r.allowance
@@ -350,8 +414,8 @@ func (p *Policy) Match(ip netip.Addr, mac net.HardwareAddr, ja4 string) (Match, 
 // allowance means the group's sources are now always blocked.
 func (p *Policy) Allowance(group string) (allowance time.Duration, ok bool) {
 	if user, isUser := strings.CutPrefix(group, "user:"); isUser {
-		a, ok := p.allowances[user]
-		return a, ok
+		_, ok := p.allowances[user]
+		return p.allowance(user), ok
 	}
 	if rule, isRule := strings.CutPrefix(group, "rule:"); isRule {
 		for _, r := range p.rules {

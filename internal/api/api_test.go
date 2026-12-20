@@ -59,6 +59,7 @@ func newFixture(t *testing.T) *fixture {
 
 	build := func(s *settings.Settings) (*policy.Policy, error) {
 		var b policy.Builder
+		b.SetToday(func() time.Weekday { return f.now.Weekday() })
 		if err := s.Apply(&b); err != nil {
 			return nil, err
 		}

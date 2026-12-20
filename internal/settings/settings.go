@@ -100,8 +100,12 @@ func NameKey(typ, value string) string { return typ + " " + value }
 type User struct {
 	// AllowanceSeconds is the daily allowance; nil leaves it to the rules
 	// file and -allowance, 0 means always blocked.
-	AllowanceSeconds *int64   `json:"allowance_seconds"`
-	Devices          []Device `json:"devices"`
+	AllowanceSeconds *int64 `json:"allowance_seconds"`
+	// AllowanceDays are the days of the week ("mon" ... "sun") with an
+	// allowance of their own, in seconds, over AllowanceSeconds. In a PUT,
+	// left out keeps them and {} removes them.
+	AllowanceDays map[string]int64 `json:"allowance_days,omitempty"`
+	Devices       []Device         `json:"devices"`
 	// Bedtime, if set, is when the user's devices get no internet at all,
 	// in the appliance's timezone.
 	Bedtime *Bedtime `json:"bedtime,omitempty"`
@@ -116,10 +120,66 @@ type User struct {
 }
 
 // Bedtime is a daily time without internet, "HH:MM" to "HH:MM"; To before
-// From spans midnight.
+// From spans midnight. Days are the nights of the week ("mon" ... "sun",
+// the day the night starts) with a bedtime of their own, or none.
 type Bedtime struct {
-	From string `json:"from"`
-	To   string `json:"to"`
+	From string                `json:"from"`
+	To   string                `json:"to"`
+	Days map[string]BedtimeDay `json:"days,omitempty"`
+}
+
+// BedtimeDay is one night's own bedtime, or Off for none.
+type BedtimeDay struct {
+	From string `json:"from,omitempty"`
+	To   string `json:"to,omitempty"`
+	Off  bool   `json:"off,omitempty"`
+}
+
+// Equal reports whether b and o are the same bedtime.
+func (b *Bedtime) Equal(o *Bedtime) bool {
+	if b == nil || o == nil {
+		return b == o
+	}
+	return b.From == o.From && b.To == o.To && maps.Equal(b.Days, o.Days)
+}
+
+// Policy parses the bedtime.
+func (b *Bedtime) Policy() (policy.Bedtime, error) {
+	bt, err := policy.ParseBedtime(b.From, b.To)
+	if err != nil {
+		return bt, err
+	}
+	for k, d := range b.Days {
+		day, err := policy.ParseDay(k)
+		if err != nil {
+			return bt, fmt.Errorf("bedtime: %w", err)
+		}
+		if err := bt.SetNight(day, d.From, d.To, d.Off); err != nil {
+			return bt, err
+		}
+	}
+	return bt, nil
+}
+
+// BedtimeOf is the settings form of a policy bedtime, in canonical
+// "HH:MM" form.
+func BedtimeOf(bt policy.Bedtime) *Bedtime {
+	out := &Bedtime{From: bt.FromString(), To: bt.ToString()}
+	for d := time.Sunday; d <= time.Saturday; d++ {
+		from, to, off, own := bt.OwnNight(d)
+		if !own {
+			continue
+		}
+		if out.Days == nil {
+			out.Days = map[string]BedtimeDay{}
+		}
+		day := BedtimeDay{Off: true}
+		if !off {
+			day = BedtimeDay{From: policy.Clock(from), To: policy.Clock(to)}
+		}
+		out.Days[policy.DayKey(d)] = day
+	}
+	return out
 }
 
 // Device identifies one of a user's devices.
@@ -201,8 +261,10 @@ func (s *Settings) Clone() *Settings {
 			u.AllowanceSeconds = &a
 		}
 		u.Devices = slices.Clone(u.Devices)
+		u.AllowanceDays = maps.Clone(u.AllowanceDays)
 		if u.Bedtime != nil {
 			bt := *u.Bedtime
+			bt.Days = maps.Clone(bt.Days)
 			u.Bedtime = &bt
 		}
 		c.Users[name] = u
@@ -236,8 +298,17 @@ func (s *Settings) Apply(b *policy.Builder) error {
 				return err
 			}
 		}
+		for k, secs := range u.AllowanceDays {
+			day, err := policy.ParseDay(k)
+			if err != nil {
+				return fmt.Errorf("user %s: allowance: %w", name, err)
+			}
+			if err := b.SetDayAllowance(name, day, time.Duration(secs)*time.Second); err != nil {
+				return err
+			}
+		}
 		if u.Bedtime != nil {
-			bt, err := policy.ParseBedtime(u.Bedtime.From, u.Bedtime.To)
+			bt, err := u.Bedtime.Policy()
 			if err != nil {
 				return fmt.Errorf("user %s: %w", name, err)
 			}
