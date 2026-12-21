@@ -1,12 +1,14 @@
 package mobile
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -21,7 +23,29 @@ type lists struct {
 }
 
 func newLists(dir string) *lists {
-	return &lists{dir: dir, client: &http.Client{Timeout: 60 * time.Second}}
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DialContext = (&net.Dialer{Timeout: 30 * time.Second, Resolver: upstreamResolver()}).DialContext
+	return &lists{dir: dir, client: &http.Client{Timeout: 60 * time.Second, Transport: t}}
+}
+
+// upstreamResolver looks names up at the Upstreams. Android has no
+// /etc/resolv.conf for Go's own resolver to read, and the system's would
+// ask the phone's DNS, which is this filter's own VPN.
+func upstreamResolver() *net.Resolver {
+	return &net.Resolver{
+		PreferGo: true,
+		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			d := net.Dialer{Timeout: 5 * time.Second}
+			var err error
+			for _, s := range Upstreams {
+				var c net.Conn
+				if c, err = d.DialContext(ctx, network, s); err == nil {
+					return c, nil
+				}
+			}
+			return nil, err
+		},
+	}
 }
 
 func (l *lists) file(url string) string {
