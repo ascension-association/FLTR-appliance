@@ -158,6 +158,9 @@ type Event struct {
 	// risk and day: Device and MAC as above, the risk (one name), and the
 	// sites it was seen with, in Sites.
 	Risks []string `json:"risks,omitempty"`
+	// Software: for risks "known_malware" and "testing_tool" (FLTR
+	// 0.4.13), what the device's JA4 fingerprint is listed as.
+	Software []string `json:"software,omitempty"`
 }
 
 // activeWindow is how recent a device's traffic must be to count in

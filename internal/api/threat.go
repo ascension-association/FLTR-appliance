@@ -142,6 +142,10 @@ func riskWords(risk string) string {
 		return "unencrypted password"
 	case "dga_domain":
 		return "machine-made name"
+	case "known_malware":
+		return "known-malware fingerprint"
+	case "testing_tool":
+		return "testing-tool fingerprint"
 	}
 	return strings.ReplaceAll(risk, "_", " ")
 }

@@ -10,3 +10,54 @@
 #
 # Add fingerprints from a capture with:
 #   bin/fltr-amd64 inspect -labels labels.txt -learn "Kids' tablet YouTube app" capture.pcap
+
+# --- Begin of the part fltr labels-import writes: don't edit it, run fltr labels-import. ---
+# Ordinary software, from the ja4 column of FoxIO's ja4plus-mapping.csv
+# (https://github.com/FoxIO-LLC/ja4), under this license:
+#
+# Copyright (c) 2026 FoxIO
+# All rights reserved.
+# Software: JA4 (TLS client fingerprinting)
+#
+# Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+#
+# * Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+#
+# * Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+#
+# * Neither the name of FoxIO nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+t13i181000_85036bcba153_d41ae481755e  Python
+t13d181000_85036bcba153_d41ae481755e  Python
+t13d4312h1_c7886603b240_b26ce05bbdd6  Python
+t13d1516h2_8daaf6152771_02713d6af862  Chromium Browser
+q13d0312h3_55b375c5d22e_06cda9e17597  Chromium Browser
+t13d1517h2_8daaf6152771_b0da82dd1658  Chromium Browser
+t13d1517h2_8daaf6152771_b1ff8ab2d16f  Chromium Browser
+t13i1515h2_8daaf6152771_02713d6af862  Chromium Browser
+q13i0311h3_55b375c5d22e_06cda9e17597  Chromium Browser
+t13i1516h2_8daaf6152771_b0da82dd1658  Chromium Browser
+t13i1516h2_8daaf6152771_b1ff8ab2d16f  Chromium Browser
+t13d1715h2_5b57614c22b0_7121afd63204  Mozilla Firefox
+t13i1714h2_5b57614c22b0_7121afd63204  Mozilla Firefox
+t13d2014h2_a09f3c656075_14788d8d241b  Safari
+t13i2013h2_a09f3c656075_14788d8d241b  Safari
+t13d190900_9dc949149365_97f8aa674fd9  Go
+t13i190800_9dc949149365_97f8aa674fd9  Go
+t13d880900_fcb5b95cb75a_b0d3b4ac2a14  SoftEther VPN
+t13i880900_fcb5b95cb75a_b0d3b4ac2a14  SoftEther VPN
+t13d191000_9dc949149365_e7c285222651  Go net package
+t13d1412h2_e33ad33b3d25_6b314db333b6  Go webhooks
+t12d160700_8cdfa2d4673b_18dd7303c4a5  Go
+t13d141000_cbb2034c60b8_e7c285222651  Go
+t12d520600_b380db6257eb_0a9c83bf8b96  LIFX Smart Bulbs
+t12d8008h1_9cedc1f1428b_046e095b7c4a  Nest
+t12d350600_9d4c96c0953b_0a9c83bf8b96  Philips Hue Bridge
+t12d190800_d83cc789557e_7af1ed941c26  WinINET or Go
+
+# Scanners, from 0x4D31's honeypot data (https://github.com/0x4D31/honeypot-data, CC BY 4.0).
+t12i130500_2d7513195f68_e51b7354d87f  zgrab scanner
+t13i190900_9dc949149365_18e8a06d9b2d  Censys scanner
+# --- End of the part fltr labels-import writes. ---

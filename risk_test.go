@@ -9,6 +9,7 @@ import (
 
 	"github.com/ascension-association/FLTR-appliance/internal/api"
 	"github.com/ascension-association/FLTR-appliance/internal/engine"
+	"github.com/ascension-association/FLTR-appliance/internal/ja4list"
 	"github.com/ascension-association/FLTR-appliance/internal/ndpi"
 )
 
@@ -141,5 +142,45 @@ func TestRiskExpected(t *testing.T) {
 	}
 	if tl := f.w.tally(); len(tl) != 1 || tl[0].Count != 3 {
 		t.Errorf("tally after restart = %+v (the first flow was saved by expect)", tl)
+	}
+}
+
+func TestRiskKnownMalware(t *testing.T) {
+	f := newRiskFixture(t, "")
+	f.w.malware = func(ja4 string) (ja4list.Entry, bool) {
+		switch ja4 {
+		case "t13i201100_2b729b4bf6f3_e24568c0d440":
+			return ja4list.Entry{Names: []string{"Havoc"}}, true
+		case "t13d9013h1_c6771aded2ed_57a60bdf03d1":
+			return ja4list.Entry{Names: []string{"GraphSpy", "ROADtools"}, Testing: true}, true
+		}
+		return ja4list.Entry{}, false
+	}
+	now := time.Date(2026, 12, 20, 15, 0, 0, 0, time.UTC)
+	d := riskyFlow("192.168.1.20", "c2.example")
+	d.JA4 = "t13i201100_2b729b4bf6f3_e24568c0d440"
+	f.w.noted(d, now)
+	d = riskyFlow("192.168.1.30", "graph.microsoft.com")
+	d.JA4 = "t13d9013h1_c6771aded2ed_57a60bdf03d1"
+	f.w.noted(d, now)
+	d.JA4 = "t13d1516h2_8daaf6152771_02713d6af862" // a browser
+	f.w.noted(d, now)
+	evs := f.events()
+	if len(evs) != 2 {
+		t.Fatalf("events = %+v, want two", evs)
+	}
+	for _, e := range evs {
+		switch e.Risks[0] {
+		case "known_malware":
+			if e.Software[0] != "Havoc" || e.Message != "Living room plug connected to c2.example the way Havoc does: FLTR's lists have its fingerprint as unwanted software. Check it for updates, or reset it." {
+				t.Errorf("malware event = %+v", e)
+			}
+		case "testing_tool":
+			if !strings.HasPrefix(e.Message, "Sam's laptop connected to graph.microsoft.com the way GraphSpy or ROADtools does, a security testing tool. That can be someone's IT") {
+				t.Errorf("testing tool event = %+v", e)
+			}
+		default:
+			t.Errorf("event %+v", e)
+		}
 	}
 }

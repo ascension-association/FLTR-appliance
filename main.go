@@ -311,6 +311,12 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "labels-import" {
+		if err := labelsImport(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "inspect" {
 		if err := inspect(os.Args[2:]); err != nil {
 			log.Fatal(err)
@@ -358,6 +364,7 @@ func run(args []string) error {
 		logPairing   = fs.String("log-pairing", "new", "when to log the app pairing QR code: new (when the token is created), always (at every start) or never")
 		resetButton  = fs.Bool("reset-button", true, "factory reset (forget paired apps, settings, allowance use and the block log) when the appliance's RST button is held while it powers on, and stays held 5s after fltr starts")
 		deviceInfo   = fs.Bool("device-info", true, "learn what devices are (manufacturer, model, name) from their DHCP requests, mDNS and SSDP/UPnP announcements on the home network, for the app")
+		ja4Lists     = fs.Bool("ja4-lists", true, "download JA4 fingerprint lists while running: known malware and security testing tools (r3m0s's database and FoxIO's mapping, daily) and names for ordinary software (ja4db, once)")
 		riskAlerts   = fs.Bool("risk-alerts", true, "tell the parent about connections nDPI finds risky: a known exploit pattern, a password sent without encryption, a machine-made host name (the app's threat alerts switch can also turn it off)")
 		scanAlerts   = fs.Bool("scan-alerts", true, "tell the parent when a device tries to reach many internet addresses, and keep a smart home device that does to the addresses it looks up (the app's threat alerts switch can also turn it off)")
 	)
@@ -594,6 +601,23 @@ func run(args []string) error {
 	// The appliance's own MAC addresses, to leave it out of GET /devices.
 	selfMACs := localMACs()
 	var apiSrv *api.Server
+	// JA4 lists downloaded while running (see ja4feeds.go), nil without.
+	var ja4 *ja4Feeds
+	if *ja4Lists {
+		dir := ""
+		if creds != nil {
+			dir = *apiDir
+		}
+		ja4 = newJA4Feeds(dir)
+		go ja4.run()
+	}
+	// labelFor names client software: labels.txt first, then ja4db.
+	labelFor := func(fp string) string {
+		if l := curLabels.Load().Lookup(fp); l != "" {
+			return l
+		}
+		return ja4.label(fp)
+	}
 	// Flow risks nDPI finds (see risk.go); set further down.
 	var risks *riskWatch
 	eng := engine.New(engine.Config{
@@ -602,7 +626,7 @@ func run(args []string) error {
 		MaxPackets: c.maxPackets,
 		FailClosed: !*failOpen,
 		LookupMAC:  lookupARP,
-		Label:      func(ja4 string) string { return curLabels.Load().Lookup(ja4) },
+		Label:      func(ja4 string) string { return labelFor(ja4) },
 		Admit: func(m policy.Match) bool {
 			return tracker.Remaining(m.Group, m.Allowance, time.Now()) > 0
 		},
@@ -823,6 +847,7 @@ func run(args []string) error {
 		return siteAllowed(set.Allow, host) || mac != "" && siteAllowed(set.DeviceAllow[mac], host)
 	}
 	risks.dga = eng.DGA
+	risks.malware = ja4.malware
 	var btErr string
 	var steer6Err string // the last IPv6 steering check error logged
 	if *networkMode == "off" {
@@ -1360,7 +1385,7 @@ func run(args []string) error {
 					Target: true, Block: true, Rule: cut.Info.Rule, User: cut.Info.User, Group: cut.Group,
 				}
 				d.MAC, _ = net.ParseMAC(cut.Info.MAC)
-				d.Label = curLabels.Load().Lookup(d.JA4)
+				d.Label = labelFor(d.JA4)
 				d.Allowance, _ = curPol.Load().Allowance(cut.Group)
 				log.Print(formatDecision(d))
 				if sink.enabled() {
