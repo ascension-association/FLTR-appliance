@@ -41,6 +41,7 @@ import (
 	"github.com/ascension-association/FLTR-appliance/internal/history"
 	"github.com/ascension-association/FLTR-appliance/internal/policy"
 	"github.com/ascension-association/FLTR-appliance/internal/quota"
+	"github.com/ascension-association/FLTR-appliance/internal/remote"
 	"github.com/ascension-association/FLTR-appliance/internal/settings"
 	"github.com/ascension-association/FLTR-appliance/internal/speedtest"
 )
@@ -176,7 +177,10 @@ const activeWindow = 15 * time.Minute
 
 // Config configures a Server.
 type Config struct {
-	Credentials  *Credentials
+	Credentials *Credentials
+	// Remote is the libp2p host phones reach the API through away from
+	// home (nil: remote access is off).
+	Remote       *remote.Host
 	SettingsPath string
 	Tracker      *quota.Tracker
 	// Policy returns the policy in effect.
@@ -284,6 +288,10 @@ type Config struct {
 type Server struct {
 	cfg     Config
 	handler http.Handler
+	// remoteHandler serves phones away from home; phones are those that
+	// may (see remote.go).
+	remoteHandler http.Handler
+	phones        *phoneStore
 
 	mu sync.Mutex // serializes changes to settings and the tracker
 
@@ -407,13 +415,23 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("PUT /api/v1/allowlist/{domain}", s.putAllowed)
 	mux.HandleFunc("DELETE /api/v1/allowlist/{domain}", s.deleteAllowed)
 	mux.HandleFunc("POST /api/v1/reset", s.postReset)
+	mux.HandleFunc("GET /api/v1/remote", s.getRemote)
+	mux.HandleFunc("PUT /api/v1/remote/phones/{peer_id}", s.putRemotePhone)
+	mux.HandleFunc("DELETE /api/v1/remote/phones/{peer_id}", s.deleteRemotePhone)
 	s.pairOpen.Store(cfg.Credentials.PairOpen())
 	s.pairStart = cfg.Credentials.pairWindowStart()
 	root := http.NewServeMux()
 	root.HandleFunc("GET /api/v1/pair", s.pairGet)
 	root.HandleFunc("POST /api/v1/pair", s.pairPost)
-	root.Handle("/", s.auth(mux))
+	authed := s.auth(mux)
+	root.Handle("/", authed)
 	s.handler = s.homeOnly(root)
+	s.remoteHandler = s.remoteOnly(authed)
+	if cfg.Credentials != nil {
+		s.phones = newPhoneStore(cfg.Credentials.Dir, cfg.Credentials.Token)
+	} else {
+		s.phones = newPhoneStore("", "")
+	}
 	return s
 }
 
@@ -505,16 +523,7 @@ func (s *Server) Listen(addrs []string) error {
 		lns = append(lns, homeListener{ln, s.cfg.Home})
 	}
 	for _, ln := range lns {
-		hs := &http.Server{
-			Handler:           s.handler,
-			TLSConfig:         &tls.Config{Certificates: []tls.Certificate{s.cfg.Credentials.Cert}, MinVersion: tls.VersionTLS12},
-			ReadHeaderTimeout: 10 * time.Second,
-			ReadTimeout:       30 * time.Second,
-			WriteTimeout:      30 * time.Second,
-			IdleTimeout:       2 * time.Minute,
-			MaxHeaderBytes:    16 << 10,
-			ErrorLog:          log.New(io.Discard, "", 0), // TLS handshake noise from scanners
-		}
+		hs := s.newHTTPServer(s.handler)
 		s.servers = append(s.servers, hs)
 		go func() {
 			if err := hs.ServeTLS(ln, "", ""); !errors.Is(err, http.ErrServerClosed) {
@@ -523,6 +532,20 @@ func (s *Server) Listen(addrs []string) error {
 		}()
 	}
 	return nil
+}
+
+// newHTTPServer is the API's HTTPS server for h.
+func (s *Server) newHTTPServer(h http.Handler) *http.Server {
+	return &http.Server{
+		Handler:           h,
+		TLSConfig:         &tls.Config{Certificates: []tls.Certificate{s.cfg.Credentials.Cert}, MinVersion: tls.VersionTLS12},
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    16 << 10,
+		ErrorLog:          log.New(io.Discard, "", 0), // TLS handshake noise from scanners
+	}
 }
 
 // Close stops the servers.
@@ -1466,6 +1489,9 @@ func (s *Server) audit(r *http.Request, change, host, detail string) {
 				}
 			}
 		}
+	}
+	if p := remotePeer(r); p != "" {
+		detail += " (away from home)"
 	}
 	log.Printf("app API: %s from %s: %s", change, client, detail)
 	if s.cfg.Audit == nil {

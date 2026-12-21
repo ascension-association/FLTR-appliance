@@ -59,10 +59,12 @@ import (
 	"github.com/ascension-association/FLTR-appliance/internal/network"
 	"github.com/ascension-association/FLTR-appliance/internal/policy"
 	"github.com/ascension-association/FLTR-appliance/internal/quota"
+	"github.com/ascension-association/FLTR-appliance/internal/remote"
 	"github.com/ascension-association/FLTR-appliance/internal/reset"
 	"github.com/ascension-association/FLTR-appliance/internal/settings"
 	"github.com/ascension-association/FLTR-appliance/internal/speedtest"
 	"github.com/ascension-association/FLTR-appliance/internal/v6watch"
+	"github.com/ascension-association/FLTR-appliance/p2p"
 )
 
 // listFlag collects repeated flag values; comma-separated values are split.
@@ -354,6 +356,9 @@ func run(args []string) error {
 		networkMode  = fs.String("network", "auto", "run network protection (ARP steering, safe-search DNS): auto (only on a one-interface appliance next to the router), on or off")
 		networkArgs  = fs.String("network-args", "", "options for network protection, space-separated, e.g. \"-targets=192.168.1.50,192.168.1.51 -ech\"")
 		readyFile    = fs.String("ready-file", defaultReadyFile, "file written once filtering has started, which fltr health checks")
+		remoteOn     = fs.Bool("remote", true, "let phones that turn on remote access in the app reach the app API away from home, through FLTR's relays; the appliance connects to the relays only while a phone has it on")
+		remoteRelays = fs.String("remote-relays", p2p.Relays, "relays for remote access: a /dnsaddr/ name or relay addresses ending in /p2p/<peer ID>, comma-separated")
+		remotePort   = fs.Int("remote-port", 0, "UDP and TCP port for remote access (0: any free port)")
 		unpair       = fs.String("unpair", "", "unpair every app once per distinct value (e.g. a date) by replacing the API token; later starts with the same value keep the token")
 		pageAddr     = fs.String("page", ":80", `address for FLTR's page for everyone on the home network (with the app API), or "" for none`)
 		pageTLS      = fs.String("page-tls", ":443", `address for FLTR's page over HTTPS, once it has the certificate for my.fltr.us (-page-cert), or "" for none`)
@@ -895,7 +900,21 @@ func run(args []string) error {
 	}
 	if creds != nil {
 		name, _ := os.Hostname()
+		var rh *remote.Host
+		if *remoteOn {
+			if rh, err = remote.New(remote.Config{
+				KeyPath: filepath.Join(*apiDir, "remote.key"),
+				Relays:  strings.Split(*remoteRelays, ","),
+				Port:    *remotePort,
+			}); err != nil {
+				log.Printf("remote access: %v (off)", err)
+				rh = nil
+			} else {
+				defer rh.Close()
+			}
+		}
 		apiSrv = api.New(api.Config{
+			Remote: rh,
 			Threat: api.ThreatHooks{
 				Kept:    scan.heldDevices,
 				Release: scan.release,
@@ -1130,6 +1149,7 @@ func run(args []string) error {
 		}
 		defer apiSrv.Close()
 		log.Printf("app API listening on %s (settings in %s)", apiAddrs.String(), *apiDir)
+		apiSrv.ListenRemote()
 		if *pageAddr != "" {
 			if err := apiSrv.ListenPage(*pageAddr); err != nil {
 				return err

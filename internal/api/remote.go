@@ -1,0 +1,278 @@
+package api
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/libp2p/go-libp2p/core/peer"
+
+	"github.com/ascension-association/FLTR-appliance/internal/atomicfile"
+	"github.com/ascension-association/FLTR-appliance/p2p"
+)
+
+// Remote access (FLTR 0.5.0): a phone registered on the home network (PUT
+// /remote/phones/{peer_id}) reaches the API away from home over libp2p,
+// through FLTR's relays (see internal/remote). Its requests carry the same
+// token, over the same pinned TLS, and may do what the app does at home,
+// except pairing and adding phones.
+
+// ChangeRemotePhone is the activity log's change kind for adding or
+// removing a phone's remote access.
+const ChangeRemotePhone = "remote_phone"
+
+// maxRemotePhones bounds the phones with remote access.
+const maxRemotePhones = 16
+
+// RemotePhone is a phone that may reach the API away from home.
+type RemotePhone struct {
+	PeerID string    `json:"peer_id"`
+	Name   string    `json:"name,omitempty"`
+	Added  time.Time `json:"added"`
+	// Connected: reaching the appliance now (GET /remote only).
+	Connected bool `json:"connected,omitempty"`
+}
+
+// phoneStore keeps the phones in remote.json in the API directory, with a
+// hash of the token they were added under: a new token (-unpair) drops
+// them, as it does every paired app.
+type phoneStore struct {
+	path, tokenHash string
+
+	mu     sync.Mutex
+	phones []RemotePhone
+}
+
+type phoneFile struct {
+	TokenHash string        `json:"token_hash"`
+	Phones    []RemotePhone `json:"phones"`
+}
+
+func newPhoneStore(dir, token string) *phoneStore {
+	sum := sha256.Sum256([]byte(token))
+	st := &phoneStore{tokenHash: hex.EncodeToString(sum[:])}
+	if dir == "" {
+		return st
+	}
+	st.path = filepath.Join(dir, "remote.json")
+	b, err := os.ReadFile(st.path)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			log.Printf("api: reading %s: %v", st.path, err)
+		}
+		return st
+	}
+	var f phoneFile
+	if err := json.Unmarshal(b, &f); err != nil {
+		log.Printf("api: reading %s: %v", st.path, err)
+		return st
+	}
+	if f.TokenHash != st.tokenHash {
+		log.Printf("api: the token changed, so no phone has remote access until it's turned on again")
+		st.saveLocked()
+		return st
+	}
+	st.phones = f.Phones
+	return st
+}
+
+func (st *phoneStore) saveLocked() {
+	if st.path == "" {
+		return
+	}
+	b, _ := json.Marshal(phoneFile{TokenHash: st.tokenHash, Phones: st.phones})
+	if err := atomicfile.Write(st.path, b, 0o600); err != nil {
+		log.Printf("api: saving %s: %v", st.path, err)
+	}
+}
+
+func (st *phoneStore) list() []RemotePhone {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return slices.Clone(st.phones)
+}
+
+func (st *phoneStore) ids() []peer.ID {
+	var out []peer.ID
+	for _, p := range st.list() {
+		if id, err := peer.Decode(p.PeerID); err == nil {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+type remoteKey struct{}
+
+// remotePeer is the phone that sent r away from home, or "" for a request
+// on the home network.
+func remotePeer(r *http.Request) peer.ID {
+	id, _ := r.Context().Value(remoteKey{}).(peer.ID)
+	return id
+}
+
+// ListenRemote serves the API to registered phones' streams, if remote
+// access is set up (Config.Remote), and tells the host which phones may
+// connect.
+func (s *Server) ListenRemote() {
+	if s.cfg.Remote == nil {
+		return
+	}
+	hs := s.newHTTPServer(s.remoteHandler)
+	hs.ConnContext = func(ctx context.Context, c net.Conn) context.Context {
+		id, _ := peer.Decode(c.RemoteAddr().String())
+		return context.WithValue(ctx, remoteKey{}, id)
+	}
+	s.servers = append(s.servers, hs)
+	ln := s.cfg.Remote.Listener()
+	go func() {
+		if err := hs.ServeTLS(ln, "", ""); !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
+			log.Printf("api remote: %v", err)
+		}
+	}()
+	s.cfg.Remote.SetPhones(s.phones.ids())
+}
+
+// remoteOnly serves requests from phones away from home: never pairing.
+func (s *Server) remoteOnly(authed http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if remotePeer(r) == "" {
+			writeError(w, http.StatusForbidden, "not a registered phone")
+			return
+		}
+		if r.URL.Path == "/api/v1/pair" {
+			writeError(w, http.StatusForbidden, "pair on the home network")
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		w.Header().Set("Cache-Control", "no-store")
+		authed.ServeHTTP(w, r)
+	})
+}
+
+// getRemote is GET /remote: whether this appliance offers remote access,
+// its peer ID (what phones dial), the relays it's reachable through, and
+// the phones that have it on.
+func (s *Server) getRemote(w http.ResponseWriter, r *http.Request) {
+	out := struct {
+		Available bool          `json:"available"`
+		PeerID    string        `json:"peer_id,omitempty"`
+		Relays    string        `json:"relays,omitempty"`
+		On        bool          `json:"on"`
+		Reserved  int           `json:"reserved"`
+		RelayN    int           `json:"relay_count"`
+		Phones    []RemotePhone `json:"phones"`
+		Away      bool          `json:"away"`
+	}{Phones: []RemotePhone{}, Away: remotePeer(r) != ""}
+	if s.cfg.Remote != nil {
+		st := s.cfg.Remote.Status()
+		out.Available, out.PeerID, out.Relays = true, s.cfg.Remote.ID().String(), p2p.Relays
+		out.On, out.Reserved, out.RelayN = st.On, st.Reserved, st.Relays
+		for _, p := range s.phones.list() {
+			id, _ := peer.Decode(p.PeerID)
+			p.Connected = slices.Contains(st.Connected, id)
+			out.Phones = append(out.Phones, p)
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// putRemotePhone is PUT /remote/phones/{peer_id}, {"name": "..."}
+// (optional): the phone with this libp2p peer ID may reach the API away
+// from home. Only on the home network.
+func (s *Server) putRemotePhone(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Remote == nil {
+		writeError(w, http.StatusNotFound, "remote access isn't available on this appliance")
+		return
+	}
+	if remotePeer(r) != "" {
+		writeError(w, http.StatusForbidden, "turn remote access on for a phone on the home network")
+		return
+	}
+	id, err := peer.Decode(r.PathValue("peer_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "not a libp2p peer ID")
+		return
+	}
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := decode(r, &body); err != nil && !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if len(body.Name) > 64 {
+		writeError(w, http.StatusBadRequest, "name too long (at most 64 bytes)")
+		return
+	}
+	st := s.phones
+	st.mu.Lock()
+	i := slices.IndexFunc(st.phones, func(p RemotePhone) bool { return p.PeerID == id.String() })
+	switch {
+	case i >= 0:
+		st.phones[i].Name = body.Name
+	case len(st.phones) >= maxRemotePhones:
+		st.mu.Unlock()
+		writeError(w, http.StatusConflict, "too many phones have remote access; turn it off on one first")
+		return
+	default:
+		st.phones = append(st.phones, RemotePhone{PeerID: id.String(), Name: body.Name, Added: s.cfg.Now().UTC()})
+	}
+	st.saveLocked()
+	st.mu.Unlock()
+	s.cfg.Remote.SetPhones(st.ids())
+	if i < 0 {
+		s.audit(r, ChangeRemotePhone, "", "turned on remote access for "+phoneLabel(body.Name, id))
+	}
+	s.getRemote(w, r)
+}
+
+// deleteRemotePhone is DELETE /remote/phones/{peer_id}: that phone no
+// longer reaches the API away from home, and is cut off at once.
+func (s *Server) deleteRemotePhone(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Remote == nil {
+		writeError(w, http.StatusNotFound, "remote access isn't available on this appliance")
+		return
+	}
+	id, err := peer.Decode(r.PathValue("peer_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "not a libp2p peer ID")
+		return
+	}
+	st := s.phones
+	st.mu.Lock()
+	i := slices.IndexFunc(st.phones, func(p RemotePhone) bool { return p.PeerID == id.String() })
+	var name string
+	if i >= 0 {
+		name = st.phones[i].Name
+		st.phones = slices.Delete(st.phones, i, i+1)
+		st.saveLocked()
+	}
+	st.mu.Unlock()
+	if i < 0 {
+		writeError(w, http.StatusNotFound, "that phone doesn't have remote access")
+		return
+	}
+	s.cfg.Remote.SetPhones(st.ids())
+	s.audit(r, ChangeRemotePhone, "", "turned off remote access for "+phoneLabel(name, id))
+	s.getRemote(w, r)
+}
+
+func phoneLabel(name string, id peer.ID) string {
+	if name != "" {
+		return name
+	}
+	s := id.String()
+	return "a phone (…" + s[max(0, len(s)-8):] + ")"
+}

@@ -34,7 +34,7 @@ private too (e.g. 192.168.0.x), and its devices are outside the home.
 The app should say "connect to your home Wi-Fi" when it can't reach the
 router or gets a 403.
 
-Remote access (e.g. through a VPN) is planned for a later version.
+From FLTR 0.5.0, a phone can also reach the API away from home: see [Remote access](#remote-access).
 
 ## Pairing
 
@@ -1140,6 +1140,50 @@ typed, and `latest`, the latest `end` allowed) or `parent` (a paired
 phone). `PUT /sessions/{id}` with `{"until": "..."}` changes a guest's
 end, up to `latest`. `DELETE /sessions/{id}` signs it out: with sign-in
 on, its devices are held again.
+
+## Remote access
+
+From FLTR 0.5.0, a phone that turns remote access on (on the home network) reaches the API from anywhere, over [libp2p](https://libp2p.io). The appliance holds a reservation on every relay FLTR runs, listed in the TXT records of `_dnsaddr.relay.fltr.us`, so a phone reaches it through any of them however the home's router is set up; hole punching then often connects the two directly. The appliance connects to the relays only while at least one phone has remote access on, so a family that never turns it on sends nothing to FLTR's relays.
+
+The app opens a libp2p stream to the appliance's peer ID with protocol `/fltr/api/1.0.0`, and runs its usual TLS connection to the API inside it: the same certificate pin, the same token, the same endpoints. The relays see only that TLS connection, wrapped again in libp2p's own TLS 1.3. A relayed connection lasts at most 10 minutes and carries at most 1 MiB; the app dials again after that, and once hole punching connects the phone directly, these limits don't apply.
+
+Away from home, everything works as at home except pairing (`/pair` answers 403) and turning remote access on for a phone. Only phones whose peer IDs are registered may open streams: a connection from any other peer is closed. Changes made away from home are logged with "(away from home)" after their detail. A new token (`-unpair`) or a factory reset turns remote access off for every phone.
+
+```
+-remote=true                       # default; false turns remote access off
+-remote-relays=/dnsaddr/relay.fltr.us  # default; or relay addresses ending in /p2p/<peer ID>, comma-separated
+-remote-port=0                     # default: any free UDP and TCP port
+```
+
+The appliance's libp2p identity key is `remote.key` in `-api-dir`, and the phones are in `remote.json`.
+
+### `GET /api/v1/remote`
+
+```json
+{
+  "available": true,
+  "peer_id": "12D3KooW…",
+  "relays": "/dnsaddr/relay.fltr.us",
+  "on": true,
+  "reserved": 2,
+  "relay_count": 2,
+  "phones": [
+    {
+      "peer_id": "12D3KooW…",
+      "name": "Pixel 9",
+      "added": "2026-12-21T18:00:00Z",
+      "connected": true
+    }
+  ],
+  "away": false
+}
+```
+
+`available` is false on an appliance started with `-remote=false`. `peer_id` is what the app dials, and `relays` where to find the relays. `on` is true while a phone has remote access on; `reserved` is how many of the `relay_count` relays hold a reservation for the appliance (both 0 while it starts). `connected` marks phones reaching the appliance now, and `away` is true when this request came over remote access.
+
+### `PUT /api/v1/remote/phones/{peer_id}` and `DELETE`
+
+`PUT` turns remote access on for the phone with this libp2p peer ID (the app makes its own key), with an optional body `{"name": "Pixel 9"}` (at most 64 bytes). It works only on the home network (403 away from home). At most 16 phones (409). `DELETE` turns it off, and cuts that phone off at once; it works away from home too. Both answer as `GET /remote`, and are logged as a change (`change` `remote_phone`).
 
 ## Polling
 
