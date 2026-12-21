@@ -43,24 +43,30 @@ func TestThreatAlertsAPI(t *testing.T) {
 		ExpectRisk: func(mac, risk string, sites []string) {
 			expected = append(expected, mac+" "+risk+" "+strings.Join(sites, ","))
 		},
-		FlowRisks: func() any { return []map[string]any{{"risk": "clear_text_password", "count": 2}} },
+		FlowRisks:       func() any { return []map[string]any{{"risk": "clear_text_password", "count": 2}} },
+		UploadBaselines: func() map[string]int64 { return map[string]int64{plug: 2_000_000} },
 	}
 	mac, _ := net.ParseMAC(plug)
 	f.srv.Seen(netip.MustParseAddr("192.168.1.20"), mac, "", "", "", f.now)
 	var ds []Device
 	f.do("GET", "/api/v1/devices", "", &ds)
-	if len(ds) != 1 || ds[0].KeptSince == nil || !ds[0].KeptSince.Equal(f.now.Add(-time.Hour)) {
+	if len(ds) != 1 || ds[0].KeptSince == nil || !ds[0].KeptSince.Equal(f.now.Add(-time.Hour)) ||
+		ds[0].UploadBaseline == nil || *ds[0].UploadBaseline != 2_000_000 {
 		t.Fatalf("devices = %+v", ds)
 	}
 	if code := f.do("PUT", "/api/v1/devices/AA-BB-CC-DD-EE-20/expected", `{"kind": "many_addresses"}`, nil); code != http.StatusOK ||
 		len(expected) != 1 || expected[0] != plug+" many_addresses" {
 		t.Errorf("expected: %d %v", code, expected)
 	}
-	if code := f.do("PUT", "/api/v1/devices/"+plug+"/expected", `{"kind": "large_upload"}`, nil); code != http.StatusBadRequest {
+	if code := f.do("PUT", "/api/v1/devices/"+plug+"/expected", `{"kind": "large_upload"}`, nil); code != http.StatusOK ||
+		len(expected) != 2 || expected[1] != plug+" large_upload" {
+		t.Errorf("large_upload expected: %d %v", code, expected)
+	}
+	if code := f.do("PUT", "/api/v1/devices/"+plug+"/expected", `{"kind": "big_download"}`, nil); code != http.StatusBadRequest {
 		t.Errorf("unknown kind: %d", code)
 	}
 	if code := f.do("PUT", "/api/v1/devices/"+plug+"/expected", `{"kind": "risky_connection", "risk": "clear_text_password", "sites": ["cam.example", " "]}`, nil); code != http.StatusOK ||
-		len(expected) != 2 || expected[1] != plug+" clear_text_password cam.example" {
+		len(expected) != 3 || expected[2] != plug+" clear_text_password cam.example" {
 		t.Errorf("risky_connection expected: %d %v", code, expected)
 	}
 	for _, body := range []string{
@@ -97,7 +103,7 @@ func TestThreatAlertsAPI(t *testing.T) {
 			n++
 		}
 	}
-	if n != 4 {
+	if n != 5 {
 		t.Errorf("audits = %+v", f.audits)
 	}
 }

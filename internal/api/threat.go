@@ -14,13 +14,16 @@ import (
 // Threat alerts (from FLTR 0.4.11): a device trying to reach many internet
 // addresses ("many_addresses" events). A smart home device that does is
 // kept to the addresses its lookups give it (Device.KeptSince). From
-// 0.4.12, connections with one of nDPI's flow risks ("risky_connection").
+// 0.4.12, connections with one of nDPI's flow risks ("risky_connection");
+// from 0.4.14, a smart home device sending far more than its usual hour
+// (Device.UploadBaseline) to the internet ("large_upload").
 
 // Kinds of threat alert a parent can say were expected (PUT
 // /devices/{mac}/expected).
 const (
 	KindManyAddresses   = "many_addresses"
 	KindRiskyConnection = "risky_connection"
+	KindLargeUpload     = "large_upload"
 )
 
 // Change kinds for the activity log.
@@ -46,6 +49,9 @@ type ThreatHooks struct {
 	ExpectRisk func(mac, risk string, sites []string)
 	// FlowRisks returns the flow risks seen, for GET /flow-risks.
 	FlowRisks func() any
+	// UploadBaselines returns the usual hour's upload of each smart home
+	// device that learned it, in bytes, by MAC.
+	UploadBaselines func() map[string]int64
 }
 
 // getThreatAlerts is GET /threat-alerts: {"on": bool}.
@@ -92,6 +98,7 @@ func (s *Server) putThreatAlerts(w http.ResponseWriter, r *http.Request) {
 // putExpected is PUT /devices/{mac}/expected: "That was expected".
 // {"kind": "many_addresses"}: the device's alerts of that kind stop for 7
 // days, and a kept device may reach any address again. {"kind":
+// "large_upload"}: the device's latest unusual hour becomes its usual one. {"kind":
 // "risky_connection", "risk": ..., "sites": [...]}: that risk never alerts
 // again for those sites on the device.
 func (s *Server) putExpected(w http.ResponseWriter, r *http.Request) {
@@ -105,7 +112,7 @@ func (s *Server) putExpected(w http.ResponseWriter, r *http.Request) {
 		Risk  string   `json:"risk"`
 		Sites []string `json:"sites"`
 	}
-	const want = `want {"kind": "many_addresses"} or {"kind": "risky_connection", "risk": ..., "sites": [...]}`
+	const want = `want {"kind": "many_addresses"}, {"kind": "large_upload"} or {"kind": "risky_connection", "risk": ..., "sites": [...]}`
 	if err := decode(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, want)
 		return
@@ -116,6 +123,12 @@ func (s *Server) putExpected(w http.ResponseWriter, r *http.Request) {
 			s.cfg.Threat.Expect(mac, body.Kind)
 		}
 		s.audit(r, ChangeAlertExpected, "", "said "+s.deviceWho(mac)+" reaching many addresses was expected; no such alerts for it for 7 days")
+		writeJSON(w, http.StatusOK, map[string]string{"mac": mac, "kind": body.Kind})
+	case KindLargeUpload:
+		if s.cfg.Threat.Expect != nil {
+			s.cfg.Threat.Expect(mac, body.Kind)
+		}
+		s.audit(r, ChangeAlertExpected, "", "said "+s.deviceWho(mac)+" sending more than usual was expected; FLTR takes that much as usual for it now")
 		writeJSON(w, http.StatusOK, map[string]string{"mac": mac, "kind": body.Kind})
 	case KindRiskyConnection:
 		sites := slices.DeleteFunc(slices.Clone(body.Sites), func(s string) bool { return strings.TrimSpace(s) == "" })
@@ -176,16 +189,20 @@ func (s *Server) deleteKept(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"mac": mac, "kept": false})
 }
 
-// keptInfo sets d.KeptSince.
+// keptInfo sets d.KeptSince and d.UploadBaseline.
 func (s *Server) keptInfo(d *Device) {
-	if s.cfg.Threat.Kept == nil {
-		return
-	}
 	mac, err := policy.Normalize("mac", d.MAC)
 	if err != nil {
 		return
 	}
-	if since, ok := s.cfg.Threat.Kept()[mac]; ok {
-		d.KeptSince = &since
+	if s.cfg.Threat.Kept != nil {
+		if since, ok := s.cfg.Threat.Kept()[mac]; ok {
+			d.KeptSince = &since
+		}
+	}
+	if s.cfg.Threat.UploadBaselines != nil {
+		if n, ok := s.cfg.Threat.UploadBaselines()[mac]; ok {
+			d.UploadBaseline = &n
+		}
 	}
 }

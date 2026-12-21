@@ -161,6 +161,13 @@ type Event struct {
 	// Software: for risks "known_malware" and "testing_tool" (FLTR
 	// 0.4.13), what the device's JA4 fingerprint is listed as.
 	Software []string `json:"software,omitempty"`
+	// For kind "large_upload" (FLTR 0.4.14), one event per device per day:
+	// Device and MAC as above, what it sent to the internet in its unusual
+	// hours that day (Bytes, over Minutes: 60 per hour), its usual hour
+	// (UsualBytes), and the sites most of it went to (up to three).
+	Bytes      int64    `json:"bytes,omitempty"`
+	UsualBytes int64    `json:"usual_bytes,omitempty"`
+	Servers    []string `json:"servers,omitempty"`
 }
 
 // activeWindow is how recent a device's traffic must be to count in
@@ -1062,6 +1069,10 @@ type Device struct {
 	// since then, after it tried to reach many internet addresses (FLTR
 	// 0.4.11; DELETE /devices/{mac}/kept lets it go).
 	KeptSince *time.Time `json:"kept_since,omitempty"`
+	// UploadBaseline: a smart home device's usual hour of sending to the
+	// internet, in bytes, once it learned it in its first week (FLTR 0.4.14);
+	// an hour far above it is a "large_upload" event.
+	UploadBaseline *int64 `json:"upload_baseline,omitempty"`
 	// AllowedSites: domains a parent allowed on this device only (PUT
 	// /devices/{mac}/allow/{domain}).
 	AllowedSites []string `json:"allowed_sites,omitempty"`

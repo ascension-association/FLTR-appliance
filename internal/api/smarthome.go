@@ -137,6 +137,18 @@ func (s *Server) SmartHome(mac string) bool {
 	return err == nil && slices.Contains(s.smartHomeSet(), m)
 }
 
+// SmartHomeMACs returns the MAC addresses of the devices a parent marked as
+// smart home gear.
+func (s *Server) SmartHomeMACs() []string {
+	var out []string
+	for _, mac := range s.smartHomeSet() {
+		if m, err := policy.Normalize("mac", mac); err == nil {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 // deviceWho names a device by MAC address for the activity log: "Thermostat
 // (aa:bb:…)", or just the address.
 func (s *Server) deviceWho(mac string) string {

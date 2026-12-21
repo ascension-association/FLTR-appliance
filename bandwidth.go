@@ -34,9 +34,13 @@ type bandwidth struct {
 	activeBytes uint64
 	every       time.Duration
 
+	// upload, if set, takes what each device sent to each site since the
+	// last tick (see upload.go).
+	upload func(map[uploadKey]int64, time.Time)
+
 	mu      sync.Mutex
 	started bool
-	counted map[connKey]uint64     // bytes already credited, per connection
+	counted map[connKey][2]uint64  // bytes already credited, per connection: sent, received
 	hosts   map[engine.Tuple]named // the name and app FLTR saw for a connection
 	last    time.Time              // the last tick
 	// answers are the names each device's lookups gave each address (see
@@ -64,7 +68,7 @@ func newBandwidth(h *history.Hourly, home func(netip.Addr) bool, whose func(neti
 	return &bandwidth{
 		hourly: h, home: home, whose: whose, dump: conntrack.Dump,
 		activeBytes: 64 << 10, every: time.Minute,
-		counted: map[connKey]uint64{}, hosts: map[engine.Tuple]named{},
+		counted: map[connKey][2]uint64{}, hosts: map[engine.Tuple]named{},
 		answers: map[[2]netip.Addr]named{},
 	}
 }
@@ -145,9 +149,10 @@ func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
 	own := ownAddrs()
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	counted := make(map[connKey]uint64, len(conns))
+	counted := make(map[connKey][2]uint64, len(conns))
 	type credit struct{ user, device, domain string }
 	sums := map[credit]int64{}
+	sent := map[uploadKey]int64{}
 	awake := map[[2]string]int64{} // bytes not with background services
 	type use struct{ user, device, app string }
 	apps := map[use]uint64{}
@@ -162,16 +167,17 @@ func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
 		}
 		t := engine.Tuple{Proto: c.Proto, Client: c.Client, Server: c.Server}
 		k := connKey{c.ID, t}
-		total := c.BytesOut + c.BytesIn
-		counted[k] = total
+		cur := [2]uint64{c.BytesOut, c.BytesIn}
+		counted[k] = cur
 		prev, seen := b.counted[k]
 		if !b.started {
 			continue
 		}
-		if !seen || total < prev {
-			prev = 0 // new since the last tick (or the counter was reset)
+		if !seen || cur[0] < prev[0] || cur[1] < prev[1] {
+			prev = [2]uint64{} // new since the last tick (or the counter was reset)
 		}
-		delta := int64(total - prev)
+		up := int64(cur[0] - prev[0])
+		delta := up + int64(cur[1]-prev[1])
 		if delta <= 0 {
 			continue
 		}
@@ -213,6 +219,9 @@ func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
 			b.hosts[t] = n
 		}
 		sums[credit{w[0], w[1], domain}] += delta
+		if up > 0 {
+			sent[uploadKey{w[0], w[1], domain}] += up
+		}
 		// A connection without a name counts: nothing says it's background.
 		if name == "" || !backgroundName(name) {
 			awake[w] += delta
@@ -249,6 +258,9 @@ func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
 	}
 	for c, n := range sums {
 		b.hourly.Bytes(c.user, c.device, c.domain, n, now)
+	}
+	if b.upload != nil && b.started {
+		b.upload(sent, now)
 	}
 	return awake, nil
 }

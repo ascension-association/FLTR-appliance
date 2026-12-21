@@ -366,6 +366,7 @@ func run(args []string) error {
 		deviceInfo   = fs.Bool("device-info", true, "learn what devices are (manufacturer, model, name) from their DHCP requests, mDNS and SSDP/UPnP announcements on the home network, for the app")
 		ja4Lists     = fs.Bool("ja4-lists", true, "download JA4 fingerprint lists while running: known malware and security testing tools (r3m0s's database and FoxIO's mapping, daily) and names for ordinary software (ja4db, once)")
 		riskAlerts   = fs.Bool("risk-alerts", true, "tell the parent about connections nDPI finds risky: a known exploit pattern, a password sent without encryption, a machine-made host name (the app's threat alerts switch can also turn it off)")
+		uploadAlerts = fs.Bool("upload-alerts", true, "tell the parent when a smart home device sends far more to the internet in an hour than it learned to in its first week (the app's threat alerts switch can also turn it off)")
 		scanAlerts   = fs.Bool("scan-alerts", true, "tell the parent when a device tries to reach many internet addresses, and keep a smart home device that does to the addresses it looks up (the app's threat alerts switch can also turn it off)")
 	)
 	fs.Var(&apiAddrs, "api", "address for the app API (HTTPS), or off; connections from outside the home network are refused (repeatable; default :8443)")
@@ -848,6 +849,29 @@ func run(args []string) error {
 	}
 	risks.dga = eng.DGA
 	risks.malware = ja4.malware
+	// Smart home devices sending far more than usual (see upload.go).
+	uploadFile := ""
+	if creds != nil {
+		uploadFile = filepath.Join(*apiDir, "uploads.json")
+	}
+	uploads := newUploadWatch(prot, uploadFile)
+	uploads.loc, uploads.names = tracker.Location, scan.names
+	uploads.smart = func() []string {
+		if apiSrv == nil {
+			return nil
+		}
+		return apiSrv.SmartHomeMACs()
+	}
+	uploads.on = func() bool {
+		if !*uploadAlerts {
+			return false
+		}
+		set, err := settings.Load(c.settingsFile)
+		return err != nil || !set.ThreatAlertsOff
+	}
+	if bw != nil {
+		bw.upload = uploads.saw
+	}
 	var btErr string
 	var steer6Err string // the last IPv6 steering check error logged
 	if *networkMode == "off" {
@@ -873,12 +897,19 @@ func run(args []string) error {
 		name, _ := os.Hostname()
 		apiSrv = api.New(api.Config{
 			Threat: api.ThreatHooks{
-				Kept:       scan.heldDevices,
-				Release:    scan.release,
-				Expect:     func(mac, kind string) { scan.expect(mac, time.Now()) },
-				RiskKnown:  riskKey,
-				ExpectRisk: risks.expect,
-				FlowRisks:  func() any { return risks.tally() },
+				Kept:    scan.heldDevices,
+				Release: scan.release,
+				Expect: func(mac, kind string) {
+					if kind == api.KindLargeUpload {
+						uploads.expect(mac)
+					} else {
+						scan.expect(mac, time.Now())
+					}
+				},
+				UploadBaselines: uploads.baselines,
+				RiskKnown:       riskKey,
+				ExpectRisk:      risks.expect,
+				FlowRisks:       func() any { return risks.tally() },
 			},
 			AutoPair:     *autoPair,
 			PairWindow:   *pairWindow,
