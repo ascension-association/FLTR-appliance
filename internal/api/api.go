@@ -430,8 +430,8 @@ func New(cfg Config) *Server {
 	root.HandleFunc("POST /api/v1/pair", s.pairPost)
 	authed := s.auth(mux)
 	root.Handle("/", authed)
-	s.handler = s.homeOnly(root)
-	s.remoteHandler = s.remoteOnly(authed)
+	s.handler = gzipJSON(s.homeOnly(root))
+	s.remoteHandler = gzipJSON(s.remoteOnly(authed))
 	if cfg.Credentials != nil {
 		s.phones = newPhoneStore(cfg.Credentials.Dir, cfg.Credentials.Token)
 		s.apps = newPhoneTokens(cfg.Credentials.Dir, cfg.Credentials.Token)

@@ -132,6 +132,7 @@ from before replaces it when it starts, so apps must pair again.
 - Send `Authorization: Bearer <token>` with every request except `/pair`: the phone's own token (see [Admin phones](#admin-phones)). The appliance's token, and an invitation code, only work for `POST /phones` (401 for anything else).
 - Request and response bodies are JSON (UTF-8). Request bodies are at most
   64 KiB, and unknown fields are rejected.
+- From FLTR 0.7.0, JSON answers are gzip-compressed for clients that send `Accept-Encoding: gzip`. Away from home this matters: FLTR's relays reset a relayed connection after 1 MiB, and a week of `GET /history` is several times that uncompressed.
 - Durations are whole seconds, and times are RFC 3339.
 - Errors look like `{"error": "message"}` and use these status codes:
 
