@@ -158,6 +158,16 @@ func TestRemoteAccess(t *testing.T) {
 		t.Errorf("away PUT phone = %v %v", resp.StatusCode, err)
 	}
 
+	// Another paired phone's token doesn't work over this phone's connection.
+	_, other, _ := f.srv.apps.add("Dad's phone", f.now)
+	if resp, err := get(c, "/api/v1/status", other); err != nil || resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("away with another phone's token = %v %v", resp.StatusCode, err)
+	}
+	// Nor does the appliance's own token, which only pairs at home.
+	if resp, err := get(c, "/api/v1/status", f.setup); err != nil || resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("away with the appliance's token = %v %v", resp.StatusCode, err)
+	}
+
 	// A phone that isn't registered gets nowhere, even with the token.
 	if _, err := get(awayClient(stranger, relays, rh.ID(), f.srv.cfg.Credentials.Pin), "/api/v1/status", f.token); err == nil {
 		t.Error("an unregistered phone reached the API")
@@ -173,10 +183,18 @@ func TestRemoteAccess(t *testing.T) {
 
 	// A new token (-unpair) drops the phones.
 	f.do("PUT", "/api/v1/remote/phones/"+phone.ID().String(), "", nil)
-	if got := newPhoneStore(filepath.Join(f.dir, "api"), f.token).list(); len(got) != 1 {
+	if got := newPhoneStore(filepath.Join(f.dir, "api"), f.setup).list(); len(got) != 1 {
 		t.Errorf("phones kept = %+v", got)
 	}
 	if got := newPhoneStore(filepath.Join(f.dir, "api"), "another token").list(); len(got) != 0 {
 		t.Errorf("phones kept after a new token = %+v", got)
+	}
+
+	// Removing the paired phone turns its remote access off too.
+	if code := f.do("DELETE", "/api/v1/phones/"+f.phoneID, "", nil); code != http.StatusOK {
+		t.Fatalf("DELETE /phones = %d", code)
+	}
+	if got := f.srv.phones.list(); len(got) != 0 {
+		t.Errorf("remote access kept after removing the phone: %+v", got)
 	}
 }

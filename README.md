@@ -432,7 +432,7 @@ QR code out of the log after pairing, set `FLTR_ARGS=-log-pairing=never`.
 Setting up doesn't need the log at all: until an app has paired, the app's **Find my FLTR appliance** button finds FLTR on the home Wi-Fi and pairs without the QR code. After the first app pairs (either way), this stops, and only a new token (from `-unpair` or a [factory reset](#factory-reset)) opens it again. During setup, any device on the home network could pair first. If that worries you, set `-auto-pair=false`.
 
 If no app pairs within 72 hours of setup, this closes too (`-auto-pair-window`), so an appliance plugged in only for network protection doesn't stay open for the first device on the home network to take over months later. The 72 hours start when the appliance's clock is set, and a restart doesn't reset them. After that, pair with the QR code, or factory-reset the appliance for a fresh 72 hours. The app says so when it finds an appliance that has closed.
-Other phones pair with the QR code: from the log, or from an app that's already paired (Settings → Pairing → **Pair another admin phone**, FLTR app 0.3.20 and later).
+Other phones pair with the QR code: from the log, or from an app that's already paired (Settings → Pairing → **Pair another admin phone**, FLTR app 0.3.20 and later). From FLTR 0.6.0, each phone gets a token of its own when it pairs, and a QR code shown by another phone pairs one phone within 10 minutes. A parent can remove one phone in the app (Settings → **Admin phones**), which cuts it off at home and away, without unpairing the others (see [Admin phones](docs/API.md#admin-phones)).
 
 To unpair every app, replace the token with `-unpair`. It takes any value,
 such as the date, and acts once per value, so it can stay set:
@@ -444,7 +444,7 @@ ramekin device set fltr --env 'FLTR_ARGS=-unpair=2026-11-12' --apply
 The certificate and its pin stay the same, so apps pair again by scanning the
 new QR code.
 
-The API listens on the home network only. From FLTR 0.5.0, a phone that turns on remote access in the app also reaches it away from home, through FLTR's relays over libp2p, with the same token and pinned TLS (see [Remote access](docs/API.md#remote-access)); the appliance connects to the relays only while a phone has it on.
+The API listens on the home network only. From FLTR 0.5.0, a phone that turns on remote access in the app also reaches it away from home, through FLTR's relays over libp2p, with the phone's own token and pinned TLS (see [Remote access](docs/API.md#remote-access)); the appliance connects to the relays only while a phone has it on.
 FLTR closes connections from outside the subnets of its non-uplink
 interfaces before TLS. That includes the network of an ISP router in front
 of it, even though that network is private too. Without the token, nobody on

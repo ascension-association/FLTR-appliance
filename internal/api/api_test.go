@@ -37,7 +37,10 @@ ip  192.168.1.0/24
 type fixture struct {
 	t     *testing.T
 	srv   *Server
-	token string
+	token string // a paired phone's
+	// setup is the appliance's token, which only pairs a phone.
+	setup   string
+	phoneID string // the paired phone whose token is token
 	dir   string
 	now   time.Time
 	// protocols is the list SetProtocols last put into effect.
@@ -112,15 +115,26 @@ func newFixture(t *testing.T) *fixture {
 			return nil
 		},
 	})
+	ph, tok, err := f.srv.apps.add("Test phone", f.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.token, f.setup, f.phoneID = tok, creds.Token, ph.ID
 	return f
 }
 
-// do sends a request with the token and decodes the JSON response into out.
+// do sends a request with the phone's token and decodes the JSON response into out.
 func (f *fixture) do(method, path, body string, out any) int {
+	f.t.Helper()
+	return f.doAs(f.token, method, path, body, out)
+}
+
+// doAs is do with another token.
+func (f *fixture) doAs(token, method, path, body string, out any) int {
 	f.t.Helper()
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	r.RemoteAddr = "192.168.1.50:40000"
-	r.Header.Set("Authorization", "Bearer "+f.token)
+	r.Header.Set("Authorization", "Bearer "+token)
 	w := httptest.NewRecorder()
 	f.srv.Handler().ServeHTTP(w, r)
 	if out != nil && w.Code < 300 {
@@ -675,8 +689,8 @@ func TestAutoPairWindow(t *testing.T) {
 	}
 
 	// The QR code still works, and once an app has paired, it's "paired", not "expired".
-	if code := f.do("GET", "/api/v1/status", "", nil); code != http.StatusOK {
-		t.Fatalf("status with the token after the window: %d", code)
+	if code := f.doAs(f.setup, "POST", "/api/v1/phones", "", nil); code != http.StatusCreated {
+		t.Fatalf("pairing with the token after the window: %d", code)
 	}
 	srv = f.windowServer(&now)
 	if f.pair(srv, "GET", home, &info); info.Open || info.Expired {
@@ -726,7 +740,7 @@ func TestAutoPair(t *testing.T) {
 		t.Fatalf("POST /pair from outside: %d, want 403", code)
 	}
 	var got struct{ Token string }
-	if code := f.pair(f.srv, "POST", home, &got); code != http.StatusOK || got.Token != f.token {
+	if code := f.pair(f.srv, "POST", home, &got); code != http.StatusOK || got.Token != f.setup {
 		t.Fatalf("POST /pair = %d, token %q, want the token", code, got.Token)
 	}
 	if code := f.pair(f.srv, "POST", "192.168.1.71:1234", &got); code != http.StatusConflict {
@@ -752,8 +766,8 @@ func TestAutoPair(t *testing.T) {
 
 func TestAutoPairClosedByQRCode(t *testing.T) {
 	f := newFixture(t)
-	if code := f.do("GET", "/api/v1/status", "", nil); code != http.StatusOK {
-		t.Fatalf("status: %d", code)
+	if code := f.doAs(f.setup, "POST", "/api/v1/phones", "", nil); code != http.StatusCreated {
+		t.Fatalf("pairing: %d", code)
 	}
 	if code := f.pair(f.srv, "POST", "192.168.1.70:1234", nil); code != http.StatusConflict {
 		t.Fatalf("POST /pair after an app used the token: %d, want 409", code)

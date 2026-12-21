@@ -63,14 +63,13 @@ The QR code holds a URI:
 fltr://pair?url=https%3A%2F%2F192.168.1.1%3A8443&token=<64 hex chars>&pin=sha256%2F<base64>
 ```
 
-| Parameter | Meaning                                                                    |
-| --------- | -------------------------------------------------------------------------- |
-| `url`     | Base URL of the API, no trailing slash                                     |
-| `token`   | Bearer token for every request                                             |
-| `pin`     | SHA-256 of the certificate's public key (SPKI), base64, prefixed `sha256/` |
+| Parameter | Meaning                                                                        |
+| --------- | ------------------------------------------------------------------------------ |
+| `url`     | Base URL of the API, no trailing slash                                         |
+| `token`   | The appliance's token, which pairs a phone (see [Admin phones](#admin-phones)) |
+| `pin`     | SHA-256 of the certificate's public key (SPKI), base64, prefixed `sha256/`     |
 
-The app should store the token in encrypted storage (e.g. Android Keystore
-and EncryptedSharedPreferences).
+From FLTR 0.6.0, this token only pairs a phone: the app trades it for a token of its own with `POST /api/v1/phones` (see [Admin phones](#admin-phones)), and uses that one from then on. The app should store its token in encrypted storage (e.g. Android Keystore and EncryptedSharedPreferences), and needn't keep the appliance's.
 
 To unpair every app, start FLTR with `-unpair=<value>` (for example
 `FLTR_ARGS=-unpair=2026-11-12`), which replaces the token once per distinct
@@ -130,7 +129,7 @@ from before replaces it when it starts, so apps must pair again.
 
 ## Requests
 
-- Send `Authorization: Bearer <token>` with every request except `/pair`.
+- Send `Authorization: Bearer <token>` with every request except `/pair`: the phone's own token (see [Admin phones](#admin-phones)). The appliance's token, and an invitation code, only work for `POST /phones` (401 for anything else).
 - Request and response bodies are JSON (UTF-8). Request bodies are at most
   64 KiB, and unknown fields are rejected.
 - Durations are whole seconds, and times are RFC 3339.
@@ -142,7 +141,7 @@ from before replaces it when it starts, so apps must pair again.
 | 401  | Missing or wrong token                                                                         |
 | 403  | Request from outside the home network                                                          |
 | 404  | Unknown user                                                                                   |
-| 409  | `POST /pair` after an app has paired                                                           |
+| 409  | `POST /pair` after an app has paired; `POST /phones` from a paired phone or past 16 phones     |
 | 429  | 10 failed authentications from this address within a minute; retry after `Retry-After` seconds |
 | 500  | Server-side failure, e.g. disk                                                                 |
 
@@ -1141,13 +1140,52 @@ phone). `PUT /sessions/{id}` with `{"until": "..."}` changes a guest's
 end, up to `latest`. `DELETE /sessions/{id}` signs it out: with sign-in
 on, its devices are held again.
 
+## Admin phones
+
+From FLTR 0.6.0, each paired phone has a token of its own, so one phone can be removed without unpairing the others. A phone pairs by sending `POST /api/v1/phones` on the home network with the appliance's token from the QR code (or `POST /pair`), or with an invitation code from another phone, and uses the token it gets back from then on. Apps from before 0.6.0, which send the appliance's token with every request, get 401 until they're updated and pair again. A new token (`-unpair`) or a factory reset unpairs every phone; the phones are in `phones.json` in `-api-dir`, with only a hash of each token.
+
+### `POST /api/v1/phones`
+
+With the appliance's token or an invitation code, and an optional body `{"name": "Pixel 9"}` (at most 64 bytes): pairs this phone. It answers 201:
+
+```json
+{ "id": "5a1c9e0f2b7d4e63", "name": "Pixel 9", "token": "<64 hex chars>" }
+```
+
+Only on the home network (403 away from home). A phone that's already paired gets 409, and so does a 17th phone. An invitation pairs one phone: used or expired, it's a 401. Logged as a change (`change` `phone`). Pairing with the appliance's token also closes [pairing without the QR code](#pairing-without-the-qr-code).
+
+### `GET /api/v1/phones`
+
+```json
+[
+  {
+    "id": "5a1c9e0f2b7d4e63",
+    "name": "Pixel 9",
+    "added": "2026-12-21T18:00:00Z",
+    "last_seen": "2026-12-21T19:00:00Z",
+    "this": true,
+    "remote": true
+  }
+]
+```
+
+`this` marks the phone asking, and `remote` a phone with remote access on. `last_seen` is updated at most once an hour.
+
+### `DELETE /api/v1/phones/{id}`
+
+Unpairs that phone: its token stops working at once, and its remote access is turned off, which cuts it off if it's connected. The other phones stay paired. Answers as `GET /phones`; 404 for an unknown ID. Logged as a change (`change` `phone`).
+
+### `POST /api/v1/phones/invite`
+
+Returns an invitation code, `{"token": "<64 hex chars>", "expires": "2026-12-21T18:10:00Z"}` (201), for a pairing QR code that one phone shows another: the same `fltr://pair` URI as the appliance's, with the code as `token`. It pairs one phone within 10 minutes, and does nothing else. At most 4 wait at once (409).
+
 ## Remote access
 
 From FLTR 0.5.0, a phone that turns remote access on (on the home network) reaches the API from anywhere, over [libp2p](https://libp2p.io). The appliance holds a reservation on every relay FLTR runs, listed in the TXT records of `_dnsaddr.relay.fltr.us`, so a phone reaches it through any of them however the home's router is set up; hole punching then often connects the two directly. The appliance connects to the relays only while at least one phone has remote access on, so a family that never turns it on sends nothing to FLTR's relays.
 
-The app opens a libp2p stream to the appliance's peer ID with protocol `/fltr/api/1.0.0`, and runs its usual TLS connection to the API inside it: the same certificate pin, the same token, the same endpoints. The relays see only that TLS connection, wrapped again in libp2p's own TLS 1.3. A relayed connection lasts at most 10 minutes and carries at most 1 MiB; the app dials again after that, and once hole punching connects the phone directly, these limits don't apply.
+The app opens a libp2p stream to the appliance's peer ID with protocol `/fltr/api/1.0.0`, and runs its usual TLS connection to the API inside it: the same certificate pin, the phone's own token, the same endpoints. The relays see only that TLS connection, wrapped again in libp2p's own TLS 1.3. A relayed connection lasts at most 10 minutes and carries at most 1 MiB; the app dials again after that, and once hole punching connects the phone directly, these limits don't apply.
 
-Away from home, everything works as at home except pairing (`/pair` answers 403) and turning remote access on for a phone. Only phones whose peer IDs are registered may open streams: a connection from any other peer is closed. Changes made away from home are logged with "(away from home)" after their detail. A new token (`-unpair`) or a factory reset turns remote access off for every phone.
+Away from home, everything works as at home except pairing (`/pair` answers 403) and turning remote access on for a phone. Only phones whose peer IDs are registered may open streams: a connection from any other peer is closed. A peer ID belongs to the paired phone that registered it, and only that phone's token works over its connection. Phones registered before FLTR 0.6.0 turn remote access on again after they pair again. Changes made away from home are logged with "(away from home)" after their detail. A new token (`-unpair`) or a factory reset turns remote access off for every phone.
 
 ```
 -remote=true                       # default; false turns remote access off
@@ -1183,7 +1221,7 @@ The appliance's libp2p identity key is `remote.key` in `-api-dir`, and the phone
 
 ### `PUT /api/v1/remote/phones/{peer_id}` and `DELETE`
 
-`PUT` turns remote access on for the phone with this libp2p peer ID (the app makes its own key), with an optional body `{"name": "Pixel 9"}` (at most 64 bytes). It works only on the home network (403 away from home). At most 16 phones (409). `DELETE` turns it off, and cuts that phone off at once; it works away from home too. Both answer as `GET /remote`, and are logged as a change (`change` `remote_phone`).
+`PUT` turns remote access on for the phone with this libp2p peer ID (the app makes its own key), with an optional body `{"name": "Pixel 9"}` (at most 64 bytes). It works only on the home network (403 away from home). At most 16 phones (409). A paired phone has one peer ID: registering a new one replaces its old one, and another phone's peer ID is a 409. `DELETE` turns it off, and cuts that phone off at once; it works away from home too, and so does removing the paired phone. Both answer as `GET /remote`, and are logged as a change (`change` `remote_phone`).
 
 ## Polling
 

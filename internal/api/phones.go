@@ -1,0 +1,339 @@
+package api
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/ascension-association/FLTR-appliance/internal/atomicfile"
+)
+
+// Admin phones (FLTR 0.6.0): each paired phone has its own token. The
+// appliance's token (the one in the pairing QR code from fltr's log, or
+// from POST /pair) only pairs a phone: POST /phones trades it, on the home
+// network, for a token of the phone's own. A paired phone can invite
+// another (POST /phones/invite): a code that pairs one phone, once, within
+// inviteTTL. Removing a phone (DELETE /phones/{id}) cuts it off, at home
+// and away, and leaves the others paired.
+
+// ChangePhone is the activity log's change kind for pairing or removing an
+// admin phone.
+const ChangePhone = "phone"
+
+// maxPhones bounds the paired phones.
+const maxPhones = 16
+
+// inviteTTL is how long an invitation code pairs a phone.
+const inviteTTL = 10 * time.Minute
+
+// maxInvites bounds the invitations waiting at once.
+const maxInvites = 4
+
+// seenEvery is how often a phone's last use is written down: often enough
+// to tell an unused phone from one in use, not on every request.
+const seenEvery = time.Hour
+
+// Phone is a paired admin phone.
+type Phone struct {
+	ID       string    `json:"id"`
+	Name     string    `json:"name,omitempty"`
+	Added    time.Time `json:"added"`
+	LastSeen time.Time `json:"last_seen,omitzero"`
+	// This: the phone asking (GET /phones only).
+	This bool `json:"this,omitempty"`
+	// Remote: the phone has remote access on (GET /phones only).
+	Remote bool `json:"remote,omitempty"`
+	// Hash is the SHA-256 of the phone's token, hex; never sent.
+	Hash string `json:"hash,omitempty"`
+}
+
+// phoneTokens keeps the paired phones in phones.json in the API directory,
+// with a hash of the appliance's token: a new token (-unpair, a factory
+// reset) unpairs every phone.
+type phoneTokens struct {
+	path, tokenHash string
+
+	mu      sync.Mutex
+	phones  []Phone
+	invites map[string]time.Time // token hash → expiry
+}
+
+type phoneTokensFile struct {
+	TokenHash string  `json:"token_hash"`
+	Phones    []Phone `json:"phones"`
+}
+
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+func newPhoneTokens(dir, token string) *phoneTokens {
+	st := &phoneTokens{tokenHash: hashToken(token), invites: map[string]time.Time{}}
+	if dir == "" {
+		return st
+	}
+	st.path = filepath.Join(dir, "phones.json")
+	b, err := os.ReadFile(st.path)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			log.Printf("api: reading %s: %v", st.path, err)
+		}
+		return st
+	}
+	var f phoneTokensFile
+	if err := json.Unmarshal(b, &f); err != nil {
+		log.Printf("api: reading %s: %v", st.path, err)
+		return st
+	}
+	if f.TokenHash != st.tokenHash {
+		log.Printf("api: the token changed, so every phone must pair again")
+		st.saveLocked()
+		return st
+	}
+	st.phones = f.Phones
+	return st
+}
+
+func (st *phoneTokens) saveLocked() {
+	if st.path == "" {
+		return
+	}
+	b, _ := json.Marshal(phoneTokensFile{TokenHash: st.tokenHash, Phones: st.phones})
+	if err := atomicfile.Write(st.path, b, 0o600); err != nil {
+		log.Printf("api: saving %s: %v", st.path, err)
+	}
+}
+
+func newSecret() string {
+	b := make([]byte, 32)
+	rand.Read(b)
+	return hex.EncodeToString(b) // 64 hex digits, as the appliance's token
+}
+
+// add pairs a phone and returns it with its token.
+func (st *phoneTokens) add(name string, now time.Time) (Phone, string, error) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if len(st.phones) >= maxPhones {
+		return Phone{}, "", errTooManyPhones
+	}
+	id := make([]byte, 8)
+	rand.Read(id)
+	token := newSecret()
+	p := Phone{ID: hex.EncodeToString(id), Name: name, Added: now.UTC(), LastSeen: now.UTC(), Hash: hashToken(token)}
+	st.phones = append(st.phones, p)
+	st.saveLocked()
+	return p, token, nil
+}
+
+var errTooManyPhones = errors.New("too many phones are paired; remove one first")
+
+// lookup returns the ID of the phone whose token this is, noting its use.
+func (st *phoneTokens) lookup(token string, now time.Time) (string, bool) {
+	h := hashToken(token)
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for i, p := range st.phones {
+		if subtle.ConstantTimeCompare([]byte(p.Hash), []byte(h)) == 1 {
+			if now.Sub(p.LastSeen) >= seenEvery {
+				st.phones[i].LastSeen = now.UTC()
+				st.saveLocked()
+			}
+			return p.ID, true
+		}
+	}
+	return "", false
+}
+
+// remove unpairs a phone, returning it.
+func (st *phoneTokens) remove(id string) (Phone, bool) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	i := slices.IndexFunc(st.phones, func(p Phone) bool { return p.ID == id })
+	if i < 0 {
+		return Phone{}, false
+	}
+	p := st.phones[i]
+	st.phones = slices.Delete(st.phones, i, i+1)
+	st.saveLocked()
+	return p, true
+}
+
+func (st *phoneTokens) list() []Phone {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return slices.Clone(st.phones)
+}
+
+// invite returns a new invitation code.
+func (st *phoneTokens) invite(now time.Time) (string, time.Time, error) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.expireLocked(now)
+	if len(st.invites) >= maxInvites {
+		return "", time.Time{}, errors.New("too many invitations are waiting; try again in a few minutes")
+	}
+	code := newSecret()
+	exp := now.Add(inviteTTL).UTC()
+	st.invites[hashToken(code)] = exp
+	return code, exp, nil
+}
+
+func (st *phoneTokens) expireLocked(now time.Time) {
+	for h, exp := range st.invites {
+		if !now.Before(exp) {
+			delete(st.invites, h)
+		}
+	}
+}
+
+// invited reports whether code is a waiting invitation.
+func (st *phoneTokens) invited(code string, now time.Time) bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.expireLocked(now)
+	_, ok := st.invites[hashToken(code)]
+	return ok
+}
+
+// useInvite spends an invitation, reporting whether it was still waiting.
+func (st *phoneTokens) useInvite(code string, now time.Time) bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.expireLocked(now)
+	h := hashToken(code)
+	if _, ok := st.invites[h]; !ok {
+		return false
+	}
+	delete(st.invites, h)
+	return true
+}
+
+// credential is what a request's token is.
+type credential struct {
+	// phone is the paired phone's ID; "" for the appliance's token or an
+	// invitation, which only pair a phone.
+	phone  string
+	token  string
+	invite bool
+}
+
+type credKey struct{}
+
+func credOf(r *http.Request) credential {
+	c, _ := r.Context().Value(credKey{}).(credential)
+	return c
+}
+
+func withCred(r *http.Request, c credential) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), credKey{}, c))
+}
+
+// pairsOnly reports whether r is one a token that only pairs may make.
+func pairsOnly(r *http.Request) bool {
+	return r.Method == http.MethodPost && r.URL.Path == "/api/v1/phones"
+}
+
+// listPhones is GET /phones: the paired admin phones.
+func (s *Server) listPhones(w http.ResponseWriter, r *http.Request) {
+	me := credOf(r).phone
+	remote := map[string]bool{}
+	for _, p := range s.phones.list() {
+		remote[p.App] = true
+	}
+	out := []Phone{}
+	for _, p := range s.apps.list() {
+		p.Hash = ""
+		p.This = p.ID == me
+		p.Remote = remote[p.ID]
+		out = append(out, p)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// postPhone is POST /phones, {"name": "..."} (optional), with the
+// appliance's token or an invitation code: pairs this phone, on the home
+// network, and returns its own token.
+func (s *Server) postPhone(w http.ResponseWriter, r *http.Request) {
+	c := credOf(r)
+	if c.phone != "" {
+		writeError(w, http.StatusConflict, "this phone is already paired")
+		return
+	}
+	if remotePeer(r) != "" {
+		writeError(w, http.StatusForbidden, "pair on the home network")
+		return
+	}
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := decode(r, &body); err != nil && !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if len(body.Name) > 64 {
+		writeError(w, http.StatusBadRequest, "name too long (at most 64 bytes)")
+		return
+	}
+	now := s.cfg.Now()
+	if c.invite && !s.apps.useInvite(c.token, now) {
+		writeError(w, http.StatusUnauthorized, "that pairing code has been used or has expired")
+		return
+	}
+	p, token, err := s.apps.add(body.Name, now)
+	if err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	how := "the appliance's pairing code"
+	if c.invite {
+		how = "another phone's invitation"
+	}
+	log.Printf("app API: paired a phone (%s) at %s using %s", p.ID, clientIP(r), how)
+	s.audit(r, ChangePhone, "", "paired "+phoneName(p))
+	writeJSON(w, http.StatusCreated, map[string]string{"id": p.ID, "name": p.Name, "token": token})
+}
+
+// deletePhone is DELETE /phones/{id}: unpairs that phone, and turns its
+// remote access off, cutting it off at once.
+func (s *Server) deletePhone(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.apps.remove(r.PathValue("id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "no such phone")
+		return
+	}
+	s.dropRemoteFor(p.ID)
+	s.audit(r, ChangePhone, "", "removed "+phoneName(p))
+	s.listPhones(w, r)
+}
+
+// postInvite is POST /phones/invite: a code that pairs one more phone,
+// once, within inviteTTL, for the pairing QR code one phone shows another.
+func (s *Server) postInvite(w http.ResponseWriter, r *http.Request) {
+	code, exp, err := s.apps.invite(s.cfg.Now())
+	if err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"token": code, "expires": exp})
+}
+
+func phoneName(p Phone) string {
+	if p.Name != "" {
+		return p.Name
+	}
+	return "a phone (" + p.ID + ")"
+}

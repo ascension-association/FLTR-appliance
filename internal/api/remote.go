@@ -24,9 +24,10 @@ import (
 
 // Remote access (FLTR 0.5.0): a phone registered on the home network (PUT
 // /remote/phones/{peer_id}) reaches the API away from home over libp2p,
-// through FLTR's relays (see internal/remote). Its requests carry the same
-// token, over the same pinned TLS, and may do what the app does at home,
-// except pairing and adding phones.
+// through FLTR's relays (see internal/remote). Its requests carry its own
+// token (see phones.go), over the same pinned TLS, and may do what the app
+// does at home, except pairing and adding phones. The token works only
+// over the connection of the phone that registered the peer ID.
 
 // ChangeRemotePhone is the activity log's change kind for adding or
 // removing a phone's remote access.
@@ -37,9 +38,12 @@ const maxRemotePhones = 16
 
 // RemotePhone is a phone that may reach the API away from home.
 type RemotePhone struct {
-	PeerID string    `json:"peer_id"`
-	Name   string    `json:"name,omitempty"`
-	Added  time.Time `json:"added"`
+	PeerID string `json:"peer_id"`
+	Name   string `json:"name,omitempty"`
+	// App is the paired phone (see phones.go) that turned it on: only that
+	// phone's token works over this peer's connection.
+	App   string    `json:"app,omitempty"`
+	Added time.Time `json:"added"`
 	// Connected: reaching the appliance now (GET /remote only).
 	Connected bool `json:"connected,omitempty"`
 }
@@ -83,8 +87,41 @@ func newPhoneStore(dir, token string) *phoneStore {
 		st.saveLocked()
 		return st
 	}
-	st.phones = f.Phones
+	for _, p := range f.Phones {
+		if p.App != "" {
+			st.phones = append(st.phones, p)
+		}
+	}
+	if len(st.phones) < len(f.Phones) {
+		log.Printf("api: phones now pair with tokens of their own, so remote access is off until each phone turns it on again")
+		st.saveLocked()
+	}
 	return st
+}
+
+// ownedBy reports whether the phone with this peer ID was registered by
+// the paired phone app.
+func (st *phoneStore) ownedBy(id peer.ID, app string) bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return slices.ContainsFunc(st.phones, func(p RemotePhone) bool { return p.PeerID == id.String() && p.App == app })
+}
+
+// dropRemoteFor turns remote access off for a paired phone that was
+// removed, and cuts its connection.
+func (s *Server) dropRemoteFor(app string) {
+	st := s.phones
+	st.mu.Lock()
+	n := len(st.phones)
+	st.phones = slices.DeleteFunc(st.phones, func(p RemotePhone) bool { return p.App == app })
+	changed := len(st.phones) != n
+	if changed {
+		st.saveLocked()
+	}
+	st.mu.Unlock()
+	if changed && s.cfg.Remote != nil {
+		s.cfg.Remote.SetPhones(st.ids())
+	}
 }
 
 func (st *phoneStore) saveLocked() {
@@ -216,10 +253,17 @@ func (s *Server) putRemotePhone(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "name too long (at most 64 bytes)")
 		return
 	}
+	app := credOf(r).phone
 	st := s.phones
 	st.mu.Lock()
+	// One peer ID per paired phone: a phone that made a new key replaces its old one.
+	st.phones = slices.DeleteFunc(st.phones, func(p RemotePhone) bool { return p.App == app && p.PeerID != id.String() })
 	i := slices.IndexFunc(st.phones, func(p RemotePhone) bool { return p.PeerID == id.String() })
 	switch {
+	case i >= 0 && st.phones[i].App != app:
+		st.mu.Unlock()
+		writeError(w, http.StatusConflict, "another phone has remote access with that key")
+		return
 	case i >= 0:
 		st.phones[i].Name = body.Name
 	case len(st.phones) >= maxRemotePhones:
@@ -227,7 +271,7 @@ func (s *Server) putRemotePhone(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "too many phones have remote access; turn it off on one first")
 		return
 	default:
-		st.phones = append(st.phones, RemotePhone{PeerID: id.String(), Name: body.Name, Added: s.cfg.Now().UTC()})
+		st.phones = append(st.phones, RemotePhone{PeerID: id.String(), Name: body.Name, App: app, Added: s.cfg.Now().UTC()})
 	}
 	st.saveLocked()
 	st.mu.Unlock()

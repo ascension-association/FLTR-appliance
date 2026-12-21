@@ -292,6 +292,7 @@ type Server struct {
 	// may (see remote.go).
 	remoteHandler http.Handler
 	phones        *phoneStore
+	apps          *phoneTokens // the paired admin phones (see phones.go)
 
 	mu sync.Mutex // serializes changes to settings and the tracker
 
@@ -415,6 +416,10 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("PUT /api/v1/allowlist/{domain}", s.putAllowed)
 	mux.HandleFunc("DELETE /api/v1/allowlist/{domain}", s.deleteAllowed)
 	mux.HandleFunc("POST /api/v1/reset", s.postReset)
+	mux.HandleFunc("GET /api/v1/phones", s.listPhones)
+	mux.HandleFunc("POST /api/v1/phones", s.postPhone)
+	mux.HandleFunc("DELETE /api/v1/phones/{id}", s.deletePhone)
+	mux.HandleFunc("POST /api/v1/phones/invite", s.postInvite)
 	mux.HandleFunc("GET /api/v1/remote", s.getRemote)
 	mux.HandleFunc("PUT /api/v1/remote/phones/{peer_id}", s.putRemotePhone)
 	mux.HandleFunc("DELETE /api/v1/remote/phones/{peer_id}", s.deleteRemotePhone)
@@ -429,8 +434,10 @@ func New(cfg Config) *Server {
 	s.remoteHandler = s.remoteOnly(authed)
 	if cfg.Credentials != nil {
 		s.phones = newPhoneStore(cfg.Credentials.Dir, cfg.Credentials.Token)
+		s.apps = newPhoneTokens(cfg.Credentials.Dir, cfg.Credentials.Token)
 	} else {
 		s.phones = newPhoneStore("", "")
+		s.apps = newPhoneTokens("", "")
 	}
 	return s
 }
@@ -577,8 +584,11 @@ func clientIP(r *http.Request) netip.Addr {
 }
 
 // auth checks the bearer token, refusing addresses with too many failures.
+// A paired phone's own token may do everything; the appliance's token and
+// an invitation code only pair a phone (POST /phones, see phones.go). Away
+// from home, a phone's token works only over its own libp2p connection.
 func (s *Server) auth(next http.Handler) http.Handler {
-	want := []byte("Bearer " + s.cfg.Credentials.Token)
+	setup := []byte(s.cfg.Credentials.Token)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ip := clientIP(r)
 		now := s.cfg.Now()
@@ -597,7 +607,24 @@ func (s *Server) auth(next http.Handler) http.Handler {
 			return
 		}
 
-		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), want) != 1 {
+		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		var c credential
+		ok := false
+		switch {
+		case token == "":
+		case subtle.ConstantTimeCompare([]byte(token), setup) == 1:
+			c, ok = credential{token: token}, true
+		default:
+			if id, found := s.apps.lookup(token, now); found {
+				c, ok = credential{phone: id, token: token}, true
+			} else if s.apps.invited(token, now) {
+				c, ok = credential{token: token, invite: true}, true
+			}
+		}
+		if ok && c.phone != "" && remotePeer(r) != "" && !s.phones.ownedBy(remotePeer(r), c.phone) {
+			ok = false // another phone's token, or a removed phone's connection
+		}
+		if !ok {
 			s.failMu.Lock()
 			if f = s.fails[ip]; f == nil {
 				if len(s.fails) > 4096 {
@@ -614,14 +641,19 @@ func (s *Server) auth(next http.Handler) http.Handler {
 			writeError(w, http.StatusUnauthorized, "missing or wrong token")
 			return
 		}
-		if s.pairOpen.Load() {
+		if c.phone == "" && !pairsOnly(r) {
+			// An app from before FLTR 0.6.0 still uses the appliance's token.
+			writeError(w, http.StatusUnauthorized, "this token only pairs a phone: update the FLTR app, or pair it again")
+			return
+		}
+		if c.phone == "" && !c.invite && s.pairOpen.Load() {
 			// An app paired with the QR code: nobody else may pair
 			// without it.
 			s.closePairing(ip, "the QR code")
 		}
 		s.noteParent(ip) // a paired phone is a parent's: never held to sign in
 		s.notePhone(ip)  // and stays online while the home is paused
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, withCred(r, c))
 	})
 }
 
