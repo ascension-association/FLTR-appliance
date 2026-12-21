@@ -1,8 +1,10 @@
 package api
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -65,9 +67,15 @@ func TestPhones(t *testing.T) {
 		t.Errorf("an expired invitation = %d, want 401", code)
 	}
 
+	// Seen on the home network, a phone's MAC address is recorded, for its name in the Devices tab.
+	mac, _ := net.ParseMAC("5c:33:7b:e1:50:a6")
+	f.srv.Seen(netip.MustParseAddr("192.168.1.50"), mac, "", "", "", f.now)
 	var list []Phone
 	if code := f.do("GET", "/api/v1/phones", "", &list); code != http.StatusOK || len(list) != 3 || !list[0].This || list[1].This || list[1].Hash != "" {
 		t.Fatalf("GET /phones = %d %+v", code, list)
+	}
+	if list[0].MAC != mac.String() {
+		t.Errorf("this phone's MAC = %q, want %s", list[0].MAC, mac)
 	}
 
 	// Removed: cut off, and the others stay paired.

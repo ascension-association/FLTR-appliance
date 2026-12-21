@@ -51,6 +51,9 @@ type Phone struct {
 	Name     string    `json:"name,omitempty"`
 	Added    time.Time `json:"added"`
 	LastSeen time.Time `json:"last_seen,omitzero"`
+	// MAC is the phone's address on the home network, as last seen there,
+	// so the app can call it by its name in the Devices tab.
+	MAC string `json:"mac,omitempty"`
 	// This: the phone asking (GET /phones only).
 	This bool `json:"this,omitempty"`
 	// Remote: the phone has remote access on (GET /phones only).
@@ -156,6 +159,18 @@ func (st *phoneTokens) lookup(token string, now time.Time) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// noteMAC records the phone's MAC address on the home network.
+func (st *phoneTokens) noteMAC(id, mac string) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	i := slices.IndexFunc(st.phones, func(p Phone) bool { return p.ID == id })
+	if i < 0 || st.phones[i].MAC == mac {
+		return
+	}
+	st.phones[i].MAC = mac
+	st.saveLocked()
 }
 
 // remove unpairs a phone, returning it.
@@ -302,6 +317,7 @@ func (s *Server) postPhone(w http.ResponseWriter, r *http.Request) {
 	if c.invite {
 		how = "another phone's invitation"
 	}
+	s.notePhoneMAC(r, p.ID)
 	log.Printf("app API: paired a phone (%s) at %s using %s", p.ID, clientIP(r), how)
 	s.audit(r, ChangePhone, "", "paired "+phoneName(p))
 	writeJSON(w, http.StatusCreated, map[string]string{"id": p.ID, "name": p.Name, "token": token})
@@ -329,6 +345,17 @@ func (s *Server) postInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"token": code, "expires": exp})
+}
+
+// notePhoneMAC records the MAC address a paired phone's request came from
+// on the home network.
+func (s *Server) notePhoneMAC(r *http.Request, id string) {
+	if remotePeer(r) != "" {
+		return
+	}
+	if mac := s.deviceMAC(clientIP(r)); mac != nil {
+		s.apps.noteMAC(id, mac.String())
+	}
 }
 
 func phoneName(p Phone) string {

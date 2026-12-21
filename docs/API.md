@@ -1163,13 +1163,14 @@ Only on the home network (403 away from home). A phone that's already paired get
     "name": "Pixel 9",
     "added": "2026-12-21T18:00:00Z",
     "last_seen": "2026-12-21T19:00:00Z",
+    "mac": "5c:33:7b:e1:50:a6",
     "this": true,
     "remote": true
   }
 ]
 ```
 
-`this` marks the phone asking, and `remote` a phone with remote access on. `last_seen` is updated at most once an hour.
+`this` marks the phone asking, and `remote` a phone with remote access on. `last_seen` is updated at most once an hour. `mac` is the phone's MAC address on the home network when it last used the API there (FLTR 0.6.1), so the app can call it by the name it has in `GET /devices`.
 
 ### `DELETE /api/v1/phones/{id}`
 

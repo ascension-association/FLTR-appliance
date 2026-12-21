@@ -41,8 +41,8 @@ type fixture struct {
 	// setup is the appliance's token, which only pairs a phone.
 	setup   string
 	phoneID string // the paired phone whose token is token
-	dir   string
-	now   time.Time
+	dir     string
+	now     time.Time
 	// protocols is the list SetProtocols last put into effect.
 	protocols []string
 	// audits are the changes recorded (Config.Audit).

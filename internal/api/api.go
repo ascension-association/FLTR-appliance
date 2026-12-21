@@ -651,6 +651,9 @@ func (s *Server) auth(next http.Handler) http.Handler {
 			// without it.
 			s.closePairing(ip, "the QR code")
 		}
+		if c.phone != "" {
+			s.notePhoneMAC(r, c.phone)
+		}
 		s.noteParent(ip) // a paired phone is a parent's: never held to sign in
 		s.notePhone(ip)  // and stays online while the home is paused
 		next.ServeHTTP(w, withCred(r, c))
