@@ -20,6 +20,9 @@ import (
 type lists struct {
 	dir    string
 	client *http.Client
+
+	// changed counts the lists downloaded anew (not "not modified").
+	changed int
 }
 
 func newLists(dir string) *lists {
@@ -129,7 +132,11 @@ func (l *lists) fetch(url string, fi os.FileInfo) error {
 	if n == 0 {
 		return errors.New("fetch " + url + ": empty")
 	}
-	return os.Rename(tmp.Name(), path)
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return err
+	}
+	l.changed++
+	return nil
 }
 
 // oldest is when the least recently downloaded of urls was downloaded;

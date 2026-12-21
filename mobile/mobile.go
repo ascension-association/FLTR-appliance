@@ -19,6 +19,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -40,6 +41,9 @@ const (
 	ResolverV6 = "fd66:6c74:7200::1"
 	ClientV6   = "fd66:6c74:7200::2"
 )
+
+// memoryLimit is the Go runtime's soft memory limit in the app.
+const memoryLimit = 64 << 20
 
 // Upstreams are the resolvers allowed lookups go to: the appliance's
 // defaults (-upstream, -upstream2).
@@ -66,6 +70,9 @@ type Protection struct {
 // NewProtection returns the filter, keeping its lists and counts in dir
 // (the app's files directory). It loads the lists it has on disk.
 func NewProtection(dir string) *Protection {
+	// A soft ceiling: the runtime collects harder near it instead of
+	// growing, and returns what it frees. The lists take about 34 MB.
+	debug.SetMemoryLimit(memoryLimit)
 	p := &Protection{dir: dir, lists: newLists(filepath.Join(dir, "lists"))}
 	p.count.path = filepath.Join(dir, "blocked-today")
 	p.count.load()
@@ -106,6 +113,9 @@ func (p *Protection) reload() {
 		}
 	}
 	p.bl.Store(b.Build())
+	// Building takes several times the finished lists' memory: give it
+	// back to Android now rather than whenever the runtime gets to it.
+	debug.FreeOSMemory()
 }
 
 // current is the block list in use, swapped whole on each reload.
@@ -217,12 +227,17 @@ func (p *Protection) SetHomeResolver(addr string) {
 }
 
 // RefreshLists downloads the lists that are a day old or more (or missing),
-// keeping the copy on disk when a download fails, then loads them. It
-// returns how many lists failed, or an error if every list did.
+// keeping the copy on disk when a download fails, then loads them again if
+// any changed. It returns how many lists failed, or an error if every list
+// did.
 func (p *Protection) RefreshLists() (int, error) {
 	urls := append(listURLs(), filter.DefaultAllowlists...)
+	before := p.lists.changed
 	failed, err := p.lists.refresh(urls, 24*time.Hour)
-	p.reload()
+	// Building again takes memory and a second or so: only for a new copy.
+	if p.lists.changed != before {
+		p.reload()
+	}
 	return failed, err
 }
 
