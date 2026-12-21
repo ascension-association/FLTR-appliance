@@ -70,6 +70,9 @@ type Settings struct {
 	// oisd_big (0.4.8, when Small was the default); an oisd_big left in the
 	// file is ignored.
 	OISDSmall bool `json:"oisd_small,omitempty"`
+	// ThreatAlertsOff turns off the threat alerts (from FLTR 0.4.11: a
+	// device trying to reach many addresses). They're on by default.
+	ThreatAlertsOff bool `json:"threat_alerts_off,omitempty"`
 	// Pause, if set, pauses the internet for the whole home (dinner time,
 	// say): every device but the parents' phones, smart home devices and
 	// the router. See Paused.
@@ -237,7 +240,7 @@ func (s *Settings) IPv6Blocked() bool { return !s.AllowIPv6 }
 
 // Clone returns a deep copy of s.
 func (s *Settings) Clone() *Settings {
-	c := &Settings{Users: make(map[string]User, len(s.Users)), Names: maps.Clone(s.Names), Protocols: slices.Clone(s.Protocols), Allow: slices.Clone(s.Allow), TimeZone: s.TimeZone, SignIn: s.SignIn, Blocked: slices.Clone(s.Blocked), AllowIPv6: s.AllowIPv6, SteerExclude: slices.Clone(s.SteerExclude), SmartHome: slices.Clone(s.SmartHome), OISDSmall: s.OISDSmall}
+	c := &Settings{Users: make(map[string]User, len(s.Users)), Names: maps.Clone(s.Names), Protocols: slices.Clone(s.Protocols), Allow: slices.Clone(s.Allow), TimeZone: s.TimeZone, SignIn: s.SignIn, Blocked: slices.Clone(s.Blocked), AllowIPv6: s.AllowIPv6, SteerExclude: slices.Clone(s.SteerExclude), SmartHome: slices.Clone(s.SmartHome), OISDSmall: s.OISDSmall, ThreatAlertsOff: s.ThreatAlertsOff}
 	if s.DeviceAllow != nil {
 		c.DeviceAllow = make(map[string][]string, len(s.DeviceAllow))
 		for mac, ds := range s.DeviceAllow {

@@ -296,3 +296,21 @@ func lookedUp(b *bandwidth, h *history.Hourly, e network.NetEvent, now time.Time
 	}
 	b.learn(client, e.Addrs, now)
 }
+
+// lookedUpBy returns the addresses client's lookups gave it lately (within
+// hostTTL), for a device held to them (see scan.go).
+func (b *bandwidth) lookedUpBy(client netip.Addr) []netip.Addr {
+	if b == nil {
+		return nil
+	}
+	client = client.Unmap()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var out []netip.Addr
+	for k := range b.answers {
+		if k[0] == client {
+			out = append(out, k[1])
+		}
+	}
+	return out
+}

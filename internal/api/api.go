@@ -145,6 +145,15 @@ type Event struct {
 	// up (also User, From and Devices, one event per person or device per
 	// day).
 	Sites []string `json:"sites,omitempty"`
+	// For kind "many_addresses" (FLTR 0.4.11), one event per device per
+	// day: the device ("mac ..." or "ip ...") and its MAC address, how many
+	// internet addresses it tried in Minutes minutes, the worm ports among
+	// them, and whether FLTR keeps it to the addresses it looked up.
+	Device    string `json:"device,omitempty"`
+	MAC       string `json:"mac,omitempty"`
+	Addresses int    `json:"addresses,omitempty"`
+	Ports     []int  `json:"ports,omitempty"`
+	Held      bool   `json:"held,omitempty"`
 }
 
 // activeWindow is how recent a device's traffic must be to count in
@@ -158,6 +167,8 @@ type Config struct {
 	Tracker      *quota.Tracker
 	// Policy returns the policy in effect.
 	Policy func() *policy.Policy
+	// Threat connects the threat alerts (zero: none).
+	Threat ThreatHooks
 	// Apply builds the policy with s in place of the settings file and puts
 	// it into effect, or returns why it can't.
 	Apply  func(s *settings.Settings) error
@@ -348,6 +359,10 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("PUT /api/v1/ipv6", s.putIPv6)
 	mux.HandleFunc("GET /api/v1/oisd", s.getOISD)
 	mux.HandleFunc("PUT /api/v1/oisd", s.putOISD)
+	mux.HandleFunc("GET /api/v1/threat-alerts", s.getThreatAlerts)
+	mux.HandleFunc("PUT /api/v1/threat-alerts", s.putThreatAlerts)
+	mux.HandleFunc("PUT /api/v1/devices/{mac}/expected", s.putExpected)
+	mux.HandleFunc("DELETE /api/v1/devices/{mac}/kept", s.deleteKept)
 	mux.HandleFunc("GET /api/v1/steer-exclude", s.getSteerExclude)
 	mux.HandleFunc("PUT /api/v1/steer-exclude", s.putSteerExclude)
 	mux.HandleFunc("GET /api/v1/sessions", s.listSessions)
@@ -1035,6 +1050,10 @@ type Device struct {
 	Locked       bool       `json:"locked,omitempty"`
 	LearnedSites []string   `json:"learned_sites,omitempty"`
 	Impostor     bool       `json:"impostor,omitempty"`
+	// KeptSince: FLTR keeps it to the addresses its own lookups give it,
+	// since then, after it tried to reach many internet addresses (FLTR
+	// 0.4.11; DELETE /devices/{mac}/kept lets it go).
+	KeptSince *time.Time `json:"kept_since,omitempty"`
 	// AllowedSites: domains a parent allowed on this device only (PUT
 	// /devices/{mac}/allow/{domain}).
 	AllowedSites []string `json:"allowed_sites,omitempty"`
@@ -1196,6 +1215,7 @@ func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
 		if ds[i].MAC != "" {
 			ds[i].Blocked = s.isBlocked(ds[i].MAC)
 			s.smartHomeInfo(&ds[i], set)
+			s.keptInfo(&ds[i])
 			if v, err := policy.Normalize("mac", ds[i].MAC); err == nil {
 				ds[i].AllowedSites = set.DeviceAllow[v]
 			}

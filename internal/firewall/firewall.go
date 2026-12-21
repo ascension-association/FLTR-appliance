@@ -22,6 +22,9 @@
 //			ip saddr @curfew4 reject with icmpx admin-prohibited
 //			ip daddr @curfew4 drop
 //			... (same for ipv6 / @curfew6)
+//			# Held devices (see held.go).
+//			ip saddr @held4 jump held
+//			ip6 saddr @held6 jump held
 //			# Home paused: no device but the exempt ones starts or keeps a
 //			# connection going (replies still come back to exempt devices).
 //			# TCP gets a reset, so open connections end at once rather than hang.
@@ -132,7 +135,12 @@ type Firewall struct {
 	// put in them, to restore them.
 	pauseOn, pauseExempt *nftables.Set
 	pause                map[*nftables.Set][][]byte
-	keyV4, keyV6         nftables.SetDatatype
+	// held4, held6, heldOK4 and heldOK6 keep held devices to the addresses
+	// their lookups gave them (see held.go); held is what SetHeld put in
+	// held4 and held6, to restore them.
+	held4, held6, heldOK4, heldOK6 *nftables.Set
+	held                           map[*nftables.Set][][]byte
+	keyV4, keyV6                   nftables.SetDatatype
 	// elems remembers the block and meter set elements and when they expire,
 	// so that install can restore them after the table was flushed.
 	elems map[*nftables.Set]map[string]time.Time
@@ -180,6 +188,7 @@ func Setup(o Options) (*Firewall, error) {
 	fw.elems = map[*nftables.Set]map[string]time.Time{
 		fw.block4: {}, fw.block6: {}, fw.meter4: {}, fw.meter6: {},
 	}
+	fw.heldSets(t)
 
 	fw.mu.Lock()
 	defer fw.mu.Unlock()
@@ -220,7 +229,7 @@ func (fw *Firewall) install() error {
 	c.AddTable(t)
 
 	now := time.Now()
-	for _, s := range []*nftables.Set{fw.block4, fw.block6, fw.meter4, fw.meter6, fw.allow4, fw.allow6} {
+	for _, s := range []*nftables.Set{fw.block4, fw.block6, fw.meter4, fw.meter6, fw.allow4, fw.allow6, fw.heldOK4, fw.heldOK6} {
 		if s == nil {
 			continue
 		}
@@ -300,6 +309,11 @@ func (fw *Firewall) install() error {
 				verdict,
 			)
 		}
+	}
+
+	// Held devices: only to the addresses their lookups gave them.
+	if err := fw.installHeld(rule); err != nil {
+		return err
 	}
 
 	// The home paused: right after bedtime, so no allowed or metered flow

@@ -46,3 +46,6 @@ go.work.sum
 /bin/
 /third_party/ndpi/
 /keys/old-p256/
+
+# go build . in the repo root
+/FLTR-appliance

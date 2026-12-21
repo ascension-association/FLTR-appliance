@@ -54,6 +54,7 @@ import (
 	"github.com/ascension-association/FLTR-appliance/internal/labels"
 	"github.com/ascension-association/FLTR-appliance/internal/mdns"
 	"github.com/ascension-association/FLTR-appliance/internal/ndpi"
+	"github.com/ascension-association/FLTR-appliance/internal/netinfo"
 	"github.com/ascension-association/FLTR-appliance/internal/netpkt"
 	"github.com/ascension-association/FLTR-appliance/internal/network"
 	"github.com/ascension-association/FLTR-appliance/internal/policy"
@@ -357,6 +358,7 @@ func run(args []string) error {
 		logPairing   = fs.String("log-pairing", "new", "when to log the app pairing QR code: new (when the token is created), always (at every start) or never")
 		resetButton  = fs.Bool("reset-button", true, "factory reset (forget paired apps, settings, allowance use and the block log) when the appliance's RST button is held while it powers on, and stays held 5s after fltr starts")
 		deviceInfo   = fs.Bool("device-info", true, "learn what devices are (manufacturer, model, name) from their DHCP requests, mDNS and SSDP/UPnP announcements on the home network, for the app")
+		scanAlerts   = fs.Bool("scan-alerts", true, "tell the parent when a device tries to reach many internet addresses, and keep a smart home device that does to the addresses it looks up (the app's threat alerts switch can also turn it off)")
 	)
 	fs.Var(&apiAddrs, "api", "address for the app API (HTTPS), or off; connections from outside the home network are refused (repeatable; default :8443)")
 	fs.Usage = func() {
@@ -695,6 +697,7 @@ func run(args []string) error {
 		return ""
 	}, func(ip netip.Addr, d time.Duration) error { return filter.AddSNAT4Host("fltr_network", ip, d) })
 	var onewayErr string
+	var lastConnDump time.Time
 	// Bedtimes, by the appliance's clock and timezone only.
 	bt := newBedtimes(curPol.Load, tracker.Location, func() map[string]string {
 		set, err := settings.Load(c.settingsFile)
@@ -740,6 +743,60 @@ func run(args []string) error {
 		mac, ok := strings.CutPrefix(device, "mac ")
 		return ok && apiSrv != nil && apiSrv.SmartHome(mac)
 	}
+	// Devices trying to reach many internet addresses (see scan.go).
+	scanFile := ""
+	if creds != nil {
+		scanFile = filepath.Join(*apiDir, "scan.json")
+	}
+	scan := newScanWatch(prot, scanFile)
+	scan.home = home.Contains
+	scan.loc = tracker.Location
+	scan.whose = func(ip netip.Addr) (string, string) {
+		device := "ip " + ip.String()
+		mac := lookupARP(ip)
+		if mac != nil {
+			device = "mac " + mac.String()
+		}
+		m, _ := curPol.Load().Match(ip, mac, "")
+		return m.User, device
+	}
+	scan.names = func() map[string]string {
+		set, err := settings.Load(c.settingsFile)
+		if err != nil {
+			return nil
+		}
+		return set.Names
+	}
+	scan.smart = func(mac string) bool { return apiSrv != nil && apiSrv.SmartHome(mac) }
+	scan.on = func() bool {
+		if !*scanAlerts {
+			return false
+		}
+		set, err := settings.Load(c.settingsFile)
+		return err != nil || !set.ThreatAlertsOff
+	}
+	scan.addrsOf = func(mac string) []netip.Addr {
+		var out []netip.Addr
+		for ip, hw := range netinfo.Neighbors() {
+			if hw.String() == mac {
+				out = append(out, ip)
+			}
+		}
+		return out
+	}
+	scan.lookedUp = bw.lookedUpBy
+	scan.hold = func(addrs []netip.Addr) error {
+		if fw == nil {
+			return nil
+		}
+		return fw.SetHeld(addrs)
+	}
+	scan.allow = func(client netip.Addr, servers []netip.Addr, d time.Duration) error {
+		if fw == nil {
+			return nil
+		}
+		return fw.AllowHeld(client, servers, d)
+	}
 	var btErr string
 	var steer6Err string // the last IPv6 steering check error logged
 	if *networkMode == "off" {
@@ -764,6 +821,11 @@ func run(args []string) error {
 	if creds != nil {
 		name, _ := os.Hostname()
 		apiSrv = api.New(api.Config{
+			Threat: api.ThreatHooks{
+				Kept:    scan.heldDevices,
+				Release: scan.release,
+				Expect:  func(mac, kind string) { scan.expect(mac, time.Now()) },
+			},
 			AutoPair:     *autoPair,
 			PairWindow:   *pairWindow,
 			Name:         name,
@@ -1076,6 +1138,17 @@ func run(args []string) error {
 				if e.Kind == network.EventLookups {
 					lookedUp(bw, sink.hourly, e, time.Now())
 					if ip, err := netip.ParseAddr(e.Client); err == nil {
+						var servers []netip.Addr
+						for _, list := range e.Addrs {
+							for _, a := range list {
+								if sa, err := netip.ParseAddr(a); err == nil {
+									servers = append(servers, sa)
+								}
+							}
+						}
+						scan.learned(ip, servers)
+					}
+					if ip, err := netip.ParseAddr(e.Client); err == nil {
 						names := maps.Clone(e.Lookups)
 						for n := range e.Addrs {
 							if _, ok := names[n]; !ok {
@@ -1304,14 +1377,24 @@ func run(args []string) error {
 			prot.heartbeat()
 			// Steering (or run with -network on, which may steer): in bridge
 			// mode replies always cross the appliance, and nothing is masqueraded.
-			if st := prot.state(); st == protSteering || st == protManual {
-				found, err := oneway.update(now)
+			// One read of the conntrack table a minute, for the one-way check
+			// (steering only) and the scan check (any mode).
+			var found []oneWayDevice
+			if now.Sub(lastConnDump) >= oneWayEvery {
+				lastConnDump = now
+				conns, err := conntrack.Dump()
 				if err != nil && err.Error() != onewayErr {
 					onewayErr = err.Error()
-					log.Printf("checking for one-way traffic: %v", err)
+					log.Printf("reading the conntrack table: %v", err)
 				} else if err == nil {
 					onewayErr = ""
+					if st := prot.state(); st == protSteering || st == protManual {
+						found = oneway.saw(conns, now)
+					}
+					scan.saw(conns, now)
 				}
+			}
+			{
 				for _, d := range found {
 					name := d.IP.String()
 					if d.MAC != "" {

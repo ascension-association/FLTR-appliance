@@ -288,6 +288,7 @@ don't count. One event per person, or device that isn't anyone's, per day,
 which grows like `night_activity`: `user`, `from`, `devices`, and `sites`
 the services looked up, which network protection blocked; for a smart home
 device the message says that's unusual for it),
+`many_addresses` (from FLTR 0.4.11: a device tried to connect to many internet addresses in a minute, minute after minute: 30 addresses that never answered or 10 on ports worms spread over (TCP 22, 23, 2323, 445, 3389, 5555 and 7547) for 2 minutes in a row for a smart home device, 100 or 30 for 3 minutes for any other. That's how a taken-over camera or computer spreads, though games and file-sharing apps on phones and computers can do it too, and the message says so. One event per device per day, which grows with each further minute: `device` (`mac …` or `ip …`), `mac` when known, `user` if it's someone's, `devices` its name, `from` and `to`, `minutes` over the limit, `addresses` tried in them, `ports` the worm ports among them, and `held`, `true` when FLTR keeps a smart home device to the addresses its own lookups gave it (`kept_since` in `GET /devices`). A device whose connections get no answer at all isn't counted: that's the router sending replies around FLTR (`one_way`). `PUT /devices/{mac}/expected` stops them for a device for 7 days, and `PUT /threat-alerts` for every device),
 `smart_home_impostor` (from FLTR 0.3.12: something using a smart home or
 shared device's MAC address says different things about itself on the network
 than the device did, such as another OS, host name or DHCP fingerprint:
@@ -542,6 +543,7 @@ device in the list it is. This helps the app pick devices for a user.
   itself; also for a shared device's). `allowed_sites` lists the domains a parent allowed on this
   device only (`PUT /devices/{mac}/allow/{domain}`), for any device. All are
   missing when they don't apply.
+- From FLTR 0.4.11, `kept_since` is when FLTR started keeping a smart home device to the internet addresses its own lookups give it, after it tried to reach many addresses (a `many_addresses` event). It may still reach the home network and the addresses it looks up, so it keeps working with its own cloud; connections to any other internet address are refused. It's let go after a day without trying many addresses, by `DELETE /devices/{mac}/kept`, or by `PUT /devices/{mac}/expected`. FLTR keeps its IPv4 addresses only (`PUT /ipv6` allows IPv6). It's kept across restarts, in `/data/api/scan.json`, and missing for devices FLTR isn't keeping.
 - From FLTR 0.3.13, `app_seen` is when the FLTR app was last used on the device (to within an hour), for the phones the app runs on: they stay online while the home is paused (`PUT /pause`). It is missing for other devices.
 
 ### `DELETE /api/v1/devices/{id}`
@@ -605,6 +607,14 @@ From FLTR 0.3.12. Says the smart home or shared device with this MAC address is 
 ### `PUT /api/v1/devices/{mac}/allow/{domain}` and `DELETE`
 
 From FLTR 0.3.12. Allows a domain (with its subdomains) that a domain list blocks, or that a smart home device's lock blocks, on one device only, by MAC address (an IP address answers 400), until taken back with `DELETE`. `domain` takes what a parent typed or picked, as for `PUT /allowlist/{domain}`. It answers `{"mac": "68:54:5a:54:01:23", "domains": ["nest.com"]}`, the device's allowed domains now, and is logged as a change (`change` `site_allowed` or `site_disallowed`). At most 100 per device; adult content stays blocked whatever is allowed. Kept in the settings file (`device_allow`), and dropped when the device is removed from the list.
+
+### `PUT /api/v1/devices/{mac}/expected`
+
+From FLTR 0.4.11. "That was expected", for a threat alert about the device with this MAC address: `{"kind": "many_addresses"}` stops `many_addresses` events for it for 7 days, and lets it go if FLTR was keeping it to its usual sites. Other kinds answer 400. It answers `{"mac": "68:54:5a:54:01:23", "kind": "many_addresses"}` and is logged as a change (`change` `alert_expected`).
+
+### `DELETE /api/v1/devices/{mac}/kept`
+
+From FLTR 0.4.11. Lets a device FLTR keeps to its usual sites (`kept_since` in `GET /devices`) reach any address again. It answers `{"mac": "68:54:5a:54:01:23", "kept": false}`, or 404 if FLTR wasn't keeping it, and is logged as a change (`change` `device_released`). If it tries to reach many addresses again, it's kept again.
 
 ### `GET /api/v1/names` and `PUT /api/v1/names`
 
@@ -873,7 +883,7 @@ From FLTR 0.4.8, a device's packets count as a try only when it also looked up a
   at `client`, so no change goes without a trace: `change` says what kind
   (`protocols` for `PUT /protocols`, `allowlist_add` and `allowlist_remove`
   for `/allowlist`, `site_allowed` and `site_disallowed` for site requests
-  allowed or taken back), `detail` says how in words, and `host` names the
+  allowed or taken back, and others named with each call), `detail` says how in words, and `host` names the
   site, if any. These have `proto` `app`, `class` `Settings` and no `user`,
   and (from FLTR 0.3.9) `mac`, the phone's MAC address, when the appliance knows it.
   Changes that change nothing (allowing a site twice) aren't recorded.
@@ -1037,6 +1047,10 @@ switch off again.
 ### `GET /api/v1/oisd` and `PUT /api/v1/oisd`
 
 From FLTR 0.4.8. `{"big": true}`: whether ads, trackers and malware are blocked with [OISD Big](https://oisd.nl/), the default, rather than OISD Small (the app's **Block malware and trackers** switch). Big blocks ads, phishing, malvertising, malware, spyware, ransomware, cryptojacking and tracking; Small, basic ads mostly. Choosing Small is kept in the settings file (`oisd_small`), and network protection downloads the other list and switches to it within a minute or so. If OISD Big can't be downloaded, OISD Small is loaded instead. It applies only while network protection uses its default lists: a `-blocklists` without OISD Big is left as it is. Changes are logged (reason `change`, `change` `oisd`). In 0.4.8 Small was the default and Big a choice (`oisd_big`); from 0.4.9 Big is the default for every home, and an `oisd_big` left in the settings file is ignored.
+
+### `GET /api/v1/threat-alerts` and `PUT /api/v1/threat-alerts`
+
+From FLTR 0.4.11. `{"on": true}`: whether FLTR watches for devices behaving as if something unwanted took them over (the app's **Watch for hacked devices** switch), on by default: today, a device trying to reach many addresses (`many_addresses` events, and keeping a smart home device that does to its usual sites). Turning it off is kept in the settings file (`threat_alerts_off`) and logged (`change` `threat_alerts`). Devices FLTR already keeps stay kept until let go. `-scan-alerts=false` turns the check off whatever the switch says.
 
 ### `GET /api/v1/steer-exclude` and `PUT /api/v1/steer-exclude`
 
