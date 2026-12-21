@@ -930,6 +930,8 @@ make test
 To build for one architecture only, run `make ndpi ARCHS=amd64` and
 `make ARCHS=amd64`.
 
+The Android app builds two things from this repository, at a commit it pins: `cmd/fltr-away`, the helper that carries remote access, and `mobile/`, the app's own filter for _Protect this phone_ (FLTR 0.7.0), bound with gomobile. `mobile/` runs `internal/filter` on DNS queries the app's VPN hands it (`internal/dnstun`), with the default lists kept as a `filter.CompactBlocklist`, about 34 MB of memory for two million domains instead of about 230 MB. `LISTDIR=/tmp/lists go test -tags memcheck -run TestMemory -v ./mobile` measures that with the real lists.
+
 `scripts/netns-test.sh` runs an end-to-end test without root. It uses
 unprivileged network namespaces to build client, router and server
 namespaces, runs FLTR with real nftables and NFQUEUE or NFLOG, and checks

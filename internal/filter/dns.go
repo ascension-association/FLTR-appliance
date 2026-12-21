@@ -25,7 +25,7 @@ import (
 type SafeSearch struct {
 	upstreams  []string // tried in order; later entries are failover
 	client     *dns.Client
-	blocklist  *Blocklist // optional; nil disables domain blocking
+	blocklist  Lists // optional; nil disables domain blocking
 	onBlock    func(Block)
 	onLookup   func(Lookup)
 	allowed    func(client netip.Addr, name string) bool
@@ -41,9 +41,28 @@ type SafeSearch struct {
 	cache map[string]cacheEntry // safe-host -> addresses, briefly cached
 }
 
+// Lists is what SafeSearch blocks domains with: a Blocklist, or on a phone
+// a CompactBlocklist.
+type Lists interface {
+	// Source reports whether qname is blocked, by which list, and the
+	// listed domain that matched.
+	Source(qname string) (source, entry string, ok bool)
+	// Locked reports whether qname is on a locked list.
+	Locked(qname string) bool
+}
+
 // SetBlocklist attaches a domain blocklist; matching names are sinkholed
 // (answered NXDOMAIN) before any rewrite or forward.
-func (s *SafeSearch) SetBlocklist(b *Blocklist) { s.blocklist = b }
+func (s *SafeSearch) SetBlocklist(b *Blocklist) {
+	if b == nil {
+		s.blocklist = nil
+		return
+	}
+	s.blocklist = b
+}
+
+// SetLists is SetBlocklist for any Lists.
+func (s *SafeSearch) SetLists(l Lists) { s.blocklist = l }
 
 // Block is a query the resolver sinkholed.
 type Block struct {
@@ -239,6 +258,10 @@ func isGoogleCCTLD(n string) bool {
 	n = strings.TrimPrefix(n, "www.")
 	return strings.HasPrefix(n, "google.") && strings.Count(n, ".") <= 2
 }
+
+// ServeDNS answers one query, as the listeners Start opens do: for a
+// resolver that gets queries another way, such as the Android app's VPN.
+func (s *SafeSearch) ServeDNS(w dns.ResponseWriter, r *dns.Msg) { s.handler(w, r) }
 
 func (s *SafeSearch) handler(w dns.ResponseWriter, r *dns.Msg) {
 	if len(r.Question) == 0 {
