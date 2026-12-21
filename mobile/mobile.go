@@ -192,7 +192,7 @@ func (p *Protection) Stop() {
 // serveDNS answers one lookup: filtered, or at home passed to the appliance.
 func (p *Protection) serveDNS(w dns.ResponseWriter, r *dns.Msg) {
 	if home := p.home.Load(); home != nil && *home != "" {
-		c := &dns.Client{Timeout: 4 * time.Second}
+		c := &dns.Client{Timeout: 2 * time.Second}
 		if in, _, err := c.Exchange(r, *home); err == nil {
 			w.WriteMsg(in)
 			return
