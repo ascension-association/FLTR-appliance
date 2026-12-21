@@ -203,6 +203,49 @@ func TestSmartHomeLearnThenLock(t *testing.T) {
 	}
 }
 
+func TestSmartHomeHeldWhileLearning(t *testing.T) {
+	f, _, locks := smartFixture(t)
+	ip := netip.MustParseAddr(doorbellIP)
+	kept := map[string]time.Time{}
+	f.srv.cfg.Threat.Kept = func() map[string]time.Time { return kept }
+	f.do("PUT", "/api/v1/smart-home/"+doorbellMAC, "", nil)
+	f.srv.LearnLookups(ip, []string{"fw.ring.com"}, f.now)
+
+	// Held in its learning week: locked at once to what it learned so far,
+	// and it learns nothing more.
+	kept[doorbellMAC] = f.now
+	f.srv.LearnLookups(ip, []string{"evil.example.net"}, f.now.Add(time.Hour))
+	f.srv.SyncAllows()
+	l := readLocks(t, locks)
+	if len(l) != 1 || l[0].MAC != doorbellMAC || !slices.Contains(l[0].Domains, "ring.com") || slices.Contains(l[0].Domains, "example.net") {
+		t.Fatalf("locks while held = %+v", l)
+	}
+	var ds []Device
+	f.do("GET", "/api/v1/devices", "", &ds)
+	if i := slices.IndexFunc(ds, func(d Device) bool { return d.MAC == doorbellMAC }); i < 0 || !ds[i].Locked {
+		t.Errorf("listed as %+v", ds)
+	}
+
+	// Let go: learning again, and unlocked until its week is up.
+	delete(kept, doorbellMAC)
+	f.srv.SyncAllows()
+	if l := readLocks(t, locks); len(l) != 0 {
+		t.Errorf("locked after it was let go: %+v", l)
+	}
+	f.srv.LearnLookups(ip, []string{"es.nest.com"}, f.now.Add(2*time.Hour))
+	if st, _ := f.srv.smart.get(doorbellMAC); !slices.Equal(st.Learned, []string{"nest.com", "ring.com"}) {
+		t.Errorf("learned %v", st.Learned)
+	}
+
+	// Held having learned nothing: kept to its looked-up addresses only.
+	f.srv.smart.devs[doorbellMAC].Learned = nil
+	kept[doorbellMAC] = f.now
+	f.srv.SyncAllows()
+	if l := readLocks(t, locks); len(l) != 0 {
+		t.Errorf("locked a held device that learned nothing: %+v", l)
+	}
+}
+
 func TestSmartHomeImpostors(t *testing.T) {
 	f, _, _ := smartFixture(t)
 	info := devinfo.Info{OS: "Linux", Hostname: "RingDoorbell-23", DHCPParams: "1,3,6,12,15,28,42"}

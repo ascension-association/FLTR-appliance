@@ -26,7 +26,10 @@ import (
 //
 //   - For a week after it's marked (learnFor), the sites it looks up. After
 //     that it's locked to them (and to sites a parent allows): anything else
-//     it looks up is blocked (see filter.DeviceLocks).
+//     it looks up is blocked (see filter.DeviceLocks). One held for
+//     reaching many addresses (ThreatHooks.Kept) in its learning week is
+//     locked at once to the sites learned so far, and learns no more until
+//     it's let go: a taken-over device can't add the sites it wants.
 //   - What it says about itself on the network (DHCP fingerprint, host
 //     name, OS), from the first time FLTR hears it. Many devices say more
 //     than one thing (a TV asks for its network settings one way from
@@ -205,8 +208,19 @@ func (st *smartStore) get(mac string) (smartState, bool) {
 // learning rather than lose the internet.
 func lockFrom(d smartState) time.Time { return d.Marked.Add(learnFor) }
 
-func locked(d smartState, now time.Time) bool {
-	return len(d.Learned) > 0 && !now.Before(lockFrom(d))
+// locked reports whether d is locked to its learned sites: past its
+// learning week, or held (see ThreatHooks.Kept) before then.
+func locked(d smartState, now time.Time, held bool) bool {
+	return len(d.Learned) > 0 && (held || !now.Before(lockFrom(d)))
+}
+
+// heldMACs are the devices held to the addresses they looked up, by MAC
+// (none without threat alerts). Called without st.mu held.
+func (s *Server) heldMACs() map[string]time.Time {
+	if s.cfg.Threat.Kept == nil {
+		return nil
+	}
+	return s.cfg.Threat.Kept()
 }
 
 // registrable is name's registrable domain under the ICANN suffixes
@@ -243,6 +257,7 @@ func (s *Server) LearnLookups(client netip.Addr, names []string, now time.Time) 
 	if !slices.Contains(s.smartHomeSet(), mac) {
 		return
 	}
+	_, held := s.heldMACs()[mac]
 	st := s.smart
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -252,7 +267,7 @@ func (s *Server) LearnLookups(client netip.Addr, names []string, now time.Time) 
 		d = &smartState{Marked: now}
 		st.devs[mac] = d
 	}
-	if locked(*d, now) {
+	if held || locked(*d, now, false) {
 		return
 	}
 	changed := false
@@ -272,20 +287,22 @@ func (s *Server) LearnLookups(client netip.Addr, names []string, now time.Time) 
 }
 
 // syncLocks writes the locks for network protection: every smart home
-// device past its learning week, with its addresses and the sites it may
+// device past its learning week or held in it, with its addresses and the sites it may
 // look up. Called from SyncAllows.
 func (s *Server) syncLocks(set *settings.Settings, current map[string]string) {
 	if s.cfg.LockFile == "" {
 		return
 	}
 	now := s.cfg.Now()
+	held := s.heldMACs()
 	st := s.smart
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	var locks []filter.DeviceLock
 	for _, mac := range set.SmartHome {
 		d := st.devs[mac]
-		if d == nil || !locked(*d, now) {
+		_, h := held[mac]
+		if d == nil || !locked(*d, now, h) {
 			continue
 		}
 		lk := filter.DeviceLock{MAC: mac}
@@ -443,6 +460,7 @@ func (s *Server) smartHomeInfo(d *Device, set *settings.Settings) {
 		return
 	}
 	_, watch := watched(set)[mac]
+	_, held := s.heldMACs()[mac]
 	st, ok := s.smart.get(mac)
 	d.Impostor = ok && watch && st.Impostor != nil
 	if !slices.Contains(set.SmartHome, mac) {
@@ -452,7 +470,7 @@ func (s *Server) smartHomeInfo(d *Device, set *settings.Settings) {
 	if ok {
 		from := lockFrom(st)
 		d.LockFrom = &from
-		d.Locked = locked(st, s.cfg.Now())
+		d.Locked = locked(st, s.cfg.Now(), held)
 		d.LearnedSites = st.Learned
 	}
 }

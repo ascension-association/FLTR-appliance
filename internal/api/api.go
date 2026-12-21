@@ -1058,7 +1058,8 @@ type Device struct {
 	Blocked bool `json:"blocked,omitempty"`
 	// SmartHome: a parent marked it as smart home gear (PUT
 	// /smart-home/{mac}). It learns the sites it uses (LearnedSites) until
-	// LockFrom, then is Locked to them and AllowedSites. Impostor:
+	// LockFrom, then is Locked to them and AllowedSites (sooner if it's
+	// held, KeptSince, with sites learned). Impostor:
 	// something using its address says different things about itself.
 	SmartHome    bool       `json:"smart_home,omitempty"`
 	LockFrom     *time.Time `json:"lock_from,omitempty"`
