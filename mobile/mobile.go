@@ -19,6 +19,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -116,6 +117,10 @@ func (p *Protection) reload() {
 	// Building takes several times the finished lists' memory: give it
 	// back to Android now rather than whenever the runtime gets to it.
 	debug.FreeOSMemory()
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	log.Printf("protection: %d domains blocked; memory in use %.0f MB, held %.0f MB",
+		p.bl.Load().Len(), float64(m.HeapInuse)/1e6, float64(m.Sys-m.HeapReleased)/1e6)
 }
 
 // current is the block list in use, swapped whole on each reload.
