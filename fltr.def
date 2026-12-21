@@ -13,6 +13,7 @@ Stage: build
     go.sum /src/
     *.go /src/
     internal /src/
+    p2p /src/
     scripts /src/
     test /src/
 
