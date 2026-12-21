@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,7 +38,12 @@ func TestThreatAlertsAPI(t *testing.T) {
 			delete(kept, mac)
 			return ok
 		},
-		Expect: func(mac, kind string) { expected = append(expected, mac+" "+kind) },
+		Expect:    func(mac, kind string) { expected = append(expected, mac+" "+kind) },
+		RiskKnown: func(r string) bool { return r == "clear_text_password" },
+		ExpectRisk: func(mac, risk string, sites []string) {
+			expected = append(expected, mac+" "+risk+" "+strings.Join(sites, ","))
+		},
+		FlowRisks: func() any { return []map[string]any{{"risk": "clear_text_password", "count": 2}} },
 	}
 	mac, _ := net.ParseMAC(plug)
 	f.srv.Seen(netip.MustParseAddr("192.168.1.20"), mac, "", "", "", f.now)
@@ -52,6 +58,27 @@ func TestThreatAlertsAPI(t *testing.T) {
 	}
 	if code := f.do("PUT", "/api/v1/devices/"+plug+"/expected", `{"kind": "large_upload"}`, nil); code != http.StatusBadRequest {
 		t.Errorf("unknown kind: %d", code)
+	}
+	if code := f.do("PUT", "/api/v1/devices/"+plug+"/expected", `{"kind": "risky_connection", "risk": "clear_text_password", "sites": ["cam.example", " "]}`, nil); code != http.StatusOK ||
+		len(expected) != 2 || expected[1] != plug+" clear_text_password cam.example" {
+		t.Errorf("risky_connection expected: %d %v", code, expected)
+	}
+	for _, body := range []string{
+		`{"kind": "risky_connection", "risk": "clear_text_password"}`,
+		`{"kind": "risky_connection", "risk": "self_signed_certificate", "sites": ["nas.example"]}`,
+	} {
+		if code := f.do("PUT", "/api/v1/devices/"+plug+"/expected", body, nil); code != http.StatusBadRequest {
+			t.Errorf("%s: %d", body, code)
+		}
+	}
+	var fr struct {
+		Risks []struct {
+			Risk  string `json:"risk"`
+			Count int    `json:"count"`
+		} `json:"risks"`
+	}
+	if f.do("GET", "/api/v1/flow-risks", "", &fr); len(fr.Risks) != 1 || fr.Risks[0].Count != 2 {
+		t.Errorf("flow-risks = %+v", fr)
 	}
 	if code := f.do("DELETE", "/api/v1/devices/"+plug+"/kept", "", nil); code != http.StatusOK || len(kept) != 0 {
 		t.Errorf("DELETE kept: %d", code)
@@ -70,7 +97,7 @@ func TestThreatAlertsAPI(t *testing.T) {
 			n++
 		}
 	}
-	if n != 3 {
+	if n != 4 {
 		t.Errorf("audits = %+v", f.audits)
 	}
 }

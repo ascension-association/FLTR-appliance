@@ -1,7 +1,10 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/ascension-association/FLTR-appliance/internal/policy"
@@ -10,11 +13,15 @@ import (
 
 // Threat alerts (from FLTR 0.4.11): a device trying to reach many internet
 // addresses ("many_addresses" events). A smart home device that does is
-// kept to the addresses its lookups give it (Device.KeptSince).
+// kept to the addresses its lookups give it (Device.KeptSince). From
+// 0.4.12, connections with one of nDPI's flow risks ("risky_connection").
 
 // Kinds of threat alert a parent can say were expected (PUT
 // /devices/{mac}/expected).
-const KindManyAddresses = "many_addresses"
+const (
+	KindManyAddresses   = "many_addresses"
+	KindRiskyConnection = "risky_connection"
+)
 
 // Change kinds for the activity log.
 const (
@@ -33,6 +40,12 @@ type ThreatHooks struct {
 	Release func(mac string) bool
 	// Expect turns the device's alerts of kind off for a while.
 	Expect func(mac, kind string)
+	// RiskKnown reports whether risk names a flow risk that alerts;
+	// ExpectRisk stops its alerts for these sites on the device.
+	RiskKnown  func(risk string) bool
+	ExpectRisk func(mac, risk string, sites []string)
+	// FlowRisks returns the flow risks seen, for GET /flow-risks.
+	FlowRisks func() any
 }
 
 // getThreatAlerts is GET /threat-alerts: {"on": bool}.
@@ -76,9 +89,11 @@ func (s *Server) putThreatAlerts(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"on": *body.On})
 }
 
-// putExpected is PUT /devices/{mac}/expected, {"kind": "many_addresses"}:
-// "That was expected". The device's alerts of that kind stop for 7 days,
-// and a kept device may reach any address again.
+// putExpected is PUT /devices/{mac}/expected: "That was expected".
+// {"kind": "many_addresses"}: the device's alerts of that kind stop for 7
+// days, and a kept device may reach any address again. {"kind":
+// "risky_connection", "risk": ..., "sites": [...]}: that risk never alerts
+// again for those sites on the device.
 func (s *Server) putExpected(w http.ResponseWriter, r *http.Request) {
 	mac, err := policy.Normalize("mac", r.PathValue("mac"))
 	if err != nil {
@@ -86,17 +101,59 @@ func (s *Server) putExpected(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Kind string `json:"kind"`
+		Kind  string   `json:"kind"`
+		Risk  string   `json:"risk"`
+		Sites []string `json:"sites"`
 	}
-	if err := decode(r, &body); err != nil || body.Kind != KindManyAddresses {
-		writeError(w, http.StatusBadRequest, "want {\"kind\": \"many_addresses\"}")
+	const want = `want {"kind": "many_addresses"} or {"kind": "risky_connection", "risk": ..., "sites": [...]}`
+	if err := decode(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, want)
 		return
 	}
-	if s.cfg.Threat.Expect != nil {
-		s.cfg.Threat.Expect(mac, body.Kind)
+	switch body.Kind {
+	case KindManyAddresses:
+		if s.cfg.Threat.Expect != nil {
+			s.cfg.Threat.Expect(mac, body.Kind)
+		}
+		s.audit(r, ChangeAlertExpected, "", "said "+s.deviceWho(mac)+" reaching many addresses was expected; no such alerts for it for 7 days")
+		writeJSON(w, http.StatusOK, map[string]string{"mac": mac, "kind": body.Kind})
+	case KindRiskyConnection:
+		sites := slices.DeleteFunc(slices.Clone(body.Sites), func(s string) bool { return strings.TrimSpace(s) == "" })
+		if len(sites) == 0 || s.cfg.Threat.RiskKnown == nil || !s.cfg.Threat.RiskKnown(body.Risk) {
+			writeError(w, http.StatusBadRequest, want)
+			return
+		}
+		if s.cfg.Threat.ExpectRisk != nil {
+			s.cfg.Threat.ExpectRisk(mac, body.Risk, sites)
+		}
+		s.audit(r, ChangeAlertExpected, "", fmt.Sprintf("said the %s connection from %s to %s was expected; no such alerts for them again", riskWords(body.Risk), s.deviceWho(mac), strings.Join(sites, ", ")))
+		writeJSON(w, http.StatusOK, map[string]any{"mac": mac, "kind": body.Kind, "risk": body.Risk, "sites": sites})
+	default:
+		writeError(w, http.StatusBadRequest, want)
 	}
-	s.audit(r, ChangeAlertExpected, "", "said "+s.deviceWho(mac)+" reaching many addresses was expected; no such alerts for it for 7 days")
-	writeJSON(w, http.StatusOK, map[string]string{"mac": mac, "kind": body.Kind})
+}
+
+// riskWords names a flow risk for the activity log.
+func riskWords(risk string) string {
+	switch risk {
+	case "possible_exploit":
+		return "exploit-pattern"
+	case "clear_text_password":
+		return "unencrypted password"
+	case "dga_domain":
+		return "machine-made name"
+	}
+	return strings.ReplaceAll(risk, "_", " ")
+}
+
+// getFlowRisks is GET /flow-risks: the flow risks seen, how often, and the
+// latest flows with each.
+func (s *Server) getFlowRisks(w http.ResponseWriter, r *http.Request) {
+	var risks any = []any{}
+	if s.cfg.Threat.FlowRisks != nil {
+		risks = s.cfg.Threat.FlowRisks()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"risks": risks})
 }
 
 // deleteKept is DELETE /devices/{mac}/kept: a device kept to its

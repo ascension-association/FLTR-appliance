@@ -46,6 +46,7 @@ type Decision struct {
 	Host   string           // SNI / host name, if any
 	JA4    string           // JA4 client fingerprint, if any
 	Label  string           // name of the client software, from Config.Label
+	Risk   ndpi.Risks       // nDPI's flow risks
 	Target bool             // classified as one of the blocked protocols
 	Block  bool             // Target, matched the policy, and no allowance left
 	Rule   string           // policy rule that matched
@@ -247,6 +248,7 @@ func (e *Engine) decide(f *flow, r ndpi.Result, info pktInfo, fromClient bool, d
 		Class:  e.cfg.Module.Describe(r),
 		Host:   r.Host,
 		JA4:    r.JA4,
+		Risk:   r.Risk,
 		Target: e.isTarget(r),
 	}
 	if d.JA4 != "" && e.cfg.Label != nil {
@@ -325,4 +327,12 @@ func (e *Engine) Close() {
 		f.nf.Free()
 		delete(e.flows, k)
 	}
+}
+
+// DGA reports whether nDPI finds the host name machine-made (see
+// ndpi.Module.DGA), using the engine's module safely.
+func (e *Engine) DGA(name string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.cfg.Module.DGA(name)
 }

@@ -154,6 +154,10 @@ type Event struct {
 	Addresses int    `json:"addresses,omitempty"`
 	Ports     []int  `json:"ports,omitempty"`
 	Held      bool   `json:"held,omitempty"`
+	// For kind "risky_connection" (FLTR 0.4.12), one event per device,
+	// risk and day: Device and MAC as above, the risk (one name), and the
+	// sites it was seen with, in Sites.
+	Risks []string `json:"risks,omitempty"`
 }
 
 // activeWindow is how recent a device's traffic must be to count in
@@ -363,6 +367,7 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("PUT /api/v1/threat-alerts", s.putThreatAlerts)
 	mux.HandleFunc("PUT /api/v1/devices/{mac}/expected", s.putExpected)
 	mux.HandleFunc("DELETE /api/v1/devices/{mac}/kept", s.deleteKept)
+	mux.HandleFunc("GET /api/v1/flow-risks", s.getFlowRisks)
 	mux.HandleFunc("GET /api/v1/steer-exclude", s.getSteerExclude)
 	mux.HandleFunc("PUT /api/v1/steer-exclude", s.putSteerExclude)
 	mux.HandleFunc("GET /api/v1/sessions", s.listSessions)

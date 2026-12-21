@@ -20,6 +20,7 @@ typedef struct {
 	int state;
 	char ja4[37];
 	char host[80];
+	uint64_t risk;
 } gk_result;
 
 static void gk_fill(struct ndpi_flow_struct *f, ndpi_protocol *p, gk_result *r) {
@@ -35,6 +36,15 @@ static void gk_fill(struct ndpi_flow_struct *f, ndpi_protocol *p, gk_result *r) 
 	if (ndpi_stack_is_tls_like(&p->protocol_stack))
 		strncpy(r->ja4, f->protos.tls_quic.ja4_client, sizeof(r->ja4) - 1);
 	strncpy(r->host, f->host_server_name, sizeof(r->host) - 1);
+	r->risk = f->risk;
+}
+
+// gk_dga reports whether nDPI's heuristic thinks name looks machine-made.
+static int gk_dga(struct ndpi_detection_module_struct *m, const char *name) {
+	char buf[256];
+	strncpy(buf, name, sizeof(buf) - 1);
+	buf[sizeof(buf) - 1] = 0;
+	return ndpi_check_dga_name(m, NULL, buf, 1, 0, 0);
 }
 
 static struct ndpi_detection_module_struct *gk_init(int license) {
@@ -143,6 +153,54 @@ type Result struct {
 	State       State
 	JA4         string // JA4 client fingerprint (TLS/QUIC flows only)
 	Host        string // SNI / HTTP host / DNS query name
+	Risk        Risks  // nDPI's flow risks found so far
+}
+
+// Risk is one of nDPI's flow risks.
+type Risk uint8
+
+// The flow risks FLTR uses (see risk.go in package main).
+const (
+	RiskBinaryTransfer       Risk = C.NDPI_BINARY_APPLICATION_TRANSFER
+	RiskNonStandardPort      Risk = C.NDPI_KNOWN_PROTOCOL_ON_NON_STANDARD_PORT
+	RiskSelfSignedCert       Risk = C.NDPI_TLS_SELFSIGNED_CERTIFICATE
+	RiskExpiredCert          Risk = C.NDPI_TLS_CERTIFICATE_EXPIRED
+	RiskDGADomain            Risk = C.NDPI_SUSPICIOUS_DGA_DOMAIN
+	RiskMaliciousJA4         Risk = C.NDPI_MALICIOUS_FINGERPRINT
+	RiskClearTextPassword    Risk = C.NDPI_CLEAR_TEXT_CREDENTIALS
+	RiskPossibleExploit      Risk = C.NDPI_POSSIBLE_EXPLOIT
+	RiskMalwareHostContacted Risk = C.NDPI_MALWARE_HOST_CONTACTED
+)
+
+// String is nDPI's description of r, e.g. "Suspicious DGA domain name".
+func (r Risk) String() string {
+	return C.GoString(C.ndpi_risk2str(C.ndpi_risk_enum(r)))
+}
+
+// Risks is a set of flow risks (nDPI's ndpi_risk bitmap).
+type Risks uint64
+
+// Of returns the set holding rs.
+func Of(rs ...Risk) Risks {
+	var s Risks
+	for _, r := range rs {
+		s |= 1 << r
+	}
+	return s
+}
+
+// Has reports whether r is in s.
+func (s Risks) Has(r Risk) bool { return s&(1<<r) != 0 }
+
+// List returns the risks in s, in nDPI's order.
+func (s Risks) List() []Risk {
+	var out []Risk
+	for r := Risk(0); r < 64; r++ {
+		if s.Has(r) {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // Has reports whether id appears anywhere in the classification.
@@ -237,6 +295,16 @@ func (m *Module) Protocols() []ProtoInfo {
 	return ps
 }
 
+// DGA reports whether nDPI's heuristic finds the host name machine-made,
+// the way malware makes up names to find its server. nDPI runs the same
+// check on the SNI and HTTP Host of flows it hasn't matched to a known
+// service (RiskDGADomain).
+func (m *Module) DGA(name string) bool {
+	cs := C.CString(name)
+	defer C.free(unsafe.Pointer(cs))
+	return C.gk_dga(m.m, cs) != 0
+}
+
 // NewFlow allocates flow state. It must be released with Free.
 func (m *Module) NewFlow() *Flow {
 	f := C.gk_flow_new()
@@ -282,6 +350,7 @@ func convert(r *C.gk_result) Result {
 		State:  State(r.state),
 		JA4:    strings.ToLower(C.GoString(&r.ja4[0])),
 		Host:   C.GoString(&r.host[0]),
+		Risk:   Risks(r.risk),
 	}
 	for i := 0; i < int(r.stack_num); i++ {
 		res.Stack = append(res.Stack, uint16(r.stack[i]))

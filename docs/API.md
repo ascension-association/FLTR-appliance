@@ -289,6 +289,7 @@ which grows like `night_activity`: `user`, `from`, `devices`, and `sites`
 the services looked up, which network protection blocked; for a smart home
 device the message says that's unusual for it),
 `many_addresses` (from FLTR 0.4.11: a device tried to connect to many internet addresses in a minute, minute after minute: 30 addresses that never answered or 10 on ports worms spread over (TCP 22, 23, 2323, 445, 3389, 5555 and 7547) for 2 minutes in a row for a smart home device, 100 or 30 for 3 minutes for any other. That's how a taken-over camera or computer spreads, though games and file-sharing apps on phones and computers can do it too, and the message says so. One event per device per day, which grows with each further minute: `device` (`mac …` or `ip …`), `mac` when known, `user` if it's someone's, `devices` its name, `from` and `to`, `minutes` over the limit, `addresses` tried in them, `ports` the worm ports among them, and `held`, `true` when FLTR keeps a smart home device to the addresses its own lookups gave it (`kept_since` in `GET /devices`). A device whose connections get no answer at all isn't counted: that's the router sending replies around FLTR (`one_way`). `PUT /devices/{mac}/expected` stops them for a device for 7 days, and `PUT /threat-alerts` for every device),
+`risky_connection` (from FLTR 0.4.12: one of a device's connections had a flow risk nDPI found in its first packets, one of `possible_exploit` (a request matching a known exploit pattern, such as Log4J), `clear_text_password` (a password sent without encryption) or `dga_domain` (a connection to a machine-made host name, the way unwanted software finds its server; a name under a cloud's or service's own domain doesn't count). Sites a parent allowed don't alert. For phones and computers the message names the ordinary explanation first. One event per device, risk and day, which grows with each new site: `device`, `mac`, `user`, `devices`, `from` and `to` as for `many_addresses`, `risks` (the one risk) and `sites` (host names, or the server's address without one; at most 10). `PUT /devices/{mac}/expected` stops the risk for those sites on the device, and `PUT /threat-alerts` stops them all),
 `smart_home_impostor` (from FLTR 0.3.12: something using a smart home or
 shared device's MAC address says different things about itself on the network
 than the device did, such as another OS, host name or DHCP fingerprint:
@@ -610,7 +611,11 @@ From FLTR 0.3.12. Allows a domain (with its subdomains) that a domain list block
 
 ### `PUT /api/v1/devices/{mac}/expected`
 
-From FLTR 0.4.11. "That was expected", for a threat alert about the device with this MAC address: `{"kind": "many_addresses"}` stops `many_addresses` events for it for 7 days, and lets it go if FLTR was keeping it to its usual sites. Other kinds answer 400. It answers `{"mac": "68:54:5a:54:01:23", "kind": "many_addresses"}` and is logged as a change (`change` `alert_expected`).
+From FLTR 0.4.11. "That was expected", for a threat alert about the device with this MAC address: `{"kind": "many_addresses"}` stops `many_addresses` events for it for 7 days, and lets it go if FLTR was keeping it to its usual sites. It answers `{"mac": "68:54:5a:54:01:23", "kind": "many_addresses"}`.
+
+From FLTR 0.4.12, `{"kind": "risky_connection", "risk": "clear_text_password", "sites": ["cam.example"]}`, with the `risks` and `sites` of a `risky_connection` event, stops that risk alerting again for those sites on the device, for good. It answers with the same fields and `mac`.
+
+Other kinds, or a `risky_connection` without sites or with a risk that doesn't alert, answer 400. Both are logged as a change (`change` `alert_expected`).
 
 ### `DELETE /api/v1/devices/{mac}/kept`
 
@@ -1048,9 +1053,37 @@ switch off again.
 
 From FLTR 0.4.8. `{"big": true}`: whether ads, trackers and malware are blocked with [OISD Big](https://oisd.nl/), the default, rather than OISD Small (the app's **Block malware and trackers** switch). Big blocks ads, phishing, malvertising, malware, spyware, ransomware, cryptojacking and tracking; Small, basic ads mostly. Choosing Small is kept in the settings file (`oisd_small`), and network protection downloads the other list and switches to it within a minute or so. If OISD Big can't be downloaded, OISD Small is loaded instead. It applies only while network protection uses its default lists: a `-blocklists` without OISD Big is left as it is. Changes are logged (reason `change`, `change` `oisd`). In 0.4.8 Small was the default and Big a choice (`oisd_big`); from 0.4.9 Big is the default for every home, and an `oisd_big` left in the settings file is ignored.
 
+### `GET /api/v1/flow-risks`
+
+From FLTR 0.4.12. The nDPI flow risks FLTR watches that its devices' connections have had, for working out which are worth an alert. `{"risks": [...]}`, in a fixed order, only risks seen so far, each with `risk` (as in `risky_connection` events, or one of `malicious_fingerprint`, `malware_host`, `binary_transfer`, `self_signed_certificate`, `expired_certificate`, `non_standard_port`, which are only counted), `name` (nDPI's description), `alerts` (whether it raises `risky_connection` events), `count`, `first` and `last` seen, and `recent`, the latest 20 connections with it, oldest first: `time`, `device`, `host`, `server` (address and port) and `class` (nDPI's classification). It's kept in `flow-risks.json` next to the settings, saved at most once a minute.
+
+```json
+{
+  "risks": [
+    {
+      "risk": "self_signed_certificate",
+      "name": "Self-signed Cert",
+      "alerts": false,
+      "count": 12,
+      "first": "2026-12-20T15:00:00Z",
+      "last": "2026-12-21T09:12:00Z",
+      "recent": [
+        {
+          "time": "2026-12-21T09:12:00Z",
+          "device": "mac 68:54:5a:54:01:23",
+          "host": "nas.example",
+          "server": "203.0.113.7:443",
+          "class": "TLS"
+        }
+      ]
+    }
+  ]
+}
+```
+
 ### `GET /api/v1/threat-alerts` and `PUT /api/v1/threat-alerts`
 
-From FLTR 0.4.11. `{"on": true}`: whether FLTR watches for devices behaving as if something unwanted took them over (the app's **Watch for hacked devices** switch), on by default: today, a device trying to reach many addresses (`many_addresses` events, and keeping a smart home device that does to its usual sites). Turning it off is kept in the settings file (`threat_alerts_off`) and logged (`change` `threat_alerts`). Devices FLTR already keeps stay kept until let go. `-scan-alerts=false` turns the check off whatever the switch says.
+From FLTR 0.4.11. `{"on": true}`: whether FLTR watches for devices behaving as if something unwanted took them over (the app's **Watch for hacked devices** switch), on by default: a device trying to reach many addresses (`many_addresses` events, and keeping a smart home device that does to its usual sites) and, from FLTR 0.4.12, risky connections (`risky_connection` events). Turning it off is kept in the settings file (`threat_alerts_off`) and logged (`change` `threat_alerts`). Devices FLTR already keeps stay kept until let go. `-scan-alerts=false` and `-risk-alerts=false` turn their check off whatever the switch says.
 
 ### `GET /api/v1/steer-exclude` and `PUT /api/v1/steer-exclude`
 

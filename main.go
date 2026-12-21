@@ -358,6 +358,7 @@ func run(args []string) error {
 		logPairing   = fs.String("log-pairing", "new", "when to log the app pairing QR code: new (when the token is created), always (at every start) or never")
 		resetButton  = fs.Bool("reset-button", true, "factory reset (forget paired apps, settings, allowance use and the block log) when the appliance's RST button is held while it powers on, and stays held 5s after fltr starts")
 		deviceInfo   = fs.Bool("device-info", true, "learn what devices are (manufacturer, model, name) from their DHCP requests, mDNS and SSDP/UPnP announcements on the home network, for the app")
+		riskAlerts   = fs.Bool("risk-alerts", true, "tell the parent about connections nDPI finds risky: a known exploit pattern, a password sent without encryption, a machine-made host name (the app's threat alerts switch can also turn it off)")
 		scanAlerts   = fs.Bool("scan-alerts", true, "tell the parent when a device tries to reach many internet addresses, and keep a smart home device that does to the addresses it looks up (the app's threat alerts switch can also turn it off)")
 	)
 	fs.Var(&apiAddrs, "api", "address for the app API (HTTPS), or off; connections from outside the home network are refused (repeatable; default :8443)")
@@ -593,6 +594,8 @@ func run(args []string) error {
 	// The appliance's own MAC addresses, to leave it out of GET /devices.
 	selfMACs := localMACs()
 	var apiSrv *api.Server
+	// Flow risks nDPI finds (see risk.go); set further down.
+	var risks *riskWatch
 	eng := engine.New(engine.Config{
 		Module:     mod,
 		Protocols:  protos,
@@ -605,6 +608,7 @@ func run(args []string) error {
 		},
 		OnDecision: func(d engine.Decision) {
 			bw.note(d, time.Now())
+			risks.noted(d, time.Now())
 			if apiSrv != nil {
 				apiSrv.Seen(d.Client.Addr(), d.MAC, d.Label, d.JA4, d.Host, time.Now())
 			}
@@ -797,6 +801,28 @@ func run(args []string) error {
 		}
 		return fw.AllowHeld(client, servers, d)
 	}
+	// Connections with nDPI flow risks (see risk.go).
+	riskFile := ""
+	if creds != nil {
+		riskFile = filepath.Join(*apiDir, "flow-risks.json")
+	}
+	risks = newRiskWatch(prot, riskFile)
+	risks.home, risks.loc, risks.whose, risks.names, risks.smart = home.Contains, tracker.Location, scan.whose, scan.names, scan.smart
+	risks.on = func() bool {
+		if !*riskAlerts {
+			return false
+		}
+		set, err := settings.Load(c.settingsFile)
+		return err != nil || !set.ThreatAlertsOff
+	}
+	risks.allowed = func(mac, host string) bool {
+		set, err := settings.Load(c.settingsFile)
+		if err != nil {
+			return false
+		}
+		return siteAllowed(set.Allow, host) || mac != "" && siteAllowed(set.DeviceAllow[mac], host)
+	}
+	risks.dga = eng.DGA
 	var btErr string
 	var steer6Err string // the last IPv6 steering check error logged
 	if *networkMode == "off" {
@@ -822,9 +848,12 @@ func run(args []string) error {
 		name, _ := os.Hostname()
 		apiSrv = api.New(api.Config{
 			Threat: api.ThreatHooks{
-				Kept:    scan.heldDevices,
-				Release: scan.release,
-				Expect:  func(mac, kind string) { scan.expect(mac, time.Now()) },
+				Kept:       scan.heldDevices,
+				Release:    scan.release,
+				Expect:     func(mac, kind string) { scan.expect(mac, time.Now()) },
+				RiskKnown:  riskKey,
+				ExpectRisk: risks.expect,
+				FlowRisks:  func() any { return risks.tally() },
 			},
 			AutoPair:     *autoPair,
 			PairWindow:   *pairWindow,
@@ -1394,6 +1423,7 @@ func run(args []string) error {
 					scan.saw(conns, now)
 				}
 			}
+			risks.flush(now)
 			{
 				for _, d := range found {
 					name := d.IP.String()

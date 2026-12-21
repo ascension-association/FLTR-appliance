@@ -596,6 +596,7 @@ the router and the LAN, with no ARP steering (see [Bridge mode](#bridge-mode)).
   uplink's network instead of the LAN.
   `-network=on` starts it regardless, and `-network=off` never does.
 - **Devices reaching many addresses.** From FLTR 0.4.11, FLTR reads the conntrack table once a minute and counts, for each device, the internet addresses it tried to connect to that never answered, and those on ports worms spread over (SSH, Telnet, SMB, Remote Desktop, Android debugging, TR-069). A smart home device over 30 (or 10 on those ports) for 2 minutes in a row, or any other device over 100 (or 30) for 3, gets a `many_addresses` alert, and FLTR keeps a smart home device that does to the addresses its own lookups gave it, so it keeps working with its own cloud, until a parent lets it go or a day passes without it. The app's **Watch for hacked devices** switch (`PUT /threat-alerts`) and `-scan-alerts=false` turn this off. See `GET /status` in [docs/API.md](docs/API.md).
+- **Risky connections.** From FLTR 0.4.12, FLTR reads the flow risks nDPI finds in the first packets of each connection it already classifies, and alerts (`risky_connection`) on three that are rare at home: a request matching a known exploit pattern (such as Log4J), a password sent without encryption, and a connection to a machine-made host name, the way unwanted software finds its server. A machine-made name is checked again on its registered domain, and names under a cloud's or service's own domain (private suffixes of the Public Suffix List, such as `blob.core.windows.net`) don't count. Sites a parent allowed, everywhere or on the device, don't alert. Six more risks (a known-malware TLS fingerprint or server, a program downloaded over plain HTTP, self-signed or expired certificates, a known protocol on an odd port) are only counted, in `GET /flow-risks`, to see which are quiet enough to alert on later. The **Watch for hacked devices** switch and `-risk-alerts=false` turn the alerts off.
 - **Settings.** `-network-args` passes options to network protection,
   separated by spaces. Quote it inside `FLTR_ARGS`, e.g.
   `FLTR_ARGS="-network-args=-targets=192.168.1.50,192.168.1.51 -ech"`. In
@@ -858,6 +859,7 @@ Pass flags through `FLTR_ARGS` (or the `%runscript` in `fltr.def`).
 | `-network`                 | `auto`                                          | Run [network protection](#network-protection): `auto` (only on a one-interface appliance next to the router), `on` or `off`                          |
 | `-network-args`            |                                                 | Options for network protection, separated by spaces                                                                                                  |
 | `-scan-alerts`             | `true`                                          | Alert when a device tries to reach many internet addresses, and keep a smart home device that does to its usual sites                                |
+| `-risk-alerts`             | `true`                                          | Alert on connections nDPI finds risky: a known exploit pattern, a password sent without encryption, a machine-made host name                         |
 | `-allowance`               | `0`                                             | Daily allowance for rules and users without `allow=`; 0 means always blocked                                                                         |
 | `-state`                   | `/data/state.json`*                             | File where allowance use is kept across restarts                                                                                                     |
 | `-reset-time`, `-timezone` | `00:00`, `Local`                                | When daily allowances reset; `Local` follows `TZ`                                                                                                    |
@@ -1003,6 +1005,7 @@ of older releases, or a failing disk, can still come back like that.
 
 - **Only forwarded traffic is seen.** This covers LAN-to-internet traffic. It
   does not cover devices on the same L2 segment or the device's own traffic.
+- **Risky connections are judged on their first packets.** nDPI sees only the packets FLTR classifies a connection on, so a password or exploit pattern sent later in a long connection isn't seen, and neither is anything inside encryption.
 - **Scans of the home network aren't seen.** The check for devices reaching many addresses counts internet addresses only, as FLTR only sees traffic to the internet. A device FLTR keeps to its usual sites is kept by its IPv4 addresses.
 - **MAC matching** works only for clients directly attached to one of the
   device's L2 segments. Phones may use a randomized MAC per network.
