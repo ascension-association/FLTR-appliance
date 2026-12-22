@@ -601,8 +601,12 @@ func run(args []string) error {
 		defer inj.Close()
 	}
 
-	// fw is set once capture has started; no decisions happen before that.
+	// fw is set once capture has started. Packets can reach the queue
+	// listeners before that (a queue rule left from the last run), so the
+	// decision callback reads liveFW, set at the same time, and skips the
+	// kernel shortcuts until then: those packets still get their verdict.
 	var fw *firewall.Firewall
+	var liveFW atomic.Pointer[firewall.Firewall]
 	// apiSrv is set before capture starts, if the API is enabled.
 	// The appliance's own MAC addresses, to leave it out of GET /devices.
 	selfMACs := localMACs()
@@ -637,14 +641,17 @@ func run(args []string) error {
 			return tracker.Remaining(m.Group, m.Allowance, time.Now()) > 0
 		},
 		OnDecision: func(d engine.Decision) {
+			fw := liveFW.Load() // nil until capture has started
 			bw.note(d, time.Now())
 			risks.noted(d, time.Now())
 			if apiSrv != nil {
 				apiSrv.Seen(d.Client.Addr(), d.MAC, d.Label, d.JA4, d.Host, time.Now())
 			}
 			if d.Metered {
-				if err := fw.Meter(d.Tuple.Proto, d.Client, d.Server); err != nil {
-					log.Printf("metering %s -> %s: %v", d.Client, d.Server, err)
+				if fw != nil {
+					if err := fw.Meter(d.Tuple.Proto, d.Client, d.Server); err != nil {
+						log.Printf("metering %s -> %s: %v", d.Client, d.Server, err)
+					}
 				}
 				info := quota.Info{Class: d.Class, Host: d.Host, JA4: d.JA4, Rule: d.Rule, User: d.User}
 				if d.MAC != nil {
@@ -658,16 +665,20 @@ func run(args []string) error {
 			}
 			if !d.Block {
 				// In queue mode, let the rest of the flow skip the queue.
-				if err := fw.Allow(d.Tuple.Proto, d.Client, d.Server); err != nil {
-					log.Printf("allowing %s -> %s: %v", d.Client, d.Server, err)
+				if fw != nil {
+					if err := fw.Allow(d.Tuple.Proto, d.Client, d.Server); err != nil {
+						log.Printf("allowing %s -> %s: %v", d.Client, d.Server, err)
+					}
 				}
 				if c.verbose {
 					log.Print(formatDecision(d))
 				}
 				return
 			}
-			if err := fw.Block(d.Tuple.Proto, d.Client, d.Server); err != nil {
-				log.Printf("blocking %s -> %s: %v", d.Client, d.Server, err)
+			if fw != nil {
+				if err := fw.Block(d.Tuple.Proto, d.Client, d.Server); err != nil {
+					log.Printf("blocking %s -> %s: %v", d.Client, d.Server, err)
+				}
 			}
 			if inj != nil && d.CanReset {
 				if err := inj.Reset(d.Server, d.Client, d.ResetSeq); err != nil {
@@ -680,7 +691,7 @@ func run(args []string) error {
 				}
 			}
 			log.Print(formatDecision(d))
-			if sink.enabled() {
+			if sink.enabled() && fw != nil {
 				if err := sink.Write(blockEntry(d, fw.Mode(), time.Now())); err != nil {
 					log.Printf("writing block log: %v", err)
 				}
@@ -1132,6 +1143,7 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	liveFW.Store(fw)
 	defer func() {
 		// Remove the rules before closing the receivers.
 		if err := fw.Close(); err != nil {
@@ -1266,6 +1278,9 @@ func run(args []string) error {
 					}
 					if ip, err := netip.ParseAddr(e.Client); err == nil {
 						names := maps.Clone(e.Lookups)
+						if names == nil { // a report with addresses only: Lookups was empty, so left out
+							names = map[string]int{}
+						}
 						for n := range e.Addrs {
 							if _, ok := names[n]; !ok {
 								names[n] = 0

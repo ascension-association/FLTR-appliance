@@ -60,3 +60,14 @@ func TestBuildIntervalsNAT64(t *testing.T) {
 		}
 	}
 }
+
+// An IPv4-mapped prefix in a feed is taken as the IPv4 prefix it maps, and
+// one too short to map any is left out, rather than crashing.
+func TestWithNAT64Mapped(t *testing.T) {
+	in := []netip.Prefix{netip.MustParsePrefix("::ffff:8.8.8.0/120"), netip.MustParsePrefix("::ffff:0.0.0.0/90")}
+	got := withNAT64(in, WellKnownNAT64)
+	want := append(slices.Clone(in), netip.MustParsePrefix("64:ff9b::808:800/120"))
+	if !slices.Equal(got, want) {
+		t.Errorf("withNAT64 = %v, want %v", got, want)
+	}
+}

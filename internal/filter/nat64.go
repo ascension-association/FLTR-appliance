@@ -29,13 +29,29 @@ func withNAT64(prefixes []netip.Prefix, pfx netip.Prefix) []netip.Prefix {
 	}
 	out := prefixes
 	for _, p := range prefixes {
-		if !p.Addr().Unmap().Is4() || IsReservedPrefix(netip.PrefixFrom(p.Addr().Unmap(), p.Bits())) {
+		v4, ok := prefix4(p)
+		if !ok || IsReservedPrefix(v4) {
 			continue
 		}
-		p = netip.PrefixFrom(p.Addr().Unmap(), p.Bits()).Masked()
-		out = append(out, netip.PrefixFrom(nat64Addr(pfx, p.Addr()), 96+p.Bits()))
+		out = append(out, netip.PrefixFrom(nat64Addr(pfx, v4.Addr()), 96+v4.Bits()))
 	}
 	return out
+}
+
+// prefix4 returns p as an IPv4 prefix, masked: an IPv4 prefix as it is, and
+// an IPv4-mapped IPv6 one (::ffff:192.0.2.0/120) with its length made an
+// IPv4 one (/24). It reports false for any other prefix, or a mapped one too
+// short to hold an IPv4 prefix.
+func prefix4(p netip.Prefix) (netip.Prefix, bool) {
+	a, bits := p.Addr(), p.Bits()
+	if a.Is4In6() {
+		a, bits = a.Unmap(), bits-96
+	}
+	if !a.Is4() || bits < 0 {
+		return netip.Prefix{}, false
+	}
+	q, err := a.Prefix(bits)
+	return q, err == nil
 }
 
 // addrsWithNAT64 returns ips and, when pfx is valid, the IPv6 equivalent in
