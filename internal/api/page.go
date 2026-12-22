@@ -34,7 +34,8 @@ import (
 // time, what was blocked today), and lets it ask a parent to unblock a site
 // or for more time. A device sees only its own blocks and requests; nothing
 // about other devices, people, or pairing. It's HTTP, and HTTPS for
-// my.fltr.us once the appliance has its certificate (ListenPageTLS). It guards
+// my.fltr.us once the appliance has its certificate (ListenPageTLS), which
+// signing in then requires (signInTLS). It guards
 // against other sites using it through the
 // visitor's browser: it answers only to its own name or address (against
 // DNS rebinding) and requires a token in forms (against cross-site posts).
@@ -152,10 +153,33 @@ func (s *Server) PageHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.page)
 	mux.HandleFunc("POST /request", s.pageRequest)
-	mux.HandleFunc("GET /signin", s.pageSignIn)
-	mux.HandleFunc("POST /signin", s.pagePostSignIn)
-	mux.HandleFunc("GET /signin/wait", s.pageSignInWait)
+	mux.HandleFunc("GET /signin", s.signInTLS(s.pageSignIn))
+	mux.HandleFunc("POST /signin", s.signInTLS(s.pagePostSignIn))
+	mux.HandleFunc("GET /signin/wait", s.signInTLS(s.pageSignInWait))
 	return s.pageGuard(mux)
+}
+
+// signInTLS keeps PINs and session cookies off plain HTTP: while the page
+// has its certificate, a sign-in request over HTTP is only sent on to
+// https://. Without one, signing in over HTTP still works, as a held device
+// would otherwise have no way in.
+//
+// The redirect must stay temporary: browsers remember a permanent one, and
+// the public my.fltr.us, or an appliance with no certificate, needs HTTP.
+func (s *Server) signInTLS(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		base := s.pageURL()
+		if r.TLS != nil || !strings.HasPrefix(base, "https://") {
+			next(w, r)
+			return
+		}
+		if r.Method == http.MethodPost {
+			// A form opened before the certificate came: start again there.
+			http.Redirect(w, r, base+"/signin?n=token", http.StatusSeeOther)
+			return
+		}
+		http.Redirect(w, r, base+r.URL.RequestURI(), http.StatusFound)
+	}
 }
 
 // pageGuard answers only requests for the page's own name or the address

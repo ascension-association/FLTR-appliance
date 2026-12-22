@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -423,5 +424,56 @@ func TestSessionAddReportsPeople(t *testing.T) {
 	}
 	if st.expire(later) {
 		t.Error("reported twice")
+	}
+}
+
+// With a certificate, PINs and session cookies go over HTTPS only; without
+// one, signing in still works over HTTP.
+func TestSignInHTTPS(t *testing.T) {
+	f := newSigninFixture(t)
+	cert, _ := testPageCert(t)
+	cur := cert
+	f.srv.cfg.PageCert = func() *tls.Certificate { return cur }
+	f.see(newPhoneIP, newPhoneMAC)
+	f.held()
+	form := url.Values{"token": {f.token(newPhoneIP)}, "kind": {"person"}, "user": {"kid"}, "pin": {"1234"}}
+
+	for _, c := range []struct {
+		method, path, host, want string
+		form                     url.Values
+		code                     int
+	}{
+		{"GET", "/signin?n=pin", "my.fltr.us", "https://my.fltr.us/signin?n=pin", nil, http.StatusFound},
+		{"GET", "/signin", "fltr.home", "https://my.fltr.us/signin", nil, http.StatusFound},
+		{"GET", "/signin/wait", "192.168.1.1", "https://my.fltr.us/signin/wait", nil, http.StatusFound},
+		{"POST", "/signin", "my.fltr.us", "https://my.fltr.us/signin?n=token", form, http.StatusSeeOther},
+	} {
+		w := f.page(c.method, c.path, newPhoneIP, c.host, c.form)
+		if w.Code != c.code || w.Header().Get("Location") != c.want || cookieFrom(w) != nil {
+			t.Errorf("HTTP %s %s%s = %d %q, cookie %v", c.method, c.host, c.path, w.Code, w.Header().Get("Location"), cookieFrom(w))
+		}
+	}
+	if len(f.srv.signin.sessions.all(f.now)) != 0 {
+		t.Fatal("signed in over HTTP")
+	}
+
+	// The same form over HTTPS signs in, with a Secure cookie.
+	r := httptest.NewRequest("POST", "https://my.fltr.us/signin", strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.RemoteAddr = newPhoneIP + ":50000"
+	w := httptest.NewRecorder()
+	f.srv.PageHandler().ServeHTTP(w, r)
+	if c := cookieFrom(w); w.Header().Get("Location") != "/signin" || c == nil || !c.Secure {
+		t.Errorf("HTTPS sign-in = %d %q, cookie %v", w.Code, w.Header().Get("Location"), c)
+	}
+
+	// No certificate (none yet, or it expired): HTTP works.
+	cur = nil
+	f.see(otherNewIP, otherNewMAC)
+	f.held()
+	form.Set("token", f.token(otherNewIP))
+	w = f.page("POST", "/signin", otherNewIP, "my.fltr.us", form)
+	if c := cookieFrom(w); w.Header().Get("Location") != "/signin" || c == nil || c.Secure {
+		t.Errorf("HTTP sign-in without a certificate = %d %q, cookie %v", w.Code, w.Header().Get("Location"), c)
 	}
 }

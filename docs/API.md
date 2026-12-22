@@ -1034,6 +1034,9 @@ calls this API (it's a parent's).
   lapses.
 - The page leaves a cookie, so a phone that comes back with a new random
   address the same day is signed in again without asking.
+- From FLTR 0.6.9, while the appliance has its certificate for
+  `my.fltr.us` (`page_https`), signing in is HTTPS only: `/signin` over HTTP
+  redirects to `https://my.fltr.us/signin`, and the cookie is `Secure`.
 - `GET /devices` marks held devices `"held": true`, and a signed-in
   device's sign-in as `"session"`.
 

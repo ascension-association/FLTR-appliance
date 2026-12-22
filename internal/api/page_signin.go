@@ -170,7 +170,7 @@ func (s *Server) pagePostSignIn(w http.ResponseWriter, r *http.Request) {
 			back("bad")
 			return
 		}
-		setSessionCookie(w, se, secret)
+		setSessionCookie(w, r, se, secret)
 		s.release(d.MAC)
 		s.sessionsChanged(se)
 		log.Printf("page: %s signed in as %s", d.MAC, user)
@@ -260,7 +260,7 @@ func (s *Server) pageSignInWait(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}); err == nil {
 			se = se2
-			setSessionCookie(w, se, secret)
+			setSessionCookie(w, r, se, secret)
 			if d.MAC != "" {
 				s.release(d.MAC)
 			}

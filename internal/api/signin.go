@@ -499,10 +499,12 @@ func newSessionToken() (secret, hash string) {
 	return secret, hex.EncodeToString(sum[:])
 }
 
-func setSessionCookie(w http.ResponseWriter, se Session, secret string) {
+// setSessionCookie gives the browser the session's cookie. One set over
+// HTTPS is never sent over HTTP.
+func setSessionCookie(w http.ResponseWriter, r *http.Request, se Session, secret string) {
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookie, Value: se.ID + "." + secret, Path: "/",
-		Expires: se.End, HttpOnly: true, SameSite: http.SameSiteLaxMode,
+		Expires: se.End, HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteLaxMode,
 	})
 }
 

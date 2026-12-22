@@ -563,6 +563,12 @@ HTTP to HTTPS and no HSTS on `my.fltr.us`, nor HSTS with
 insist on HTTPS for `my.fltr.us` at home, where an appliance that has no
 certificate yet (or an older appliance) serves only HTTP.
 
+Signing in is different: while the appliance has its certificate, `/signin`
+over HTTP only redirects to `https://my.fltr.us/signin`, so PINs and
+the sign-in cookie never cross the home network in the clear. The redirect is
+a temporary one, which browsers don't remember. With no certificate, signing in
+works over HTTP, so a device waiting to sign in isn't stuck.
+
 The page also answers to `fltr.home`, `fltr.internal` (ICANN reserved
 `.internal` for private networks) and `fltr.local`, which FLTR also
 announces with multicast DNS (port 5353) on the home network's interface.
