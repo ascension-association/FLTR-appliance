@@ -10,13 +10,14 @@
 # else No Access). Every certificate gets a fresh key. The certificate is for
 # my.fltr.us alone, never *.fltr.us: every appliance holds its key.
 #
-# Weekly, it renews once fewer than 30 days are left. Run it by hand to:
+# Certificates last 45 days (Let's Encrypt's tlsserver profile). Checked daily,
+# they're renewed once fewer than 15 days are left. Run it by hand to:
 # - test against Let's Encrypt's staging CA (staging: nothing is published), or
 # - replace the certificate now (force), e.g. if its key got out.
 name: my.fltr.us certificate
 on:
   schedule:
-    - cron: "41 7 * * 1"
+    - cron: "41 7 * * *"
   workflow_dispatch:
     inputs:
       staging:
@@ -56,9 +57,9 @@ jobs:
             echo "due=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           if git show "origin/$BRANCH:$DOMAIN.crt" > current.crt 2>/dev/null &&
-             openssl x509 -in current.crt -noout -checkend $((30 * 86400)); then
+             openssl x509 -in current.crt -noout -checkend $((15 * 86400)); then
             openssl x509 -in current.crt -noout -subject -enddate
-            echo "Not due: more than 30 days left."
+            echo "Not due: more than 15 days left."
             echo "due=false" >> "$GITHUB_OUTPUT"
           else
             echo "due=true" >> "$GITHUB_OUTPUT"
@@ -94,6 +95,7 @@ jobs:
             --accept-tos \
             --email contact@fltr.us \
             --key-type ec384 \
+            --profile tlsserver \
             --dns dreamhost \
             --domains "$DOMAIN" \
             --path "$RUNNER_TEMP/lego"

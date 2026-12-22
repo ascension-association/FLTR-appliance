@@ -536,7 +536,7 @@ Browsers try HTTPS first, and strict ones (Brave, Vanadium, Chrome with
 So the appliance serves `https://my.fltr.us` with a publicly trusted certificate,
 for that name alone. The
 [`page-cert` workflow](.github/workflows/page-cert.yml) gets one from
-Let's Encrypt every couple of months (proving the domain through DreamHost's
+Let's Encrypt about every 30 days, each lasting 45 (proving the domain through DreamHost's
 DNS API), with a fresh key each time, and publishes it on the `page-cert`
 branch with the key encrypted to `keys/page-cert.recipient`. Appliances fetch it
 at start and every 12 hours, decrypt the key with
