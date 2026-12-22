@@ -131,3 +131,34 @@ func TestDayAllowance(t *testing.T) {
 		t.Errorf("week = %v, %v", week, own)
 	}
 }
+
+// On the days the clocks change, bedtime still starts and ends at the times
+// on the clock, not that many hours after midnight.
+func TestBedtimeClockChange(t *testing.T) {
+	denver, err := time.LoadLocation("America/Denver")
+	if err != nil {
+		t.Skip(err)
+	}
+	bt, err := ParseBedtime("21:00", "07:00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		day, h, m int
+		want      bool
+	}{
+		// Spring forward, March 14, 2027: a 23-hour day.
+		{14, 6, 59, true}, {14, 7, 0, false}, {14, 20, 59, false}, {14, 21, 0, true},
+		// Fall back, November 7, 2027: a 25-hour day.
+		{107, 6, 59, true}, {107, 7, 0, false}, {107, 20, 59, false}, {107, 21, 0, true},
+	} {
+		month, day := time.March, c.day
+		if c.day > 100 {
+			month, day = time.November, c.day-100
+		}
+		when := time.Date(2027, month, day, c.h, c.m, 0, 0, denver)
+		if got := bt.Active(when, denver); got != c.want {
+			t.Errorf("%s active = %v, want %v", when.Format("Jan 2 15:04 MST"), got, c.want)
+		}
+	}
+}

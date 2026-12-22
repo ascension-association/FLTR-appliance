@@ -131,9 +131,10 @@ func (s *Server) Pause() (on bool, exempt []net.HardwareAddr) {
 	for _, m := range set.SmartHome {
 		add(m)
 	}
+	now := s.cfg.Now()
 	s.seenMu.Lock()
 	for _, d := range s.seen {
-		if !d.AppSeen.IsZero() && d.MAC != "" {
+		if appRecent(d.AppSeen, now) && d.MAC != "" {
 			add(d.MAC)
 		}
 	}
@@ -154,17 +155,27 @@ func (s *Server) pausedNow() (settings.Pause, bool) {
 }
 
 // staysOnline reports whether the device with this MAC address stays
-// online while the home is paused: a phone the app is used on, or a smart
-// home device.
+// online while the home is paused: a phone the app was used on within the
+// last 30 days, or a smart home device.
 func (s *Server) staysOnline(mac string) bool {
 	if mac == "" {
 		return false
 	}
 	s.seenMu.Lock()
 	d, ok := s.seen[mac]
-	app := ok && !d.AppSeen.IsZero()
+	app := ok && appRecent(d.AppSeen, s.cfg.Now())
 	s.seenMu.Unlock()
 	return app || s.SmartHome(mac)
+}
+
+// appExempt is how long after the app was last used on a phone the phone
+// stays online while the home is paused.
+const appExempt = 30 * 24 * time.Hour
+
+// appRecent reports whether the app was used on a phone (last at seen)
+// within appExempt of now.
+func appRecent(seen, now time.Time) bool {
+	return !seen.IsZero() && now.Sub(seen) <= appExempt
 }
 
 // appSeenEvery is how often a phone's use of the app is written down.

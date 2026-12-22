@@ -103,17 +103,21 @@ func ParseDay(s string) (time.Weekday, error) {
 func (b Bedtime) spans(t time.Time, loc *time.Location) [][2]time.Time {
 	l := t.In(loc)
 	var out [][2]time.Time
+	// A time of day on a date, by the clock: on a day the clocks change,
+	// 21:00 is still 21:00, not 21 hours after midnight.
+	at := func(day int, clock time.Duration) time.Time {
+		return time.Date(l.Year(), l.Month(), l.Day()+day, 0, int(clock/time.Minute), int(clock%time.Minute/time.Second), 0, loc)
+	}
 	for d := -1; d <= 1; d++ {
-		midnight := time.Date(l.Year(), l.Month(), l.Day()+d, 0, 0, 0, 0, loc)
-		from, to, ok := b.Night(midnight.Weekday())
+		from, to, ok := b.Night(at(d, 0).Weekday())
 		if !ok {
 			continue
 		}
-		end := midnight.Add(to)
+		end := at(d, to)
 		if to < from {
-			end = time.Date(l.Year(), l.Month(), l.Day()+d+1, 0, 0, 0, 0, loc).Add(to)
+			end = at(d+1, to)
 		}
-		out = append(out, [2]time.Time{midnight.Add(from), end})
+		out = append(out, [2]time.Time{at(d, from), end})
 	}
 	return out
 }

@@ -339,7 +339,7 @@ func (s *Server) SyncSignIn() (held []net.HardwareAddr, peopleChanged bool) {
 				if d.last.After(h.LastSeen) {
 					h.LastSeen = d.last
 				}
-			} else if len(sg.held) < maxHeld {
+			} else if len(sg.held) < maxHeld || sg.dropOldestHeld(d.last) {
 				sg.held[mac] = &heldDevice{IP: d.ip, LastSeen: d.last}
 				log.Printf("sign-in: holding %s (%s) at FLTR's page", mac, d.ip)
 			}
@@ -782,4 +782,23 @@ func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request) {
 	s.sessionsChanged(se)
 	s.kickSignIn()
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// dropOldestHeld makes room for a device seen at last when the held devices
+// are at maxHeld, by dropping the one seen longest ago, if that was before
+// last. A device that isn't held isn't stopped, so a new device must take a
+// place: many made-up addresses can't fill the list and let real ones by.
+// A dropped device that's still around is held again when next seen.
+func (sg *signin) dropOldestHeld(last time.Time) bool {
+	var oldest string
+	for mac, h := range sg.held {
+		if oldest == "" || h.LastSeen.Before(sg.held[oldest].LastSeen) {
+			oldest = mac
+		}
+	}
+	if oldest == "" || !sg.held[oldest].LastSeen.Before(last) {
+		return false
+	}
+	delete(sg.held, oldest)
+	return true
 }

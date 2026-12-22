@@ -350,3 +350,22 @@ func TestPutUserKeepsBedtimeAndPIN(t *testing.T) {
 		t.Errorf("after PUT = %+v", kid)
 	}
 }
+
+// A full held list makes room for a newly seen device by dropping the one
+// seen longest ago, so made-up addresses can't fill it and let others by.
+func TestDropOldestHeld(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	sg := &signin{held: map[string]*heldDevice{
+		"02:00:00:00:00:01": {LastSeen: now.Add(-3 * time.Minute)},
+		"02:00:00:00:00:02": {LastSeen: now.Add(-time.Minute)},
+	}}
+	if !sg.dropOldestHeld(now) {
+		t.Fatal("no room made for a device seen now")
+	}
+	if _, ok := sg.held["02:00:00:00:00:01"]; ok || len(sg.held) != 1 {
+		t.Errorf("held = %v, want only the one seen a minute ago", sg.held)
+	}
+	if sg.dropOldestHeld(now.Add(-2 * time.Minute)) {
+		t.Error("dropped a device seen more recently than the new one")
+	}
+}

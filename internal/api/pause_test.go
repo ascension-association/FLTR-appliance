@@ -94,3 +94,17 @@ func TestPauseHome(t *testing.T) {
 		}
 	}
 }
+
+func TestAppRecent(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	for seen, want := range map[time.Time]bool{
+		{}:                              false,
+		now.Add(-24 * time.Hour):        true,
+		now.Add(-appExempt):             true,
+		now.Add(-appExempt - time.Hour): false, // used the app long ago: paused like any device
+	} {
+		if got := appRecent(seen, now); got != want {
+			t.Errorf("appRecent(%v) = %v, want %v", seen, got, want)
+		}
+	}
+}
