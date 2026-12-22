@@ -45,6 +45,17 @@ func TestDeviceLocks(t *testing.T) {
 		}
 	}
 
+	// A new IPv6 address the neighbor table doesn't have yet: once it
+	// does, the lock holds at once, not after a cached miss expires.
+	fresh := netip.MustParseAddr("fd00::31")
+	if locked, _ := l.Check(fresh, "www.youtube.com"); locked {
+		t.Error("locked an address no device is known at")
+	}
+	neighbors[fresh] = doorbell
+	if locked, ok := l.Check(fresh, "www.youtube.com"); !locked || ok {
+		t.Errorf("the doorbell's new address = %v, %v; want locked", locked, ok)
+	}
+
 	// An address in the file that now belongs to another device isn't locked.
 	if err := WriteDeviceLocks(path, []DeviceLock{{MAC: "68:54:5a:54:01:23", Clients: []netip.Addr{netip.MustParseAddr("192.168.1.31")}, Domains: []string{"ring.com"}}}); err != nil {
 		t.Fatal(err)

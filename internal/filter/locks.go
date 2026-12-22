@@ -157,7 +157,8 @@ func (l *DeviceLocks) Check(client netip.Addr, name string) (locked, ok bool) {
 	return true, false
 }
 
-// macOf is client's MAC address, from the neighbor table, cached briefly.
+// macOf is client's MAC address, from the neighbor table, cached briefly
+// once known.
 func (l *DeviceLocks) macOf(client netip.Addr) string {
 	if l.neighbor == nil {
 		return ""
@@ -172,6 +173,11 @@ func (l *DeviceLocks) macOf(client netip.Addr) string {
 	var mac string
 	if hw := l.neighbor(client); hw != nil {
 		mac = hw.String()
+	}
+	if mac == "" {
+		// Not known yet (a new IPv6 address, say): ask again next time
+		// rather than take it as no locked device's for a while.
+		return ""
 	}
 	l.cacheMu.Lock()
 	if len(l.macs) > 4096 {

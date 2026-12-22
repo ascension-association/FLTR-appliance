@@ -309,6 +309,22 @@ func lookedUp(b *bandwidth, h *history.Hourly, e network.NetEvent, now time.Time
 	b.learn(client, e.Addrs, now)
 }
 
+// forgetClient drops the lookups made from client: the address passed to
+// another device.
+func (b *bandwidth) forgetClient(client netip.Addr) {
+	if b == nil {
+		return
+	}
+	client = client.Unmap()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for k := range b.answers {
+		if k[0] == client {
+			delete(b.answers, k)
+		}
+	}
+}
+
 // lookedUpBy returns the addresses client's lookups gave it lately (within
 // hostTTL), for a device held to them (see scan.go).
 func (b *bandwidth) lookedUpBy(client netip.Addr) []netip.Addr {

@@ -551,7 +551,7 @@ device in the list it is. This helps the app pick devices for a user.
 
 ### `DELETE /api/v1/devices/{id}`
 
-From FLTR 0.3.9. Removes a device from the list, by its MAC address (any usual spelling), or by its IP address for a device listed without one: for a device that came by once, such as a guest's phone. The name given to it goes too, and so do its smart home mark and the sites allowed on it alone. It answers 204, and is logged as a change (`GET /blocks`, reason `change`, `change` `device_forgotten`). If the device comes back, it's listed again as a new one.
+From FLTR 0.3.9. Removes a device from the list, by its MAC address (any usual spelling), or by its IP address for a device listed without one: for a device that came by once, such as a guest's phone. The name given to it goes too, and so do its smart home mark, the sites allowed on it alone, and its requests, with any site allowed when it asked (from FLTR 0.6.7). It answers 204, and is logged as a change (`GET /blocks`, reason `change`, `change` `device_forgotten`). If the device comes back, it's listed again as a new one.
 
 A device that is someone's (by the settings or the rules file) or that a parent blocked answers 409: it would vanish from the list while its person or block still applied. Take it from its person, or let it back online, first. A device not listed answers 404.
 

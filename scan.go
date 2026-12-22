@@ -86,6 +86,13 @@ type scanWatch struct {
 	// one reach addresses it looked up. Nil: nothing is held.
 	hold  func([]netip.Addr) error
 	allow func(client netip.Addr, servers []netip.Addr, d time.Duration) error
+	// revoke takes back what allow let an address reach, and forget drops
+	// the lookups made from it: the address passed to another device.
+	revoke func(netip.Addr) error
+	forget func(netip.Addr)
+	// heldBy is which held device each held address was, at the last
+	// applyLocked.
+	heldBy map[netip.Addr]string
 
 	mu    sync.Mutex
 	runs  map[string]int // minutes in a row over the limit, by device
@@ -323,8 +330,22 @@ func (w *scanWatch) applyLocked() {
 		return
 	}
 	var addrs []netip.Addr
+	by := map[netip.Addr]string{}
 	for mac := range w.state.Held {
 		for _, a := range w.addrsOf(mac) {
+			by[a] = mac
+			if was, ok := w.heldBy[a]; ok && was != mac {
+				// Another held device has this address now: what the
+				// last one looked up isn't this one's.
+				if w.revoke != nil {
+					if err := w.revoke(a); err != nil {
+						log.Printf("taking back what held device %s could reach at %s: %v", was, a, err)
+					}
+				}
+				if w.forget != nil {
+					w.forget(a)
+				}
+			}
 			addrs = append(addrs, a)
 			if w.lookedUp != nil && w.allow != nil {
 				if err := w.allow(a, w.lookedUp(a), scanAllow); err != nil {
@@ -336,6 +357,7 @@ func (w *scanWatch) applyLocked() {
 	if err := w.hold(addrs); err != nil {
 		log.Printf("holding devices: %v", err)
 	}
+	w.heldBy = by
 }
 
 // learned lets a held device reach the addresses its lookups just gave it,

@@ -498,7 +498,9 @@ the daily reset or until they take it back, or give the time, or say no.
 The page shows the answer. An allowed site is unblocked only for the device
 that asked: fltr writes it to `/data/api/allows.json`, network protection's
 resolver stops blocking it for that device's address, and the allow
-follows the device by its MAC address when its address changes. Allows
+follows the device by its MAC address when its address changes. An
+address another device has taken since doesn't keep it: the allow waits
+until the device that asked is seen again. Allows
 cover DNS blocks only; app rules and IP blocks still apply. There's no
 cloud service, so the parent hears about requests when their phone is on
 the home Wi-Fi.

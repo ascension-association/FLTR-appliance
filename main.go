@@ -853,6 +853,13 @@ func run(args []string) error {
 		}
 		return fw.AllowHeld(client, servers, d)
 	}
+	scan.revoke = func(client netip.Addr) error {
+		if fw == nil {
+			return nil
+		}
+		return fw.RevokeHeld(client)
+	}
+	scan.forget = bw.forgetClient
 	// Connections with nDPI flow risks (see risk.go).
 	riskFile := ""
 	if creds != nil {

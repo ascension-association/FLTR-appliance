@@ -110,6 +110,20 @@ func newRequestStore(path, allowPath string) *requestStore {
 	return st
 }
 
+// forget drops every request the device with this MAC address made, as
+// it's forgotten: a site allowed for it isn't allowed any more. It
+// returns how many went.
+func (st *requestStore) forget(mac string) (int, error) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	n := len(st.reqs)
+	st.reqs = slices.DeleteFunc(st.reqs, func(r Request) bool { return r.MAC == mac })
+	if len(st.reqs) == n {
+		return 0, nil
+	}
+	return n - len(st.reqs), st.saveLocked()
+}
+
 // saveLocked writes the requests. The caller holds st.mu.
 func (st *requestStore) saveLocked() error {
 	if st.path == "" {
@@ -266,14 +280,15 @@ func (s *Server) SyncAllows() {
 		return
 	}
 	now := s.cfg.Now()
-	s.seenMu.Lock()
-	current := map[string]string{} // MAC -> IP
-	for _, d := range s.seen {
-		if d.MAC != "" {
-			current[d.MAC] = d.IP
+	current := s.currentIPs() // MAC -> IP
+	// addrOf is the device's address now, if it still holds it.
+	addrOf := func(mac string) (netip.Addr, bool) {
+		ip, err := netip.ParseAddr(current[mac])
+		if err != nil || !s.holds(mac, ip) {
+			return netip.Addr{}, false
 		}
+		return ip, true
 	}
-	s.seenMu.Unlock()
 
 	// Sites allowed for every device (GET /allowlist).
 	var everyone []string
@@ -302,7 +317,7 @@ func (s *Server) SyncAllows() {
 	macs := slices.Sorted(maps.Keys(perDevice))
 	for _, mac := range macs {
 		var clients []netip.Addr
-		if ip, err := netip.ParseAddr(current[mac]); err == nil {
+		if ip, ok := addrOf(mac); ok {
 			clients = append(clients, ip)
 		}
 		if s.cfg.IPv4ForMAC != nil {
@@ -323,13 +338,27 @@ func (s *Server) SyncAllows() {
 		if r.Kind != RequestSite || r.Status != StatusAllowed || (r.Until != nil && !now.Before(*r.Until)) {
 			continue
 		}
-		ip := r.IP
-		if cur, ok := current[r.MAC]; ok && r.MAC != "" {
-			ip = cur
-		}
-		addr, err := netip.ParseAddr(ip)
-		if err != nil {
-			continue
+		var addr netip.Addr
+		if r.MAC != "" {
+			// The device that asked, wherever it is now; nowhere if it
+			// isn't around, rather than whoever has its old address.
+			var ok bool
+			if addr, ok = addrOf(r.MAC); !ok {
+				// Not seen yet: the address it asked from, if the
+				// neighbor table says it's still there.
+				ip, err := netip.ParseAddr(r.IP)
+				if err != nil || !s.at(r.MAC, ip) {
+					continue
+				}
+				addr = ip
+			}
+		} else {
+			// Asked from an address alone: only while no other device
+			// is known to hold it.
+			var err error
+			if addr, err = netip.ParseAddr(r.IP); err != nil || s.ownerOf(addr) != "" {
+				continue
+			}
 		}
 		allows = append(allows, filter.DeviceAllow{Domain: r.Domain, Clients: []netip.Addr{addr}, Until: r.Until})
 	}
@@ -412,22 +441,11 @@ func (s *Server) decideRequest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, req)
 }
 
-// deviceMAC returns the MAC address for ip, from the devices seen or the
-// neighbor table.
+// deviceMAC returns the MAC address of the device that holds ip now (see
+// ownerOf), or nil.
 func (s *Server) deviceMAC(ip netip.Addr) net.HardwareAddr {
-	s.seenMu.Lock()
-	for _, d := range s.seen {
-		if d.IP == ip.String() && d.MAC != "" {
-			s.seenMu.Unlock()
-			mac, _ := net.ParseMAC(d.MAC)
-			return mac
-		}
-	}
-	s.seenMu.Unlock()
-	if s.cfg.LookupMAC != nil {
-		return s.cfg.LookupMAC(ip)
-	}
-	return nil
+	mac, _ := net.ParseMAC(s.ownerOf(ip))
+	return mac
 }
 
 // giveDevice makes the device with this MAC address user's, as an allowed

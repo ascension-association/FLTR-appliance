@@ -41,7 +41,10 @@ type neigh6Key struct {
 	ifindex int32
 }
 
-const neigh6TTL = 5 * time.Second
+const (
+	neigh6TTL  = 5 * time.Second
+	neigh6Miss = time.Second // the soonest a miss dumps the table again
+)
 
 // neighbor6MAC returns the MAC address of the IPv6 neighbor ip, on iface
 // unless iface is "", or nil if the kernel has none for it.
@@ -64,6 +67,24 @@ func neighbor6MAC(ip netip.Addr, iface string) net.HardwareAddr {
 		neigh6Cache.entries, neigh6Cache.at = entries, time.Now()
 	}
 	ip = ip.WithZone("")
+	if mac := neigh6Find(ip, ifindex); mac != nil {
+		return mac
+	}
+	// Not there: a device's new address may have come since the dump, so
+	// look again, at most once a second.
+	if time.Since(neigh6Cache.at) < neigh6Miss {
+		return nil
+	}
+	entries, err := dumpNeigh6()
+	if err != nil {
+		return nil
+	}
+	neigh6Cache.entries, neigh6Cache.at = entries, time.Now()
+	return neigh6Find(ip, ifindex)
+}
+
+// neigh6Find looks ip up in the dump. neigh6Cache is held.
+func neigh6Find(ip netip.Addr, ifindex int32) net.HardwareAddr {
 	for k, mac := range neigh6Cache.entries {
 		if k.ip == ip && (ifindex == 0 || k.ifindex == ifindex) {
 			return mac

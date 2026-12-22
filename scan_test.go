@@ -180,3 +180,42 @@ func TestScanExpectedAndRelease(t *testing.T) {
 		t.Error("reported with threat alerts off")
 	}
 }
+
+// An address that passes from one held device to another doesn't carry
+// what the first one could reach, or the lookups it made.
+func TestHeldAddressChangesHands(t *testing.T) {
+	x := netip.MustParseAddr("192.168.1.20")
+	owner := "aa:bb:cc:00:00:01"
+	var revoked, forgotten []netip.Addr
+	var allowed []netip.Addr
+	w := &scanWatch{state: scanState{Held: map[string]heldDevice{
+		"aa:bb:cc:00:00:01": {}, "aa:bb:cc:00:00:02": {},
+	}}}
+	w.addrsOf = func(mac string) []netip.Addr {
+		if mac == owner {
+			return []netip.Addr{x}
+		}
+		return nil
+	}
+	lookups := map[netip.Addr][]netip.Addr{x: {netip.MustParseAddr("52.1.2.3")}}
+	w.lookedUp = func(c netip.Addr) []netip.Addr { return lookups[c] }
+	w.hold = func([]netip.Addr) error { return nil }
+	w.allow = func(_ netip.Addr, s []netip.Addr, _ time.Duration) error { allowed = s; return nil }
+	w.revoke = func(a netip.Addr) error { revoked = append(revoked, a); return nil }
+	w.forget = func(a netip.Addr) { forgotten = append(forgotten, a); delete(lookups, a) }
+
+	w.applyLocked()
+	w.applyLocked()
+	if len(revoked)+len(forgotten) != 0 || len(allowed) != 1 {
+		t.Fatalf("same device: revoked %v, forgot %v, allowed %v", revoked, forgotten, allowed)
+	}
+
+	owner = "aa:bb:cc:00:00:02"
+	w.applyLocked()
+	if !slices.Equal(revoked, []netip.Addr{x}) || !slices.Equal(forgotten, []netip.Addr{x}) {
+		t.Errorf("after the address changed hands: revoked %v, forgot %v", revoked, forgotten)
+	}
+	if len(allowed) != 0 {
+		t.Errorf("the next device was allowed the last one's lookups: %v", allowed)
+	}
+}

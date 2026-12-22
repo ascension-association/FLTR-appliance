@@ -230,3 +230,35 @@ func (fw *Firewall) AllowHeld(client netip.Addr, servers []netip.Addr, d time.Du
 	}
 	return nil
 }
+
+// RevokeHeld takes back what AllowHeld let the device at client reach:
+// the address passed to another device, which mustn't inherit it.
+func (fw *Firewall) RevokeHeld(client netip.Addr) error {
+	client = client.Unmap()
+	set := fw.heldOK4
+	if client.Is6() {
+		set = fw.heldOK6
+	}
+	prefix := string(client.AsSlice())
+	fw.mu.Lock()
+	defer fw.mu.Unlock()
+	var gone []nftables.SetElement
+	for k := range fw.elems[set] {
+		if len(k) == 2*len(prefix) && k[:len(prefix)] == prefix {
+			gone = append(gone, nftables.SetElement{Key: []byte(k)})
+		}
+	}
+	if len(gone) == 0 {
+		return nil
+	}
+	if err := fw.conn.SetDeleteElements(set, gone); err != nil {
+		return err
+	}
+	if err := fw.conn.Flush(); err != nil {
+		return fmt.Errorf("revoking held device's sites: %w", err)
+	}
+	for _, e := range gone {
+		delete(fw.elems[set], string(e.Key))
+	}
+	return nil
+}

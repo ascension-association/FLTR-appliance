@@ -96,6 +96,12 @@ func (s *Server) deleteDevice(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 	}
+	if err == nil && dev.MAC != "" {
+		// Sites allowed when it asked go too, with its other requests.
+		if _, ferr := s.requests.forget(dev.MAC); ferr != nil {
+			err, code = ferr, http.StatusInternalServerError
+		}
+	}
 	if err == nil {
 		if dev.MAC != "" {
 			s.smart.unmarked(dev.MAC)
@@ -106,6 +112,7 @@ func (s *Server) deleteDevice(w http.ResponseWriter, r *http.Request) {
 		s.seenMu.Unlock()
 	}
 	s.mu.Unlock()
+	s.SyncAllows() // even if saving failed: what's gone from memory stops now
 	if err != nil {
 		writeError(w, code, err.Error())
 		return

@@ -304,6 +304,7 @@ func (s *Server) SyncSignIn() (held []net.HardwareAddr, peopleChanged bool) {
 			seen[d.MAC] = seenDev{d.IP, d.LastSeen}
 		}
 	}
+	current := s.currentIPsLocked()
 	s.seenMu.Unlock()
 
 	enabled := s.signInEnabled()
@@ -365,7 +366,9 @@ func (s *Server) SyncSignIn() (held []net.HardwareAddr, peopleChanged bool) {
 			continue
 		}
 		for _, m := range se.MACs {
-			if ip, err := netip.ParseAddr(seen[m].ip); err == nil {
+			// The guest's address while it holds it: not one another
+			// device has taken since.
+			if ip, err := netip.ParseAddr(current[m]); err == nil && s.holds(m, ip) {
 				profile.Guests = append(profile.Guests, ip)
 			}
 		}
