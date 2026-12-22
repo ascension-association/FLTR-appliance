@@ -383,6 +383,13 @@ func (b *IPBlocker) sendBatched(set *nftables.Set, elems []nftables.SetElement, 
 // only the difference from what is currently loaded — adding new ranges and
 // deleting removed ones — rather than rebuilding the sets. The drop rules are
 // left untouched. It returns an error if BlockCIDRs has not been called yet.
+// HasCIDRs reports whether BlockCIDRs has set the range sets up.
+func (b *IPBlocker) HasCIDRs() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.cidr4 != nil && b.cidr6 != nil
+}
+
 func (b *IPBlocker) ReplaceCIDRs(prefixes []netip.Prefix) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()

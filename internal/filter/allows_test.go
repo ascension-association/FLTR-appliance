@@ -2,6 +2,8 @@ package filter
 
 import (
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -145,7 +147,9 @@ func TestLockedListsCantBeAllowed(t *testing.T) {
 	}
 
 	// Locks survive a reload.
-	bl.Reload([]string{"http://127.0.0.1:1/unreachable"}, nil, []DomainSource{{Name: nsfw, Domains: []string{"again.example"}}}, nil)
+	empty := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer empty.Close()
+	bl.Reload([]string{empty.URL}, nil, []DomainSource{{Name: nsfw, Domains: []string{"again.example"}}}, nil)
 	if !bl.Locked("x.again.example") || bl.Locked("adult.example") {
 		t.Error("Reload didn't swap in the new locked domains")
 	}

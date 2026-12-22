@@ -108,7 +108,7 @@ Many of these lists update daily. The appliance re-fetches both layers on an int
 - the domain lists are reloaded into a fresh set and swapped in atomically, so the resolver never sees a half-built list
 - the CIDR ranges are diffed against what is currently loaded and only the changed entries are added/removed in `cidr_v4`/`cidr_v6` (the drop rules are left untouched)
 - an unchanged list does no netlink work at all
-- a failed fetch during refresh is logged and the previous list stays in effect
+- if any list fails to download, or is cut off part way, during a refresh, it's logged and the domain lists (or the IP ranges) stay as they were until the next refresh, so a failed download never drops a list's blocks; until every list has loaded in full once, what did load is used, and if no IP list loaded at startup, the first refresh that loads any sets the IP ranges up
 
 ### Additional Security
 

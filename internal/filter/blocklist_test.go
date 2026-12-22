@@ -143,3 +143,44 @@ func TestLoadDefaultsFallback(t *testing.T) {
 		t.Fatal("big list down: want the smaller one loaded instead")
 	}
 }
+
+// A refresh where a list fails, or is cut off part way, keeps the lists as
+// they were rather than drop that list's domains; a full load swaps in.
+func TestReloadKeepsListsOnFailure(t *testing.T) {
+	var mode string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch mode {
+		case "fail":
+			http.Error(w, "down", http.StatusServiceUnavailable)
+		case "cut":
+			w.Header().Set("Content-Length", "1000")
+			w.Write([]byte("new.example\n")) // then the connection closes early
+		default:
+			w.Write([]byte(mode + ".example\n"))
+		}
+	}))
+	defer srv.Close()
+	b := NewBlocklist()
+	mode = "old"
+	b.Reload([]string{srv.URL}, nil, nil, nil)
+	for _, m := range []string{"fail", "cut"} {
+		mode = m
+		b.Reload([]string{srv.URL}, nil, nil, nil)
+		if !b.Blocked("old.example") {
+			t.Errorf("%s: a failed refresh dropped the list's domains", m)
+		}
+	}
+	mode = "new"
+	b.Reload([]string{srv.URL}, nil, nil, nil)
+	if !b.Blocked("new.example") || b.Blocked("old.example") {
+		t.Error("a full refresh didn't swap in the new list")
+	}
+
+	// With nothing loaded in full yet, a partial load is better than none.
+	first := NewBlocklist()
+	mode = "fail"
+	first.Reload([]string{srv.URL}, nil, []DomainSource{{Name: "extra", Domains: []string{"extra.example"}}}, nil)
+	if !first.Blocked("extra.example") {
+		t.Error("a first load with a list failing didn't swap in the rest")
+	}
+}

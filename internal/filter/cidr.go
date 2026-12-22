@@ -156,18 +156,25 @@ func parseCIDRLine(line string) (netip.Prefix, bool) {
 // none) and returns all parsed prefixes. Per-list failures are logged, not
 // fatal.
 func LoadIPBlocklists(urls []string) []netip.Prefix {
+	all, _ := LoadIPBlocklistsCount(urls)
+	return all
+}
+
+// LoadIPBlocklistsCount is LoadIPBlocklists, also returning how many lists
+// failed to load: a refresh with any failing keeps the ranges it has.
+func LoadIPBlocklistsCount(urls []string) (all []netip.Prefix, failed int) {
 	if len(urls) == 0 {
 		urls = DefaultIPBlocklists
 	}
-	var all []netip.Prefix
 	for _, u := range urls {
 		pfx, err := LoadCIDRs(u)
 		if err != nil {
 			log.Printf("ip-blocklist: %v", err)
+			failed++
 			continue
 		}
 		log.Printf("ip-blocklist: loaded %d ranges from %s", len(pfx), u)
 		all = append(all, pfx...)
 	}
-	return all
+	return all, failed
 }

@@ -574,6 +574,34 @@ func Main(args []string) {
 		defer reloadMu.Unlock()
 		bl.Reload(oisd.urls(), allowURLs, domainSources, allow)
 	}
+	// reloadIPs loads the IP lists and puts them in place: the first time
+	// any load, it sets the range sets up (startup may have had none), and
+	// once every list has loaded in full, a refresh with one failing keeps
+	// the ranges as they are rather than drop that list's.
+	ipComplete := false
+	var ipMu sync.Mutex
+	reloadIPs := func() {
+		ipMu.Lock()
+		defer ipMu.Unlock()
+		prefixes, failed := filter.LoadIPBlocklistsCount(ipURLs)
+		switch {
+		case len(prefixes) == 0:
+			return
+		case !blocker.HasCIDRs():
+			if err := blocker.BlockCIDRs(prefixes); err != nil {
+				log.Fatalf("nft block CIDRs: %v", err)
+			}
+		case failed > 0 && ipComplete:
+			log.Printf("ip-blocklist: %d of the lists didn't load, so the ranges stay as they were until the next refresh", failed)
+			return
+		default:
+			if err := blocker.ReplaceCIDRs(prefixes); err != nil {
+				log.Printf("refresh: %v", err)
+				return
+			}
+		}
+		ipComplete = failed == 0
+	}
 	listsLoaded := make(chan struct{})
 	go func() {
 		defer close(listsLoaded)
@@ -581,11 +609,7 @@ func Main(args []string) {
 			reloadDomains()
 		}
 		if blocker != nil && ipBlockEnabled {
-			if prefixes := filter.LoadIPBlocklists(ipURLs); len(prefixes) > 0 {
-				if err := blocker.BlockCIDRs(prefixes); err != nil {
-					log.Fatalf("nft block CIDRs: %v", err)
-				}
-			}
+			reloadIPs()
 		}
 		logTotals(bl, blocker, len(seedIPs), report)
 	}()
@@ -617,11 +641,7 @@ func Main(args []string) {
 					reloadDomains()
 				}
 				if blocker != nil && ipBlockEnabled {
-					if prefixes := filter.LoadIPBlocklists(ipURLs); len(prefixes) > 0 {
-						if err := blocker.ReplaceCIDRs(prefixes); err != nil {
-							log.Printf("refresh: %v", err)
-						}
-					}
+					reloadIPs()
 				}
 				logTotals(bl, blocker, len(seedIPs), report)
 			}

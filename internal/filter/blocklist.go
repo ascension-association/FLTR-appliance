@@ -215,6 +215,10 @@ type Blocklist struct {
 	// locked holds the domains of locked lists (ListInfo.Locked), whichever
 	// list a domain is attributed to: no parent's allow covers them.
 	locked map[string]struct{}
+	// complete is whether every list of the last Reload that was swapped in
+	// loaded in full. Once one has, a Reload with a list failing keeps the
+	// lists as they are rather than drop that list's domains.
+	complete bool
 }
 
 // sources names the lists a Blocklist's domains came from. Index 0 is an
@@ -460,10 +464,16 @@ func (b *Blocklist) loadURL(url string, allow bool) (int, error) {
 	if resp.StatusCode != http.StatusOK {
 		return 0, fmt.Errorf("fetch %s: status %s", url, resp.Status)
 	}
+	var n int
 	if allow {
-		return b.loadAllowReader(resp.Body), nil
+		n, err = b.loadAllowReader(resp.Body)
+	} else {
+		n, err = b.loadReaderFrom(url, resp.Body)
 	}
-	return b.LoadReaderFrom(url, resp.Body), nil
+	if err != nil {
+		return n, fmt.Errorf("read %s: %w", url, err)
+	}
+	return n, nil
 }
 
 // LoadReader parses one domain per line in ABP (`||domain^`), hosts
@@ -474,12 +484,19 @@ func (b *Blocklist) LoadReader(r io.Reader) int { return b.LoadReaderFrom("", r)
 // LoadReaderFrom is LoadReader, recording source as the list the domains
 // came from.
 func (b *Blocklist) LoadReaderFrom(source string, r io.Reader) int {
+	n, _ := b.loadReaderFrom(source, r)
+	return n
+}
+
+// loadReaderFrom is LoadReaderFrom, also reporting an error reading r: the
+// domains before it are added.
+func (b *Blocklist) loadReaderFrom(source string, r io.Reader) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	i := b.blockedSrc.index(source)
 	locked := DescribeList(source).Locked()
 	added := 0
-	scanDomains(r, func(d string) {
+	err := scanDomains(r, func(d string) {
 		if b.blockedSrc.put(b.blocked, d, i) {
 			added++
 		}
@@ -487,25 +504,26 @@ func (b *Blocklist) LoadReaderFrom(source string, r io.Reader) int {
 			b.locked[d] = struct{}{}
 		}
 	})
-	return added
+	return added, err
 }
 
 // loadAllowReader parses r like LoadReader into the allowlist.
-func (b *Blocklist) loadAllowReader(r io.Reader) int {
+func (b *Blocklist) loadAllowReader(r io.Reader) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	added := 0
-	scanDomains(r, func(d string) {
+	err := scanDomains(r, func(d string) {
 		if _, exists := b.allowed[d]; !exists {
 			b.allowed[d] = struct{}{}
 			added++
 		}
 	})
-	return added
+	return added, err
 }
 
-// scanDomains calls add with each domain parsed from r.
-func scanDomains(r io.Reader, add func(string)) {
+// scanDomains calls add with each domain parsed from r, and returns the
+// error reading r, if any: a list cut off part way.
+func scanDomains(r io.Reader, add func(string)) error {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for sc.Scan() {
@@ -513,6 +531,7 @@ func scanDomains(r io.Reader, add func(string)) {
 			add(d)
 		}
 	}
+	return sc.Err()
 }
 
 // parseBlocklistLine extracts a bare domain from one blocklist line, or "" if
@@ -566,8 +585,14 @@ func (b *Blocklist) Reload(urls, allowURLs []string, extra []DomainSource, allow
 	for _, d := range allow {
 		tmp.Allow(d)
 	}
-	tmp.LoadAllowlists(allowURLs)
-	tmp.LoadDefaults(urls)
+	failed := tmp.loadAllowlists(allowURLs) + tmp.loadDefaults(urls)
+	b.mu.RLock()
+	keep := failed > 0 && b.complete
+	b.mu.RUnlock()
+	if keep {
+		log.Printf("blocklist: %d of the lists didn't load in full, so the lists stay as they were until the next refresh", failed)
+		return
+	}
 	for _, src := range extra {
 		if src.Force {
 			continue
@@ -582,26 +607,36 @@ func (b *Blocklist) Reload(urls, allowURLs []string, extra []DomainSource, allow
 
 	b.mu.Lock()
 	b.blocked, b.blockedSrc, b.allowed, b.locked = m, ms, a, l
+	b.complete = failed == 0
 	b.mu.Unlock()
 	log.Printf("blocklist: reloaded, %d domains (%d allowlisted)", len(m), len(a))
 }
 
 // LoadAllowlists loads the given allowlist URLs. Failures on individual lists
 // are logged, not fatal.
-func (b *Blocklist) LoadAllowlists(urls []string) {
+func (b *Blocklist) LoadAllowlists(urls []string) { b.loadAllowlists(urls) }
+
+// loadAllowlists is LoadAllowlists, returning how many lists failed.
+func (b *Blocklist) loadAllowlists(urls []string) (failed int) {
 	for _, u := range urls {
 		n, err := b.LoadAllowURL(u)
 		if err != nil {
 			log.Printf("allowlist: %v", err)
+			failed++
 			continue
 		}
 		log.Printf("allowlist: loaded %d domains from %s", n, u)
 	}
+	return failed
 }
 
 // LoadDefaults loads the given URLs (or DefaultBlocklists if none) and logs a
 // summary. Failures on individual lists are logged, not fatal.
-func (b *Blocklist) LoadDefaults(urls []string) {
+func (b *Blocklist) LoadDefaults(urls []string) { b.loadDefaults(urls) }
+
+// loadDefaults is LoadDefaults, returning how many lists failed (after any
+// fallback).
+func (b *Blocklist) loadDefaults(urls []string) (failed int) {
 	if len(urls) == 0 {
 		urls = DefaultBlocklists
 	}
@@ -614,9 +649,11 @@ func (b *Blocklist) LoadDefaults(urls []string) {
 		}
 		if err != nil {
 			log.Printf("blocklist: %v", err)
+			failed++
 			continue
 		}
 		log.Printf("blocklist: loaded %d domains from %s", n, u)
 	}
 	log.Printf("blocklist: %d domains blocked in total", b.Len())
+	return failed
 }
