@@ -111,7 +111,7 @@ func LoadCIDRs(url string) ([]netip.Prefix, error) {
 	}
 
 	var prefixes []netip.Prefix
-	sc := bufio.NewScanner(r)
+	sc := bufio.NewScanner(capped(r, maxFeedBytes))
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	for sc.Scan() {
 		if p, ok := parseCIDRLine(sc.Text()); ok {

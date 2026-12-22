@@ -1,6 +1,7 @@
 package filter
 
 import (
+	"errors"
 	"net/netip"
 	"strings"
 	"testing"
@@ -45,5 +46,17 @@ not an address
 	var none *AnonSet
 	if none.Contains(netip.MustParseAddr("5.6.7.8")) {
 		t.Error("a nil set lists something")
+	}
+}
+
+// A feed that decompresses past the limit fails to load, so the list in
+// place stays, rather than loading a cut-off list.
+func TestFeedTooBig(t *testing.T) {
+	big := strings.Repeat("5.6.7.8\n", 1000)
+	if _, err := ParseAnonSet(capped(strings.NewReader(big), int64(len(big)))); err != nil {
+		t.Errorf("at the limit: %v", err)
+	}
+	if _, err := ParseAnonSet(capped(strings.NewReader(big), int64(len(big)-1))); !errors.Is(err, errFeedTooBig) {
+		t.Errorf("past the limit: %v, want errFeedTooBig", err)
 	}
 }

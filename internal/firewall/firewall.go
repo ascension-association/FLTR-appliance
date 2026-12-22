@@ -317,10 +317,10 @@ func (fw *Firewall) install() error {
 	}
 
 	// The home paused: right after bedtime, so no allowed or metered flow
-	// gets past it either. Only connections' original direction: replies
-	// from the internet to exempt devices come from the router, but needn't
-	// rely on knowing its MAC address. TCP gets a reset: an ICMP error
-	// leaves an open connection hanging rather than ending it.
+	// gets past it either. The directions paused are in pause_on (see
+	// SetPause): a packet from a device not exempt is stopped. TCP gets a
+	// reset: an ICMP error leaves an open connection hanging rather than
+	// ending it.
 	for _, tcp := range []bool{true, false} {
 		l4op, verdict := expr.CmpOpEq, expr.Any(&expr.Reject{Type: unix.NFT_REJECT_TCP_RST})
 		if !tcp {
@@ -396,9 +396,12 @@ func (fw *Firewall) install() error {
 		}
 		if o.Mode == ModeQueue && dir.ct == 0 {
 			// Allowed flows skip the queue, in both directions.
+			// Not a connection's first packet, though: a new connection
+			// with an allowed one's addresses and ports is classified
+			// afresh, not let through on the old one's say.
 			for _, set := range []*nftables.Set{fw.allow4, fw.allow6} {
 				for _, reply := range []bool{false, true} {
-					exprs := lookup(set == fw.allow6, set, reply)
+					exprs := append(notNew(), lookup(set == fw.allow6, set, reply)...)
 					rule(append(exprs, &expr.Verdict{Kind: expr.VerdictAccept})...)
 				}
 			}
@@ -448,6 +451,21 @@ func lookup(v6 bool, set *nftables.Set, reply bool) []expr.Any {
 
 // firstPackets matches packets in conntrack direction ctDir while the
 // connection has seen fewer than n packets (both directions).
+// notNew matches packets of connections conntrack has seen before: not
+// the first.
+func notNew() []expr.Any {
+	mask := make([]byte, 4)
+	binary.NativeEndian.PutUint32(mask, ctStateNew)
+	return []expr.Any{
+		&expr.Ct{Key: expr.CtKeySTATE, Register: 1},
+		&expr.Bitwise{SourceRegister: 1, DestRegister: 1, Len: 4, Mask: mask, Xor: make([]byte, 4)},
+		&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: make([]byte, 4)},
+	}
+}
+
+// ctStateNew is conntrack's NEW state bit (NF_CT_STATE_BIT(IP_CT_NEW)).
+const ctStateNew = 1 << 3
+
 func firstPackets(n uint64, ctDir byte) []expr.Any {
 	limit := make([]byte, 8)
 	binary.BigEndian.PutUint64(limit, n)
@@ -573,6 +591,18 @@ func (fw *Firewall) Block(proto uint8, client, server netip.AddrPort) error {
 	return fw.add(fw.block4, fw.block6, fw.opts.BlockTimeout, proto, client, server)
 }
 
+// Unblock lets a flow Block or BlockFor stopped through again.
+func (fw *Firewall) Unblock(proto uint8, client, server netip.AddrPort) error {
+	return fw.del(fw.block4, fw.block6, proto, client, server)
+}
+
+// BlockFor is Block for d rather than BlockTimeout: a flow cut off until
+// an allowance resets stays cut off until then, since a connection past
+// its first packets isn't classified again.
+func (fw *Firewall) BlockFor(proto uint8, client, server netip.AddrPort, d time.Duration) error {
+	return fw.add(fw.block4, fw.block6, max(d, fw.opts.BlockTimeout), proto, client, server)
+}
+
 // Allow lets the rest of a flow bypass the queue. It does nothing in log mode.
 func (fw *Firewall) Allow(proto uint8, client, server netip.AddrPort) error {
 	if fw.allow4 == nil {
@@ -633,10 +663,19 @@ func (fw *Firewall) SetCurfew(macs []net.HardwareAddr, addrs []netip.Addr) error
 // paused, every device's traffic through FLTR is refused, open connections
 // included, but the exempt devices' (by MAC address): the router, the
 // parents' phones, smart home devices. It does nothing when nothing changed.
-func (fw *Firewall) SetPause(on bool, exempt []net.HardwareAddr) error {
+//
+// With router (its MAC is among exempt), replies are paused too: those
+// from the internet come from the router, so they pass, while a paused
+// device answering a connection made to it from outside is stopped.
+// Without, only connections' original direction is, so that replies to
+// exempt devices don't need the router's MAC.
+func (fw *Firewall) SetPause(on bool, exempt []net.HardwareAddr, router bool) error {
 	want := map[*nftables.Set][][]byte{}
 	if on {
 		want[fw.pauseOn] = [][]byte{{0}} // IP_CT_DIR_ORIGINAL
+		if router {
+			want[fw.pauseOn] = append(want[fw.pauseOn], []byte{1}) // IP_CT_DIR_REPLY
+		}
 		for _, m := range exempt {
 			if len(m) == 6 {
 				want[fw.pauseExempt] = append(want[fw.pauseExempt], []byte(m))

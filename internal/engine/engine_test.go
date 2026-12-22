@@ -395,3 +395,26 @@ func TestFlowRisks(t *testing.T) {
 		}
 	}
 }
+
+// A new connection with an allowed one's addresses and ports is
+// classified afresh: it doesn't inherit the allow.
+func TestReusedTupleClassifiedAgain(t *testing.T) {
+	client := netip.MustParseAddrPort("192.168.1.10:50003")
+	e, _ := newEngine(t, mustPolicy(t, "ip 192.168.1.0/24"))
+	tlsFlow(t, e, client, "en.wikipedia.org") // allowed, and done
+	now := time.Now()
+	hello := clientHello(t, "www.youtube.com")
+	var last Verdict
+	for _, p := range []Packet{
+		{Dir: DirOriginal, Data: netpkt.TCP(client, server, clientISN+9000, 0, netpkt.SYN, nil)},
+		{Dir: DirReply, Data: netpkt.TCP(server, client, serverISN+9000, clientISN+9001, netpkt.SYN|netpkt.ACK, nil)},
+		{Dir: DirOriginal, Data: netpkt.TCP(client, server, clientISN+9001, serverISN+9001, netpkt.ACK, nil)},
+		{Dir: DirOriginal, Data: netpkt.TCP(client, server, clientISN+9001, serverISN+9001, netpkt.ACK|netpkt.PSH, hello)},
+	} {
+		p.Time = now
+		last = e.Handle(p)
+	}
+	if last != Drop {
+		t.Errorf("the reused tuple's ClientHello for YouTube = %v, want Drop", last)
+	}
+}

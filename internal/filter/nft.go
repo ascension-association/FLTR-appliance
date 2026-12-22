@@ -379,6 +379,48 @@ func (b *IPBlocker) sendBatched(set *nftables.Set, elems []nftables.SetElement, 
 	return nil
 }
 
+// sendReplace deletes del then adds add in set, in transactions of at most
+// a batch of elements each (as sendBatched), deletions first.
+func (b *IPBlocker) sendReplace(set *nftables.Set, del, add []nftables.SetElement) error {
+	const batch = 2000
+	n := 0
+	queue := func(elems []nftables.SetElement, remove bool) error {
+		for i := 0; i < len(elems); {
+			j := min(i+batch-n, len(elems))
+			var err error
+			if remove {
+				err = b.conn.SetDeleteElements(set, elems[i:j])
+			} else {
+				err = b.conn.SetAddElements(set, elems[i:j])
+			}
+			if err != nil {
+				return err
+			}
+			n += j - i
+			i = j
+			if n >= batch {
+				if err := b.conn.Flush(); err != nil {
+					return fmt.Errorf("batch flush: %w", err)
+				}
+				n = 0
+			}
+		}
+		return nil
+	}
+	if err := queue(del, true); err != nil {
+		return err
+	}
+	if err := queue(add, false); err != nil {
+		return err
+	}
+	if n > 0 {
+		if err := b.conn.Flush(); err != nil {
+			return fmt.Errorf("batch flush: %w", err)
+		}
+	}
+	return nil
+}
+
 // ReplaceCIDRs updates the cidr_v4/cidr_v6 sets to match prefixes by applying
 // only the difference from what is currently loaded — adding new ranges and
 // deleting removed ones — rather than rebuilding the sets. The drop rules are
@@ -407,11 +449,12 @@ func (b *IPBlocker) ReplaceCIDRs(prefixes []netip.Prefix) error {
 		return nil
 	}
 
+	// Removals go first: a changed interval is a removal and an addition
+	// that overlap, which the set refuses while the old one is there.
+	// Both go in the same transactions where they fit, so nothing goes
+	// unblocked in between.
 	apply := func(set *nftables.Set, add, del map[string]ival) error {
-		if err := b.sendBatched(set, addElements(add), false); err != nil {
-			return err
-		}
-		return b.sendBatched(set, delElements(del), true)
+		return b.sendReplace(set, delElements(del), addElements(add))
 	}
 	if err := apply(b.cidr4, add4, del4); err != nil {
 		return fmt.Errorf("update cidr_v4: %w", err)
@@ -557,11 +600,14 @@ func addElements(ivs map[string]ival) []nftables.SetElement {
 	return e
 }
 
-// delElements builds SetElements identifying intervals to remove by start key.
+// delElements builds SetElements removing intervals: start and end both.
+// The start alone leaves the end behind, and a wider interval added later
+// over it is refused as overlapping. (Intervals are merged when adjacent,
+// so no other interval shares an end.)
 func delElements(ivs map[string]ival) []nftables.SetElement {
 	var e []nftables.SetElement
 	for _, v := range ivs {
-		e = append(e, nftables.SetElement{Key: v.start})
+		e = append(e, nftables.SetElement{Key: v.start}, nftables.SetElement{Key: v.end, IntervalEnd: true})
 	}
 	return e
 }

@@ -323,6 +323,16 @@ func scanMessage(e api.Event, smart bool) string {
 	return seen + ". This can be a game or a file-sharing app, or something unwanted on it."
 }
 
+// restore puts the held devices saved before a restart into the firewall,
+// as soon as it's installed.
+func (w *scanWatch) restore() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.state.Held) > 0 {
+		w.applyLocked()
+	}
+}
+
 // applyLocked puts the held devices into the firewall, and lets each reach
 // what it looked up. w.mu is held.
 func (w *scanWatch) applyLocked() {

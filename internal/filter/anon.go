@@ -50,7 +50,7 @@ func LoadAnonSet(url string) (*AnonSet, error) {
 		defer gz.Close()
 		r = gz
 	}
-	s, err := ParseAnonSet(r)
+	s, err := ParseAnonSet(capped(r, maxFeedBytes))
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", url, err)
 	}
@@ -104,8 +104,10 @@ func ParseAnonSet(r io.Reader) (*AnonSet, error) {
 	}
 	// Ranges hold most of what they cover; singles inside them are dropped.
 	s.single = slices.DeleteFunc(s.single, s.inRange)
-	s.single = slices.Clip(s.single)
-	s.start, s.end = slices.Clip(s.start), slices.Clip(s.end)
+	// Copies: the slices grew while reading, and their arrays may be far
+	// larger than what's kept.
+	s.single = slices.Clone(s.single)
+	s.start, s.end = slices.Clone(s.start), slices.Clone(s.end)
 	return s, nil
 }
 

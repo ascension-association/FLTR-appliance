@@ -586,7 +586,7 @@ From FLTR 0.3.13 (older appliances answer 404). Pauses the internet for the whol
 
 `until` is missing for a pause until resumed, and both `from` and `until` are missing when it isn't paused (`{"paused": false}`). A pause whose `until` has passed is over. `PUT` and `DELETE` take effect within 2 seconds, and are logged as a change (`GET /blocks`, reason `change`, `change` `home_paused` or `home_resumed`). The pause is kept in the settings file (`pause`), so it holds across restarts.
 
-While the home is paused, every device's traffic through FLTR is refused, open connections included (TCP is reset), but for the devices that must stay on:
+While the home is paused, every device's traffic through FLTR is refused, open connections included (TCP is reset), and from FLTR 0.6.8 connections made to a device from outside too (once the router is known), but for the devices that must stay on:
 
 - the phones the app was used on within the last 30 days (`app_seen` in `GET /devices`), so a parent can resume it, and Android doesn't give up on the home Wi-Fi for mobile data;
 - smart home devices (`PUT /smart-home/{mac}`): cameras, doorbells, thermostats;

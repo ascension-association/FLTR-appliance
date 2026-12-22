@@ -219,3 +219,17 @@ func TestHeldAddressChangesHands(t *testing.T) {
 		t.Errorf("the next device was allowed the last one's lookups: %v", allowed)
 	}
 }
+
+// Devices held before a restart are held again as soon as restore runs,
+// without waiting for a sweep.
+func TestScanRestore(t *testing.T) {
+	x := netip.MustParseAddr("192.168.1.20")
+	var held []netip.Addr
+	w := &scanWatch{state: scanState{Held: map[string]heldDevice{plugMAC: {}}}}
+	w.addrsOf = func(string) []netip.Addr { return []netip.Addr{x} }
+	w.hold = func(a []netip.Addr) error { held = a; return nil }
+	w.restore()
+	if !slices.Equal(held, []netip.Addr{x}) {
+		t.Errorf("held after restore = %v", held)
+	}
+}

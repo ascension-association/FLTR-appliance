@@ -172,6 +172,20 @@ func (e *Engine) handle(p Packet) (Decision, bool, Verdict) {
 	defer e.mu.Unlock()
 
 	f := e.flows[key]
+	if f != nil && info.proto == protoTCP && info.flags&(tcpSYN|tcpACK) == tcpSYN &&
+		info.src == f.tuple.Client && (f.done || f.packets > 0) {
+		// A new connection with an earlier one's addresses and ports:
+		// classified afresh, not on the earlier one's decision.
+		if f.nf != nil {
+			f.nf.Free()
+		}
+		nf := e.cfg.Module.NewFlow()
+		if nf == nil {
+			delete(e.flows, key)
+			return Decision{}, false, e.untracked()
+		}
+		*f = flow{tuple: f.tuple, nf: nf}
+	}
 	if f == nil {
 		if len(e.flows) >= e.cfg.MaxFlows {
 			return Decision{}, false, e.untracked()

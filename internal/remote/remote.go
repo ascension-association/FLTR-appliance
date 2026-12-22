@@ -92,27 +92,36 @@ func (h *Host) Listener() net.Listener { return h.ln }
 // cut off at once.
 func (h *Host) SetPhones(phones []peer.ID) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	next := map[peer.ID]bool{}
 	for _, p := range phones {
 		next[p] = true
 	}
+	var cut []network.Conn
 	if h.h != nil {
 		for _, c := range h.h.Network().Conns() {
 			if p := c.RemotePeer(); h.phones[p] && !next[p] {
-				c.Close()
+				cut = append(cut, c)
 			}
 		}
 	}
 	h.phones = next
+	var stopped host.Host
 	switch {
-	case len(next) > 0 && h.h == nil:
+	case len(next) > 0 && h.cancel == nil:
+		// Not running or starting: start. (h.cancel is set from here
+		// until it stops, so only one start runs at a time.)
 		ctx, cancel := context.WithCancel(context.Background())
 		h.cancel = cancel
 		go h.start(ctx)
 	case len(next) == 0 && h.cancel != nil:
-		h.stopLocked()
+		stopped = h.stopLocked()
 	}
+	h.mu.Unlock()
+	// Closing waits for libp2p's callbacks, which take h.mu: not under it.
+	for _, c := range cut {
+		c.Close()
+	}
+	closeHost(stopped)
 }
 
 func (h *Host) allowed(p peer.ID) bool {
@@ -176,7 +185,7 @@ func (h *Host) start(ctx context.Context) {
 		}
 	}})
 	h.mu.Lock()
-	if ctx.Err() != nil { // stopped meanwhile
+	if ctx.Err() != nil || h.h != nil { // stopped meanwhile (or, never, started twice)
 		h.mu.Unlock()
 		lh.Close()
 		return
@@ -186,12 +195,21 @@ func (h *Host) start(ctx context.Context) {
 	log.Printf("remote access: on, as %s, through %d relays", h.id, len(relays))
 }
 
-func (h *Host) stopLocked() {
+// stopLocked stops a running or starting host, and returns the libp2p
+// host for the caller to close once it has let go of h.mu (see closeHost).
+func (h *Host) stopLocked() host.Host {
 	h.cancel()
 	h.cancel = nil
-	if h.h != nil {
-		h.h.Close()
-		h.h = nil
+	lh := h.h
+	h.h = nil
+	return lh
+}
+
+// closeHost closes a libp2p host stopLocked returned, if any. h.mu isn't
+// held: closing waits for connection callbacks, which take it.
+func closeHost(lh host.Host) {
+	if lh != nil {
+		lh.Close()
 		log.Printf("remote access: off (no phone has it on)")
 	}
 }
@@ -199,10 +217,12 @@ func (h *Host) stopLocked() {
 // Close stops the host.
 func (h *Host) Close() error {
 	h.mu.Lock()
+	var stopped host.Host
 	if h.cancel != nil {
-		h.stopLocked()
+		stopped = h.stopLocked()
 	}
 	h.mu.Unlock()
+	closeHost(stopped)
 	return h.ln.Close()
 }
 

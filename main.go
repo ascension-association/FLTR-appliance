@@ -1162,6 +1162,9 @@ func run(args []string) error {
 		return err
 	}
 	liveFW.Store(fw)
+	// Devices held before the restart are held again at once, not at the
+	// first sweep (a minute, and only once reading connections works).
+	scan.restore()
 	defer func() {
 		// Remove the rules before closing the receivers.
 		if err := fw.Close(); err != nil {
@@ -1375,7 +1378,10 @@ func run(args []string) error {
 		// can change while it lasts (a new phone opening the app).
 		paused, exempt := apiSrv.Pause()
 		if fw != nil {
-			if err := fw.SetPause(paused, exempt); err != nil {
+			// Replies too, once the router is known to be exempt.
+			_, gw := defaultGateway()
+			router := gw != nil && slices.ContainsFunc(exempt, func(m net.HardwareAddr) bool { return m.String() == gw.String() })
+			if err := fw.SetPause(paused, exempt, router); err != nil {
 				log.Printf("pausing the home: %v", err)
 			}
 		}
@@ -1411,6 +1417,10 @@ func run(args []string) error {
 	}
 	reportAlive(time.Now())
 	defer os.Remove(aliveFile(*readyFile))
+	// cutUntilReset is the flows cut off until their group's allowance
+	// resets, by group: let through again once it has time again (extra
+	// time, resumed, a new day) rather than at the reset.
+	cutUntilReset := map[string][]quota.Flow{}
 	for {
 		select {
 		case <-ctx.Done():
@@ -1456,9 +1466,26 @@ func run(args []string) error {
 				log.Printf("allowance %s: paused; no internet until %s",
 					groupName(g), tracker.PeriodStart(now).AddDate(0, 0, 1).Format("Mon 15:04 MST"))
 			}
+			// Cut off until the allowance resets: a connection that lasts
+			// isn't classified again once past its first packets.
+			untilReset := tracker.PeriodStart(now).AddDate(0, 0, 1).Sub(now)
+			for g, flows := range cutUntilReset {
+				a, ok := curPol.Load().Allowance(g)
+				if ok && tracker.Remaining(g, a, now) == 0 {
+					continue // still used up or paused
+				}
+				for _, f := range flows {
+					if err := fw.Unblock(f.Proto, f.Client, f.Server); err != nil {
+						log.Printf("letting %s -> %s through again: %v", f.Client, f.Server, err)
+					}
+				}
+				delete(cutUntilReset, g)
+			}
 			for _, cut := range res.Cut {
-				if err := fw.Block(cut.Proto, cut.Client, cut.Server); err != nil {
+				if err := fw.BlockFor(cut.Proto, cut.Client, cut.Server, untilReset); err != nil {
 					log.Printf("blocking %s -> %s: %v", cut.Client, cut.Server, err)
+				} else if len(cutUntilReset[cut.Group]) < 4096 {
+					cutUntilReset[cut.Group] = append(cutUntilReset[cut.Group], cut.Flow)
 				}
 				if err := fw.Unmeter(cut.Proto, cut.Client, cut.Server); err != nil {
 					log.Printf("unmetering %s -> %s: %v", cut.Client, cut.Server, err)
