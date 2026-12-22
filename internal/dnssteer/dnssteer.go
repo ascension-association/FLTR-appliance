@@ -118,6 +118,36 @@ func newState(self net.HardwareAddr) *state {
 // an advertisement, whatever lifetime it gave.
 const rivalHold = 10 * time.Minute
 
+// Bounds on what advertisements can make this host remember, and so steer
+// and send for: anyone on the link can send them. A home router hands out
+// one or two DNS servers and prefixes, and there's rarely a rival at all.
+const (
+	maxDNS     = 8
+	maxOnLink  = 16
+	maxRivals  = 8
+	maxLearned = 24 * time.Hour // the longest any is remembered for
+)
+
+// remember puts k in m until exp (at most maxLearned from now), making room
+// if m holds max already by dropping the entry that ends soonest.
+func remember[K comparable](m map[K]time.Time, k K, now, exp time.Time, max int) {
+	if _, ok := m[k]; !ok && len(m) >= max {
+		var soonest K
+		var at time.Time
+		first := true
+		for key, until := range m {
+			if first || until.Before(at) {
+				soonest, at, first = key, until, false
+			}
+		}
+		delete(m, soonest)
+	}
+	if limit := now.Add(maxLearned); exp.After(limit) {
+		exp = limit
+	}
+	m[k] = exp
+}
+
 // reply is an answer to a neighbor solicitation: a solicited advertisement
 // of target at this host's MAC address, to dst.
 type reply struct {
@@ -177,7 +207,7 @@ func (s *state) advert(mac net.HardwareAddr, src netip.Addr, msg []byte, now tim
 	prf := (msg[5] >> 3) & 0b11
 	lifetime := time.Duration(binary.BigEndian.Uint16(msg[6:8])) * time.Second
 	if prf == 0b01 && lifetime > 0 && src.IsLinkLocalUnicast() {
-		s.rivals[src] = now.Add(max(lifetime, rivalHold))
+		remember(s.rivals, src, now, now.Add(max(lifetime, rivalHold)), maxRivals)
 		rival = true
 	} else {
 		delete(s.rivals, src)
@@ -194,7 +224,7 @@ func (s *state) advert(mac net.HardwareAddr, src netip.Addr, msg []byte, now tim
 			if err == nil {
 				life := time.Duration(binary.BigEndian.Uint32(opts[4:8])) * time.Second
 				if life > 0 {
-					s.onLink[p] = now.Add(life)
+					remember(s.onLink, p, now, now.Add(life), maxOnLink)
 				} else {
 					delete(s.onLink, p)
 				}
@@ -204,7 +234,7 @@ func (s *state) advert(mac net.HardwareAddr, src netip.Addr, msg []byte, now tim
 			for a := opts[8:n]; len(a) >= 16; a = a[16:] {
 				addr := netip.AddrFrom16([16]byte(a[:16]))
 				if life > 0 {
-					s.dns[addr] = now.Add(life)
+					remember(s.dns, addr, now, now.Add(life), maxDNS)
 				} else {
 					delete(s.dns, addr)
 				}

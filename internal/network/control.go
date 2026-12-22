@@ -3,6 +3,7 @@ package network
 import (
 	"bufio"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"sync"
@@ -165,7 +166,17 @@ func sameUser(conn *net.UnixConn) bool {
 	return err == nil && cred != nil && int(cred.Uid) == os.Getuid()
 }
 
-// Dial connects to the control socket name.
+// Dial connects to the control socket name, and only to one network
+// protection listens on as this process's user: an abstract socket has no
+// file permissions, so another user could listen on the name first.
 func Dial(name string) (*net.UnixConn, error) {
-	return net.DialUnix("unix", nil, &net.UnixAddr{Name: "@" + name, Net: "unix"})
+	c, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: "@" + name, Net: "unix"})
+	if err != nil {
+		return nil, err
+	}
+	if !sameUser(c) {
+		c.Close()
+		return nil, fmt.Errorf("control socket @%s belongs to another user", name)
+	}
+	return c, nil
 }

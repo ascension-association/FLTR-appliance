@@ -93,7 +93,7 @@ func printPairing(w io.Writer, creds *api.Credentials, baseURL, png string) erro
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(png, b, 0o600); err != nil {
+		if err := writePrivate(png, b); err != nil {
 			return err
 		}
 	}
@@ -163,4 +163,27 @@ func unpairOnce(dir, id string) (bool, error) {
 		return false, err
 	}
 	return true, atomicfile.Write(marker, []byte(id+"\n"), 0o600)
+}
+
+// writePrivate puts b in a new file at path that only this user can read:
+// a temporary file created afresh (mode 0600) in the same directory, then
+// renamed over path. Neither an existing file's permissions nor a link at
+// path can expose what's written, the token in the pairing image.
+func writePrivate(path string, b []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	_, err = f.Write(b)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		os.Remove(tmp)
+	}
+	return err
 }

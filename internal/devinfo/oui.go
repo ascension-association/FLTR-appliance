@@ -92,10 +92,19 @@ var companySuffixes = []string{
 	"llc", "l.l.c.", "gmbh", "ag", "s.a.", "s.p.a.", "b.v.", "bv", "ab", "oy", "a/s", "pty", "plc", "k.k.",
 }
 
+// maxCompany bounds the company names ShortCompany takes, in bytes: far
+// more than any registered name needs.
+const maxCompany = 256
+
 // ShortCompany shortens a registered company name for showing next to a
 // device: "Apple, Inc." -> "Apple", "Hon Hai Precision Ind. Co.,Ltd." ->
 // "Hon Hai Precision Ind.".
 func ShortCompany(s string) string {
+	// A device names its own manufacturer, so only so much is taken: every
+	// suffix dropped below scans what's left again.
+	if len(s) > maxCompany {
+		s = strings.ToValidUTF8(s[:maxCompany], "")
+	}
 	s = strings.Join(strings.Fields(s), " ")
 	for {
 		t := strings.TrimRight(s, " ,")

@@ -226,3 +226,23 @@ func TestSeed(t *testing.T) {
 		t.Errorf("checksum doesn't verify: %#x", c)
 	}
 }
+
+// Advertisements can't grow what's remembered past its bound, or keep an
+// entry longer than maxLearned.
+func TestRememberBounds(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	m := map[int]time.Time{}
+	for i := range 100 {
+		remember(m, i, now, now.Add(time.Duration(i+1)*time.Minute), maxDNS)
+	}
+	if len(m) != maxDNS {
+		t.Fatalf("%d remembered, want %d", len(m), maxDNS)
+	}
+	if _, ok := m[0]; ok {
+		t.Error("kept the entry ending soonest")
+	}
+	remember(m, 1000, now, now.Add(10*365*24*time.Hour), maxDNS)
+	if got := m[1000].Sub(now); got != maxLearned {
+		t.Errorf("remembered for %s, want %s", got, maxLearned)
+	}
+}

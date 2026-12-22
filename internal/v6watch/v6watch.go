@@ -37,6 +37,9 @@ const (
 	// address to be reported.
 	deviceWindow = 24 * time.Hour
 	maxDevices   = 256
+	// maxPrefixes bounds the prefixes remembered: a home network has one or
+	// two, and anyone on it can send advertisements.
+	maxPrefixes = 16
 )
 
 // global is the global unicast range: addresses that reach the internet.
@@ -70,8 +73,8 @@ type Watch struct {
 	router   string
 	since    time.Time // zero while not offered
 	lastRA   time.Time
-	until    time.Time // the offer lapses after this without a new advertisement
-	prefixes map[netip.Prefix]time.Time
+	until    time.Time                  // the offer lapses after this without a new advertisement
+	prefixes map[netip.Prefix]time.Time // until when each is valid
 	dhcp     bool
 	devices  map[string]*Device
 }
@@ -133,6 +136,7 @@ func (w *Watch) advert(mac string, msg []byte, now time.Time) {
 	lifetime := time.Duration(binary.BigEndian.Uint16(msg[6:8])) * time.Second
 	managed := msg[5]&0x80 != 0
 	var prefixes []netip.Prefix
+	var valid []time.Duration // each prefix's valid lifetime
 	opts := msg[16:]
 	for len(opts) >= 8 {
 		n := int(opts[1]) * 8
@@ -145,6 +149,7 @@ func (w *Watch) advert(mac string, msg []byte, now time.Time) {
 			p, err := netip.AddrFrom16([16]byte(opts[16:32])).Prefix(int(opts[2]))
 			if err == nil && global.Overlaps(p) {
 				prefixes = append(prefixes, p)
+				valid = append(valid, time.Duration(binary.BigEndian.Uint32(opts[4:8]))*time.Second)
 			}
 		}
 		opts = opts[n:]
@@ -164,9 +169,26 @@ func (w *Watch) advert(mac string, msg []byte, now time.Time) {
 	w.router, w.lastRA, w.dhcp = mac, now, managed
 	delete(w.devices, mac) // its own messages, heard before it advertised
 	w.until = now.Add(max(lifetime, minOffer))
-	for _, p := range prefixes {
-		w.prefixes[p] = now
+	for i, p := range prefixes {
+		if _, ok := w.prefixes[p]; !ok && len(w.prefixes) >= maxPrefixes {
+			w.dropSoonestPrefix()
+		}
+		// At least as long as IPv6 counts as offered, so a prefix with a
+		// short valid lifetime doesn't drop out between advertisements.
+		w.prefixes[p] = now.Add(max(valid[i], minOffer))
 	}
+}
+
+// dropSoonestPrefix forgets the prefix whose valid lifetime ends first.
+func (w *Watch) dropSoonestPrefix() {
+	var soonest netip.Prefix
+	var at time.Time
+	for p, until := range w.prefixes {
+		if !soonest.IsValid() || until.Before(at) {
+			soonest, at = p, until
+		}
+	}
+	delete(w.prefixes, soonest)
 }
 
 func (w *Watch) end() {
@@ -223,7 +245,11 @@ func (w *Watch) Report() (Report, bool) {
 		}
 	}
 	r := Report{Since: w.since, LastAdvert: w.lastRA, Router: w.router, DHCPv6: w.dhcp}
-	for p := range w.prefixes {
+	for p, until := range w.prefixes {
+		if now.After(until) {
+			delete(w.prefixes, p) // no longer valid
+			continue
+		}
 		r.Prefixes = append(r.Prefixes, p)
 	}
 	slices.SortFunc(r.Prefixes, func(a, b netip.Prefix) int { return a.Addr().Compare(b.Addr()) })

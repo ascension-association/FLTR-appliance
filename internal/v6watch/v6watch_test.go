@@ -2,6 +2,7 @@ package v6watch
 
 import (
 	"encoding/binary"
+	"fmt"
 	"net"
 	"net/netip"
 	"testing"
@@ -155,5 +156,24 @@ func TestIgnoresOtherFrames(t *testing.T) {
 	w.Handle(short)
 	if _, on := w.Report(); on {
 		t.Error("offered from frames that aren't advertisements")
+	}
+}
+
+// Advertisements naming many prefixes can't grow the table past
+// maxPrefixes, and a prefix whose valid lifetime ends is dropped.
+func TestPrefixLimit(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	w := New(func() time.Time { return now })
+	for i := range 100 {
+		w.Handle(frame(routerMAC, routerLL, allNodes, ra(1800, false, fmt.Sprintf("2001:db8:%x::/64", i))))
+	}
+	r, _ := w.Report()
+	if len(r.Prefixes) != maxPrefixes {
+		t.Errorf("%d prefixes kept, want %d", len(r.Prefixes), maxPrefixes)
+	}
+	now = now.Add(48 * time.Hour) // past the 86400-second valid lifetime
+	w.Handle(frame(routerMAC, routerLL, allNodes, ra(1800, false, "2001:db8:ffff::/64")))
+	if r, _ := w.Report(); len(r.Prefixes) != 1 {
+		t.Errorf("prefixes after the others' lifetime = %v, want only the new one", r.Prefixes)
 	}
 }

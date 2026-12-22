@@ -2,6 +2,8 @@ package main
 
 import (
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -89,5 +91,27 @@ func TestUnpairOnce(t *testing.T) {
 	// A new id unpairs again.
 	if rotated, err := unpairOnce(dir, "2026-12-01"); err != nil || !rotated {
 		t.Fatalf("new id: rotated=%v err=%v; want true, nil", rotated, err)
+	}
+}
+
+// The pairing image replaces an existing file with a new private one rather
+// than writing into it, so the existing file's readers can't see the token.
+func TestWritePrivate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pair.png")
+	if err := os.WriteFile(path, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writePrivate(path, []byte("new")); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(path)
+	if err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("mode = %v, %v; want 0600", fi.Mode().Perm(), err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != "new" {
+		t.Errorf("content = %q", b)
+	}
+	if ents, _ := os.ReadDir(filepath.Dir(path)); len(ents) != 1 {
+		t.Errorf("left %d files, want just the image", len(ents))
 	}
 }

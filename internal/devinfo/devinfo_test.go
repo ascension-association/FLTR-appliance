@@ -335,3 +335,16 @@ func TestFetchUPnPOncePerLocation(t *testing.T) {
 		t.Error("not refetched after 6 hours")
 	}
 }
+
+// A manufacturer name made of suffixes is cut to maxCompany first, so
+// dropping them one by one stays cheap.
+func TestShortCompanyLong(t *testing.T) {
+	long := "Acme" + strings.Repeat(" ag", 20000)
+	start := time.Now()
+	if got := ShortCompany(long); got != "Acme" {
+		t.Errorf("ShortCompany = %q, want Acme", got)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("took %s", d)
+	}
+}
