@@ -106,3 +106,46 @@ func mustAnon(t *testing.T, list string) *filter.AnonSet {
 	}
 	return s
 }
+
+// A full table makes room: a new server is blocked, and the block no
+// device has tried for longest is let go, not one still tried.
+func TestAnonWatchFull(t *testing.T) {
+	list, err := filter.ParseAnonSet(strings.NewReader("5.0.0.0/8\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fb := &fakeAnonBlocker{}
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	var conns []conntrack.Conn
+	w := newAnonWatch(fb, func(BlockEvent) {}, nil)
+	w.now = func() time.Time { return now }
+	w.dump = func() ([]conntrack.Conn, error) { return conns, nil }
+	w.local = func() []netip.Addr { return nil }
+	w.setList(list)
+
+	server := func(i int) netip.Addr { return netip.AddrFrom4([4]byte{5, byte(i >> 16), byte(i >> 8), byte(i)}) }
+	conn := func(a netip.Addr) conntrack.Conn {
+		return conntrack.Conn{Proto: 17, Client: netip.MustParseAddrPort("192.168.1.10:5000"), Server: netip.AddrPortFrom(a, 443), BytesIn: 2 << 20}
+	}
+	for i := range maxAnonBlocked {
+		conns = append(conns, conn(server(i)))
+	}
+	w.sweep()
+	if len(fb.blocked) != maxAnonBlocked {
+		t.Fatalf("blocked %d, want %d", len(fb.blocked), maxAnonBlocked)
+	}
+
+	// A minute on, the device still tries the first server, and reaches a new one.
+	now = now.Add(time.Minute)
+	conns = []conntrack.Conn{conn(server(0)), conn(server(maxAnonBlocked))}
+	w.sweep()
+	if !slices.Contains(fb.blocked, server(maxAnonBlocked)) {
+		t.Error("the new server isn't blocked")
+	}
+	if !slices.Contains(fb.blocked, server(0)) {
+		t.Error("the server still tried was let go")
+	}
+	if len(fb.blocked) != maxAnonBlocked || len(w.blocked) != maxAnonBlocked {
+		t.Errorf("blocked %d (%d tracked), want %d", len(fb.blocked), len(w.blocked), maxAnonBlocked)
+	}
+}

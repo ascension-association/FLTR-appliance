@@ -54,8 +54,9 @@ type RemotePhone struct {
 type phoneStore struct {
 	path, tokenHash string
 
-	mu     sync.Mutex
-	phones []RemotePhone
+	mu      sync.Mutex
+	phones  []RemotePhone
+	unsaved bool // the last save failed: remote.json is out of date
 }
 
 type phoneFile struct {
@@ -84,7 +85,7 @@ func newPhoneStore(dir, token string) *phoneStore {
 	}
 	if f.TokenHash != st.tokenHash {
 		log.Printf("api: the token changed, so no phone has remote access until it's turned on again")
-		st.saveLocked()
+		st.saveLocked() // logged; the old phones aren't loaded either way
 		return st
 	}
 	for _, p := range f.Phones {
@@ -94,7 +95,7 @@ func newPhoneStore(dir, token string) *phoneStore {
 	}
 	if len(st.phones) < len(f.Phones) {
 		log.Printf("api: phones now pair with tokens of their own, so remote access is off until each phone turns it on again")
-		st.saveLocked()
+		st.saveLocked() // logged; the dropped phones aren't loaded either way
 	}
 	return st
 }
@@ -108,30 +109,50 @@ func (st *phoneStore) ownedBy(id peer.ID, app string) bool {
 }
 
 // dropRemoteFor turns remote access off for a paired phone that was
-// removed, and cuts its connection.
-func (s *Server) dropRemoteFor(app string) {
+// removed, and cuts its connection, even if saving that fails.
+func (s *Server) dropRemoteFor(app string) error {
 	st := s.phones
 	st.mu.Lock()
 	n := len(st.phones)
 	st.phones = slices.DeleteFunc(st.phones, func(p RemotePhone) bool { return p.App == app })
 	changed := len(st.phones) != n
+	var err error
 	if changed {
-		st.saveLocked()
+		err = st.saveLocked()
 	}
 	st.mu.Unlock()
 	if changed && s.cfg.Remote != nil {
 		s.cfg.Remote.SetPhones(st.ids())
 	}
+	return err
 }
 
-func (st *phoneStore) saveLocked() {
+// saveLocked writes remote.json. A failure is logged and returned, and
+// leaves the store marked unsaved until a later save succeeds: a removed
+// peer is cut off at once, but until then it would be back after a
+// restart.
+func (st *phoneStore) saveLocked() error {
 	if st.path == "" {
-		return
+		return nil
 	}
 	b, _ := json.Marshal(phoneFile{TokenHash: st.tokenHash, Phones: st.phones})
-	if err := atomicfile.Write(st.path, b, 0o600); err != nil {
+	err := atomicfile.Write(st.path, b, 0o600)
+	st.unsaved = err != nil
+	if err != nil {
 		log.Printf("api: saving %s: %v", st.path, err)
 	}
+	return err
+}
+
+// retry saves again if the last save failed. It reports whether there was
+// anything to save.
+func (st *phoneStore) retry() (bool, error) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if !st.unsaved {
+		return false, nil
+	}
+	return true, st.saveLocked()
 }
 
 func (st *phoneStore) list() []RemotePhone {
@@ -273,11 +294,15 @@ func (s *Server) putRemotePhone(w http.ResponseWriter, r *http.Request) {
 	default:
 		st.phones = append(st.phones, RemotePhone{PeerID: id.String(), Name: body.Name, App: app, Added: s.cfg.Now().UTC()})
 	}
-	st.saveLocked()
+	err = st.saveLocked()
 	st.mu.Unlock()
-	s.cfg.Remote.SetPhones(st.ids())
+	s.cfg.Remote.SetPhones(st.ids()) // a replaced key is cut off even if saving failed
 	if i < 0 {
 		s.audit(r, ChangeRemotePhone, "", "turned on remote access for "+phoneLabel(body.Name, id))
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, errNotSaved.Error())
+		return
 	}
 	s.getRemote(w, r)
 }
@@ -301,15 +326,27 @@ func (s *Server) deleteRemotePhone(w http.ResponseWriter, r *http.Request) {
 	if i >= 0 {
 		name = st.phones[i].Name
 		st.phones = slices.Delete(st.phones, i, i+1)
-		st.saveLocked()
+		err = st.saveLocked()
 	}
 	st.mu.Unlock()
 	if i < 0 {
-		writeError(w, http.StatusNotFound, "that phone doesn't have remote access")
+		// Already gone: if saving its removal failed before, try again.
+		switch again, err := st.retry(); {
+		case err != nil:
+			writeError(w, http.StatusInternalServerError, errNotSaved.Error())
+		case again:
+			s.getRemote(w, r)
+		default:
+			writeError(w, http.StatusNotFound, "that phone doesn't have remote access")
+		}
 		return
 	}
-	s.cfg.Remote.SetPhones(st.ids())
+	s.cfg.Remote.SetPhones(st.ids()) // cut off even if saving failed
 	s.audit(r, ChangeRemotePhone, "", "turned off remote access for "+phoneLabel(name, id))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, errNotSaved.Error())
+		return
+	}
 	s.getRemote(w, r)
 }
 

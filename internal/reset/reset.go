@@ -115,6 +115,10 @@ type Marker struct {
 // the files in files (allowance state, block log and its rotation), then
 // writes MarkerFile in apiDir. The clock is trusted only past after: now
 // is recorded as the reset's time only then.
+//
+// An app's reset request (RequestFile) goes last, and only once all the
+// rest is gone for good: if anything fails, it stays, and the next start
+// tries again.
 func Wipe(apiDir string, files []string, now, after time.Time) error {
 	var errs []error
 	ents, err := os.ReadDir(apiDir)
@@ -122,7 +126,7 @@ func Wipe(apiDir string, files []string, now, after time.Time) error {
 		errs = append(errs, err)
 	}
 	for _, e := range ents {
-		if e.Name() == "unpaired" {
+		if e.Name() == "unpaired" || e.Name() == RequestFile {
 			continue
 		}
 		if err := os.RemoveAll(filepath.Join(apiDir, e.Name())); err != nil {
@@ -156,16 +160,25 @@ func Wipe(apiDir string, files []string, now, after time.Time) error {
 		}
 	}
 	for d, ok := range dirs {
-		if ok {
-			atomicfile.SyncDir(d)
+		if !ok {
+			continue
+		}
+		if err := atomicfile.SyncDir(d); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err)
 		}
 	}
-	return errors.Join(errs...)
+	if len(errs) > 0 || apiDir == "" {
+		return errors.Join(errs...)
+	}
+	if err := os.Remove(filepath.Join(apiDir, RequestFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return atomicfile.SyncDir(apiDir)
 }
 
 // RequestFile, in the app API's directory, records that an app asked for
 // a factory reset (POST /api/v1/reset): fltr wipes at its next start, as
-// for the button. Wipe removes it with everything else.
+// for the button. Wipe removes it once everything else is gone.
 const RequestFile = "reset-requested"
 
 // Request records in apiDir that an app asked for a factory reset, durably,

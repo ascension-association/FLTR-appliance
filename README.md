@@ -217,6 +217,8 @@ sites (`/data/api`), the allowance use (`/data/state.json`) and the block
 log, and starts as a new appliance. The first app to tap **Find my FLTR appliance**
 within 72 hours pairs with it.
 
+If the reset can't remove everything (a failing storage card, say), FLTR keeps filtering but leaves the app API off, so no app that was paired before can connect; the log says so. Restart the appliance, or hold RST again, to try again. A reset the app asked for is tried again at every start until it finishes.
+
 Before that, SYS is on steadily for a moment at power-on, blinks slowly
 while the appliance starts, then blinks quickly for 5 seconds once FLTR sees the
 button: quick blinking means "keep holding". It is off for 4 seconds while

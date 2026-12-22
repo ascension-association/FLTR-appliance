@@ -25,10 +25,12 @@ var clockFloor = time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
 // (see package reset), and returns when it did (with a monotonic reading),
 // or the zero time. It returns at once when there is no button or it isn't
 // held, so it costs nothing at a normal start.
-func factoryReset(apiDir string, files []string) (at time.Time) {
+//
+// failed reports that the wipe itself failed, leaving some of it behind.
+func factoryReset(apiDir string, files []string) (at time.Time, failed bool) {
 	btn, err := reset.FindButton()
 	if err != nil {
-		return time.Time{} // not an R76S, or no host /dev
+		return time.Time{}, false // not an R76S, or no host /dev
 	}
 	defer btn.Close()
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -40,7 +42,9 @@ func factoryReset(apiDir string, files []string) (at time.Time) {
 		Show:    4 * time.Second,
 		Wipe: func() error {
 			at = time.Now()
-			return reset.Wipe(apiDir, files, at, lastGoodTime(apiDir))
+			err := reset.Wipe(apiDir, files, at, lastGoodTime(apiDir))
+			failed = err != nil
+			return err
 		},
 		Logf: log.Printf,
 	})
@@ -49,9 +53,9 @@ func factoryReset(apiDir string, files []string) (at time.Time) {
 		log.Printf("reset: %v", err)
 	case did:
 		log.Printf("reset: FLTR is back to factory settings: no apps are paired, and the first app to tap \"Find my FLTR appliance\" pairs")
-		return at
+		return at, false
 	}
-	return time.Time{}
+	return time.Time{}, failed
 }
 
 // lastGoodTime is the latest time the clock was known to be right: the

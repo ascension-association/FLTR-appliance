@@ -1177,6 +1177,8 @@ Only on the home network (403 away from home). A phone that's already paired get
 
 Unpairs that phone: its token stops working at once, and its remote access is turned off, which cuts it off if it's connected. The other phones stay paired. Answers as `GET /phones`; 404 for an unknown ID. Logged as a change (`change` `phone`).
 
+If the appliance can't save the change, the phone is still cut off at once, but the answer is 500, since the phone would be paired again after a restart. The same `DELETE` then tries saving again: 200 once it's saved, 500 while it still fails, and 404 once there's nothing left to save. A pairing (`POST /phones`) that can't be saved isn't made, and answers 500.
+
 ### `POST /api/v1/phones/invite`
 
 Returns an invitation code, `{"token": "<64 hex chars>", "expires": "2026-12-21T18:10:00Z"}` (201), for a pairing QR code that one phone shows another: the same `fltr://pair` URI as the appliance's, with the code as `token`. It pairs one phone within 10 minutes, and does nothing else. At most 4 wait at once (409).
@@ -1223,7 +1225,7 @@ The appliance's libp2p identity key is `remote.key` in `-api-dir`, and the phone
 
 ### `PUT /api/v1/remote/phones/{peer_id}` and `DELETE`
 
-`PUT` turns remote access on for the phone with this libp2p peer ID (the app makes its own key), with an optional body `{"name": "Pixel 9"}` (at most 64 bytes). It works only on the home network (403 away from home). At most 16 phones (409). A paired phone has one peer ID: registering a new one replaces its old one, and another phone's peer ID is a 409. `DELETE` turns it off, and cuts that phone off at once; it works away from home too, and so does removing the paired phone. Both answer as `GET /remote`, and are logged as a change (`change` `remote_phone`).
+`PUT` turns remote access on for the phone with this libp2p peer ID (the app makes its own key), with an optional body `{"name": "Pixel 9"}` (at most 64 bytes). It works only on the home network (403 away from home). At most 16 phones (409). A paired phone has one peer ID: registering a new one replaces its old one, and another phone's peer ID is a 409. `DELETE` turns it off, and cuts that phone off at once; it works away from home too, and so does removing the paired phone. Both answer as `GET /remote`, and are logged as a change (`change` `remote_phone`). If the appliance can't save the change, a removed or replaced peer ID is still cut off at once, but the answer is 500, since it would have remote access again after a restart; the same `DELETE` again tries saving again, as for `DELETE /phones`.
 
 ## Polling
 

@@ -71,6 +71,7 @@ type phoneTokens struct {
 	mu      sync.Mutex
 	phones  []Phone
 	invites map[string]time.Time // token hash → expiry
+	unsaved bool                 // the last save failed: phones.json is out of date
 }
 
 type phoneTokensFile struct {
@@ -103,21 +104,39 @@ func newPhoneTokens(dir, token string) *phoneTokens {
 	}
 	if f.TokenHash != st.tokenHash {
 		log.Printf("api: the token changed, so every phone must pair again")
-		st.saveLocked()
+		st.saveLocked() // logged; the old phones aren't loaded either way
 		return st
 	}
 	st.phones = f.Phones
 	return st
 }
 
-func (st *phoneTokens) saveLocked() {
+// saveLocked writes phones.json. A failure is logged and returned, and
+// leaves the store marked unsaved until a later save succeeds: a removed
+// phone is refused at once, but until then it would be back after a
+// restart.
+func (st *phoneTokens) saveLocked() error {
 	if st.path == "" {
-		return
+		return nil
 	}
 	b, _ := json.Marshal(phoneTokensFile{TokenHash: st.tokenHash, Phones: st.phones})
-	if err := atomicfile.Write(st.path, b, 0o600); err != nil {
+	err := atomicfile.Write(st.path, b, 0o600)
+	st.unsaved = err != nil
+	if err != nil {
 		log.Printf("api: saving %s: %v", st.path, err)
 	}
+	return err
+}
+
+// retry saves again if the last save failed. It reports whether there was
+// anything to save.
+func (st *phoneTokens) retry() (bool, error) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if !st.unsaved {
+		return false, nil
+	}
+	return true, st.saveLocked()
 }
 
 func newSecret() string {
@@ -138,9 +157,14 @@ func (st *phoneTokens) add(name string, now time.Time) (Phone, string, error) {
 	token := newSecret()
 	p := Phone{ID: hex.EncodeToString(id), Name: name, Added: now.UTC(), LastSeen: now.UTC(), Hash: hashToken(token)}
 	st.phones = append(st.phones, p)
-	st.saveLocked()
+	if err := st.saveLocked(); err != nil {
+		st.phones = st.phones[:len(st.phones)-1] // a pairing that wouldn't survive a restart
+		return Phone{}, "", errNotSaved
+	}
 	return p, token, nil
 }
+
+var errNotSaved = errors.New("the appliance couldn't save the change; please try again")
 
 var errTooManyPhones = errors.New("too many phones are paired; remove one first")
 
@@ -153,7 +177,7 @@ func (st *phoneTokens) lookup(token string, now time.Time) (string, bool) {
 		if subtle.ConstantTimeCompare([]byte(p.Hash), []byte(h)) == 1 {
 			if now.Sub(p.LastSeen) >= seenEvery {
 				st.phones[i].LastSeen = now.UTC()
-				st.saveLocked()
+				st.saveLocked() // logged; only the last-seen time
 			}
 			return p.ID, true
 		}
@@ -170,21 +194,21 @@ func (st *phoneTokens) noteMAC(id, mac string) {
 		return
 	}
 	st.phones[i].MAC = mac
-	st.saveLocked()
+	st.saveLocked() // logged; only the MAC address
 }
 
-// remove unpairs a phone, returning it.
-func (st *phoneTokens) remove(id string) (Phone, bool) {
+// remove unpairs a phone, returning it. The phone is refused from now on
+// even if saving fails, which the error reports.
+func (st *phoneTokens) remove(id string) (Phone, bool, error) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	i := slices.IndexFunc(st.phones, func(p Phone) bool { return p.ID == id })
 	if i < 0 {
-		return Phone{}, false
+		return Phone{}, false, nil
 	}
 	p := st.phones[i]
 	st.phones = slices.Delete(st.phones, i, i+1)
-	st.saveLocked()
-	return p, true
+	return p, true, st.saveLocked()
 }
 
 func (st *phoneTokens) list() []Phone {
@@ -309,6 +333,10 @@ func (s *Server) postPhone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, token, err := s.apps.add(body.Name, now)
+	if errors.Is(err, errNotSaved) {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return
@@ -325,15 +353,43 @@ func (s *Server) postPhone(w http.ResponseWriter, r *http.Request) {
 
 // deletePhone is DELETE /phones/{id}: unpairs that phone, and turns its
 // remote access off, cutting it off at once.
+//
+// The phone is refused at once even if the appliance can't save the
+// change, but that answers 500, since the phone would be back after a
+// restart; the same DELETE again then tries saving again.
 func (s *Server) deletePhone(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.apps.remove(r.PathValue("id"))
+	p, ok, err := s.apps.remove(r.PathValue("id"))
 	if !ok {
-		writeError(w, http.StatusNotFound, "no such phone")
+		if s.retrySaves(w) {
+			s.listPhones(w, r)
+		}
 		return
 	}
-	s.dropRemoteFor(p.ID)
+	err = errors.Join(err, s.dropRemoteFor(p.ID))
 	s.audit(r, ChangePhone, "", "removed "+phoneName(p))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, errNotSaved.Error())
+		return
+	}
 	s.listPhones(w, r)
+}
+
+// retrySaves, for a DELETE of a phone that's already gone, saves the
+// phone stores again if an earlier save failed. It answers 404 if there
+// was nothing to save, 500 if saving failed again, and otherwise reports
+// that the caller should answer as for a removal.
+func (s *Server) retrySaves(w http.ResponseWriter) bool {
+	a, errA := s.apps.retry()
+	b, errB := s.phones.retry()
+	switch {
+	case errA != nil || errB != nil:
+		writeError(w, http.StatusInternalServerError, errNotSaved.Error())
+		return false
+	case !a && !b:
+		writeError(w, http.StatusNotFound, "no such phone")
+		return false
+	}
+	return true
 }
 
 // postInvite is POST /phones/invite: a code that pairs one more phone,

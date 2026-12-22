@@ -29,7 +29,9 @@ import (
 //
 // A block lasts until the list no longer has the address, a device gets
 // the address from a DNS lookup after all, or network protection
-// restarts (the device then trips it again).
+// restarts (the device then trips it again). At maxAnonBlocked, a new
+// block lets go of the one no device has tried for longest, so new
+// servers are always blocked; one a device tries again is blocked again.
 
 const (
 	anonSweep = time.Minute
@@ -41,7 +43,8 @@ const (
 	anonNamedFor = 24 * time.Hour
 	// maxAnonNamed bounds the addresses remembered from DNS answers.
 	maxAnonNamed = 200_000
-	// maxAnonBlocked bounds the servers blocked at once.
+	// maxAnonBlocked bounds the servers blocked at once; past it the
+	// stalest block makes room.
 	maxAnonBlocked = 4096
 )
 
@@ -72,7 +75,7 @@ type anonWatch struct {
 	mu      sync.Mutex
 	named   map[netip.Addr]time.Time // addresses from DNS answers, by when
 	prev    map[anonKey]bool         // listed connections at the last sweep
-	blocked map[netip.Addr]time.Time // servers blocked here, by when
+	blocked map[netip.Addr]time.Time // servers blocked here, by when last tried
 }
 
 func newAnonWatch(blocker anonBlocker, emit func(BlockEvent), allow []netip.Addr) *anonWatch {
@@ -134,6 +137,19 @@ func (w *anonWatch) lookup(l filter.Lookup) {
 	w.unblock(freed, "a device looked it up by name ("+l.Name+")")
 }
 
+// stalestLocked returns the blocked server no device has tried for
+// longest. Called with w.mu held, and w.blocked not empty.
+func (w *anonWatch) stalestLocked() netip.Addr {
+	var oldest netip.Addr
+	var at time.Time
+	for a, t := range w.blocked {
+		if !oldest.IsValid() || t.Before(at) {
+			oldest, at = a, t
+		}
+	}
+	return oldest
+}
+
 // pruneNamed forgets old DNS answers, or all of them when there are too
 // many recent ones. Called with w.mu held.
 func (w *anonWatch) pruneNamed(now time.Time) {
@@ -187,6 +203,7 @@ func (w *anonWatch) sweep() {
 		server netip.Addr
 	}
 	var hits []hit
+	var evicted []netip.Addr
 	w.mu.Lock()
 	seen := map[anonKey]bool{}
 	for _, c := range conns {
@@ -199,6 +216,7 @@ func (w *anonWatch) sweep() {
 			continue // the appliance's own, or a server never blocked
 		}
 		if _, ok := w.blocked[server]; ok {
+			w.blocked[server] = now // still tried: keep it over staler blocks
 			continue
 		}
 		if t, ok := w.named[server]; ok && now.Sub(t) < anonNamedFor {
@@ -210,13 +228,19 @@ func (w *anonWatch) sweep() {
 			continue // not yet real traffic: see it again at the next sweep
 		}
 		if len(w.blocked) >= maxAnonBlocked {
-			break
+			old := w.stalestLocked()
+			if !w.blocked[old].Before(now) {
+				break // every block was tried this very sweep: keep them
+			}
+			delete(w.blocked, old)
+			evicted = append(evicted, old)
 		}
 		w.blocked[server] = now
 		hits = append(hits, hit{c, server})
 	}
 	w.prev = seen
 	w.mu.Unlock()
+	w.unblock(evicted, "making room for newer blocks")
 
 	for _, h := range hits {
 		if err := w.blocker.AddIPs([]netip.Addr{h.server}); err != nil {

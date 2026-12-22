@@ -416,6 +416,7 @@ func run(args []string) error {
 	}
 
 	var resetMono time.Time // when this start reset the appliance, if it did
+	var resetFailed bool    // a reset left something behind, perhaps an app's token
 	resetFiles := []string{*statePath}
 	if *blockLog != "" {
 		resetFiles = append(resetFiles, *blockLog, *blockLog+".1")
@@ -427,12 +428,19 @@ func run(args []string) error {
 		at := time.Now()
 		if err := reset.Wipe(*apiDir, resetFiles, at, lastGoodTime(*apiDir)); err != nil {
 			log.Printf("reset: %v", err)
+			resetFailed = true
 		} else {
 			log.Printf("reset: FLTR is back to factory settings, as the app asked: no apps are paired, and the first app to tap \"Find my FLTR appliance\" pairs")
 			resetMono = at
 		}
 	case *resetButton:
-		resetMono = factoryReset(*apiDir, resetFiles)
+		resetMono, resetFailed = factoryReset(*apiDir, resetFiles)
+	}
+	if resetFailed {
+		// What's left may include a removed phone's token, so no app may
+		// connect: filtering goes on without the app API until a reset
+		// succeeds. An app's request stays, so the next start tries again.
+		log.Printf("reset: it didn't finish, so the app API is off; restart the appliance to try again, or hold RST as it starts")
 	}
 	// stopForReset stops fltr once an app asked for a factory reset; it
 	// starts again (Ramekin restarts it) and does the reset.
@@ -455,6 +463,9 @@ func run(args []string) error {
 	home := &api.HomeNet{}
 	if apiAddrs, err = apiAddresses(apiAddrs); err != nil {
 		return err
+	}
+	if resetFailed {
+		apiAddrs = nil
 	}
 	if len(apiAddrs) > 0 {
 		if *unpair != "" {

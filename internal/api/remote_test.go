@@ -198,3 +198,45 @@ func TestRemoteAccess(t *testing.T) {
 		t.Errorf("remote access kept after removing the phone: %+v", got)
 	}
 }
+
+// Turning remote access off cuts the phone off even if the appliance
+// can't save it, but answers 500; the same DELETE again tries saving
+// again.
+func TestDeleteRemotePhoneSaveFails(t *testing.T) {
+	if testing.Short() {
+		t.Skip("starts a libp2p host")
+	}
+	f := newFixture(t)
+	rh, err := remote.New(remote.Config{KeyPath: filepath.Join(f.dir, "api", "remote.key")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { rh.Close() })
+	f.srv.cfg.Remote = rh
+
+	phone := testPhone(t).ID().String()
+	if code := f.do("PUT", "/api/v1/remote/phones/"+phone, "", nil); code != http.StatusOK {
+		t.Fatalf("PUT phone = %d", code)
+	}
+	path := f.srv.phones.path
+	f.srv.phones.path = filepath.Join(f.dir, "missing", "remote.json")
+	if code := f.do("DELETE", "/api/v1/remote/phones/"+phone, "", nil); code != http.StatusInternalServerError {
+		t.Fatalf("DELETE with a failing save = %d, want 500", code)
+	}
+	if ids := f.srv.phones.ids(); len(ids) != 0 {
+		t.Errorf("phones let in = %v, want none", ids)
+	}
+	if code := f.do("DELETE", "/api/v1/remote/phones/"+phone, "", nil); code != http.StatusInternalServerError {
+		t.Errorf("again, still failing = %d, want 500", code)
+	}
+	f.srv.phones.path = path
+	if code := f.do("DELETE", "/api/v1/remote/phones/"+phone, "", nil); code != http.StatusOK {
+		t.Errorf("again, saving = %d, want 200", code)
+	}
+	if got := newPhoneStore(filepath.Dir(path), f.setup).list(); len(got) != 0 {
+		t.Errorf("remote phones on disk = %+v", got)
+	}
+	if code := f.do("DELETE", "/api/v1/remote/phones/"+phone, "", nil); code != http.StatusNotFound {
+		t.Errorf("once saved = %d, want 404", code)
+	}
+}

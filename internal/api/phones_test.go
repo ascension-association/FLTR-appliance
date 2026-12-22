@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -99,5 +100,52 @@ func TestPhones(t *testing.T) {
 	}
 	if got := newPhoneTokens(dir, "another token").list(); len(got) != 0 {
 		t.Errorf("phones after a new token = %+v", got)
+	}
+}
+
+// A removal the appliance can't save still cuts the phone off, but
+// answers 500, since the phone would be back after a restart; the same
+// DELETE again tries saving again.
+func TestDeletePhoneSaveFails(t *testing.T) {
+	f := newFixture(t)
+	var a, b struct{ ID, Token string }
+	f.doAs(f.setup, "POST", "/api/v1/phones", `{"name":"A"}`, &a)
+	f.doAs(f.setup, "POST", "/api/v1/phones", `{"name":"B"}`, &b)
+
+	path := f.srv.apps.path
+	f.srv.apps.path = filepath.Join(f.dir, "missing", "phones.json")
+	if code := f.doAs(a.Token, "DELETE", "/api/v1/phones/"+b.ID, "", nil); code != http.StatusInternalServerError {
+		t.Fatalf("DELETE with a failing save = %d, want 500", code)
+	}
+	if code := f.doAs(b.Token, "GET", "/api/v1/status", "", nil); code != http.StatusUnauthorized {
+		t.Errorf("the removed phone = %d, want 401", code)
+	}
+	if code := f.doAs(a.Token, "DELETE", "/api/v1/phones/"+b.ID, "", nil); code != http.StatusInternalServerError {
+		t.Errorf("again, still failing = %d, want 500", code)
+	}
+	if got := newPhoneTokens(filepath.Dir(path), f.setup).list(); len(got) != 3 {
+		t.Errorf("phones on disk = %d, want all three still", len(got))
+	}
+
+	f.srv.apps.path = path
+	var list []Phone
+	if code := f.doAs(a.Token, "DELETE", "/api/v1/phones/"+b.ID, "", &list); code != http.StatusOK || len(list) != 2 {
+		t.Fatalf("again, saving = %d %+v", code, list)
+	}
+	if got := newPhoneTokens(filepath.Dir(path), f.setup).list(); len(got) != 2 || slices.ContainsFunc(got, func(p Phone) bool { return p.ID == b.ID }) {
+		t.Errorf("phones on disk = %+v, want B gone", got)
+	}
+	if code := f.doAs(a.Token, "DELETE", "/api/v1/phones/"+b.ID, "", nil); code != http.StatusNotFound {
+		t.Errorf("once saved = %d, want 404", code)
+	}
+
+	// A pairing that can't be saved isn't made.
+	f.srv.apps.path = filepath.Join(f.dir, "missing", "phones.json")
+	if code := f.doAs(f.setup, "POST", "/api/v1/phones", `{"name":"C"}`, nil); code != http.StatusInternalServerError {
+		t.Errorf("POST with a failing save = %d, want 500", code)
+	}
+	f.srv.apps.path = path
+	if got := f.srv.apps.list(); len(got) != 2 {
+		t.Errorf("phones after a failed pairing = %+v", got)
 	}
 }

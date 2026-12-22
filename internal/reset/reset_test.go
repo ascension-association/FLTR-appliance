@@ -287,3 +287,36 @@ func TestAgentLED(t *testing.T) {
 		t.Error("LED without an agent or /sys")
 	}
 }
+
+// An app's reset request outlasts a wipe that fails, so the next start
+// tries again, and goes once a wipe succeeds.
+func TestWipeKeepsRequestOnFailure(t *testing.T) {
+	dir := t.TempDir()
+	apiDir := filepath.Join(dir, "api")
+	os.MkdirAll(apiDir, 0o700)
+	if err := Request(apiDir); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(apiDir, "token"), []byte("secret\n"), 0o600)
+	stuck := filepath.Join(dir, "state") // a directory with something in it: os.Remove fails
+	os.MkdirAll(filepath.Join(stuck, "x"), 0o700)
+
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	if err := Wipe(apiDir, []string{stuck}, now, now.Add(-time.Hour)); err == nil {
+		t.Fatal("Wipe succeeded, want an error")
+	}
+	if !Requested(apiDir) {
+		t.Fatal("the request went with a failed wipe")
+	}
+	if _, err := os.Stat(filepath.Join(apiDir, "token")); !os.IsNotExist(err) {
+		t.Errorf("the token is still there: %v", err)
+	}
+
+	os.RemoveAll(stuck)
+	if err := Wipe(apiDir, []string{stuck}, now, now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if Requested(apiDir) {
+		t.Error("the request outlasted a wipe that worked")
+	}
+}
