@@ -41,11 +41,23 @@ func (p place) String() string {
 // currentPlace returns a func reporting where network protection belongs
 // right now, according to t.
 func currentPlace(t *topology) func() (place, bool) {
+	return placeOf(t.state, netinfo.OneArmed)
+}
+
+// placeOf is currentPlace with where the appliance sits (topology.state) and
+// its one interface next to the router (netinfo.OneArmed) given.
+//
+// Bridge mode needs the router alone on its port. A bridge with both ports
+// linked that isn't in the wire (devices on the router's side, or the
+// router's port not known yet) steers like a one-interface appliance: the
+// bridge watcher turns bridge filtering off there, so without steering
+// nothing would filter at all.
+func placeOf(state func() bridgeState, oneArmed func() (string, bool)) func() (place, bool) {
 	return func() (place, bool) {
-		if s := t.state(); s.InWire {
+		if s := state(); s.InWire {
 			return place{iface: s.Name}, true
 		}
-		if iface, ok := netinfo.OneArmed(); ok {
+		if iface, ok := oneArmed(); ok {
 			return place{iface: iface, steer: true}, true
 		}
 		return place{}, false

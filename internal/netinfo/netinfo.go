@@ -122,17 +122,11 @@ func HexLEToIP(h string) (netip.Addr, error) {
 // OneArmed reports whether this host sits on the LAN with a single
 // interface, next to the router rather than being it: exactly one interface
 // has a routable address, and it has the IPv4 default gateway. It returns
-// that interface. A bridge with one linked port counts (it behaves like that
-// port); one with two or more doesn't, since the appliance is then in the wire (see
-// Bridging).
+// that interface, which may be a bridge with any number of linked ports:
+// whether a bridge with two sits in the wire, with the router alone on one
+// side, is for the caller to tell from the bridge's forwarding table.
 func OneArmed() (iface string, ok bool) {
-	iface, ok = oneArmedIface()
-	if ok {
-		if b, isBridge := bridgeOf(iface); isBridge && len(b.Linked) >= 2 {
-			return "", false
-		}
-	}
-	return iface, ok
+	return oneArmedIface()
 }
 
 func oneArmedIface() (string, bool) {

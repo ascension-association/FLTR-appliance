@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/ascension-association/FLTR-appliance/internal/netinfo"
 )
 
 // seq returns a currentPlace stand-in that reports the given places in
@@ -36,6 +38,30 @@ func TestWaitPlaceAndMove(t *testing.T) {
 	defer cancel()
 	if _, ok := waitMove(ctx, one, seq(one, place{}, one)); ok {
 		t.Error("waitMove reported a move that didn't happen")
+	}
+}
+
+func TestPlaceOf(t *testing.T) {
+	br := netinfo.Bridge{Name: "br0", Ports: []string{"eth0", "eth1"}, Linked: []string{"eth0", "eth1"}}
+	onBridge := func() (string, bool) { return "br0", true }
+	nowhere := func() (string, bool) { return "", false }
+	for _, tc := range []struct {
+		name     string
+		state    bridgeState
+		oneArmed func() (string, bool)
+		want     place
+	}{
+		{"in the wire, router alone on its port", bridgeState{Bridge: br, RouterPort: "eth0", InWire: true}, onBridge, place{iface: "br0"}},
+		// Bridge filtering is off here, so steering must take over.
+		{"both ports linked, devices on the router's side", bridgeState{Bridge: br, RouterPort: "eth0", RouterSide: []string{"aa:bb:cc:dd:ee:ff"}}, onBridge, place{iface: "br0", steer: true}},
+		{"both ports linked, router's port not known yet", bridgeState{Bridge: br}, onBridge, place{iface: "br0", steer: true}},
+		{"one port linked", bridgeState{Bridge: netinfo.Bridge{Name: "br0", Linked: []string{"eth0"}}}, onBridge, place{iface: "br0", steer: true}},
+		{"not next to the router", bridgeState{}, nowhere, place{}},
+	} {
+		got, ok := placeOf(func() bridgeState { return tc.state }, tc.oneArmed)()
+		if got != tc.want || ok != (tc.want != place{}) {
+			t.Errorf("%s: place = %v, %v; want %v", tc.name, got, ok, tc.want)
+		}
 	}
 }
 
