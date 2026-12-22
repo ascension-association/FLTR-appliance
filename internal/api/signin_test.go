@@ -285,10 +285,12 @@ func TestSignInGuest(t *testing.T) {
 	if code := f.do("PUT", "/api/v1/sessions/"+id, `{"until":"`+later+`"}`, nil); code != http.StatusOK {
 		t.Errorf("extend = %d", code)
 	}
+	// Quiet for an hour (a connection that carries nothing new to see):
+	// signed out, it's held again all the same.
+	f.now = f.now.Add(time.Hour)
 	if code := f.do("DELETE", "/api/v1/sessions/"+id, "", nil); code != http.StatusNoContent {
 		t.Errorf("sign out = %d", code)
 	}
-	// Both of its addresses were seen recently: both are held again.
 	if got := f.held(); !slices.Equal(got, []string{guestMAC, guestNewMAC}) {
 		t.Errorf("held after signing out = %v", got)
 	}
@@ -367,5 +369,59 @@ func TestDropOldestHeld(t *testing.T) {
 	}
 	if sg.dropOldestHeld(now.Add(-2 * time.Minute)) {
 		t.Error("dropped a device seen more recently than the new one")
+	}
+}
+
+// PIN attempts made at once count as if made one by one: no more than
+// maxPINFails are checked before sign-in locks, and a right PIN checked
+// meanwhile doesn't undo the lockout.
+func TestPINAttemptsAtOnce(t *testing.T) {
+	f := newFixture(t)
+	now := f.now
+	n := 0
+	for f.srv.pinTry("sam", now) {
+		n++
+		if n > 2*maxPINFails {
+			break
+		}
+	}
+	if n != maxPINFails {
+		t.Fatalf("%d attempts checked at once, want %d", n, maxPINFails)
+	}
+	locked := false
+	for range maxPINFails - 1 {
+		locked = f.srv.pinDone("sam", false, now) || locked
+	}
+	if !f.srv.pinDone("sam", false, now) || locked {
+		t.Error("the last wrong PIN didn't lock sign-in, or an earlier one did")
+	}
+	if f.srv.pinTry("sam", now.Add(time.Minute)) {
+		t.Error("an attempt was let in while locked")
+	}
+	// A right PIN admitted before the lockout doesn't clear it.
+	f.srv.signin.pinFails["sam"].pending++
+	f.srv.pinDone("sam", true, now.Add(time.Minute))
+	if f.srv.pinTry("sam", now.Add(2*time.Minute)) {
+		t.Error("a right PIN cleared a lockout made meanwhile")
+	}
+	if !f.srv.pinTry("sam", now.Add(pinLockout+time.Minute)) {
+		t.Error("still locked after the lockout")
+	}
+}
+
+// A person's session that add drops (it ended) is still reported by
+// expire, so whose devices are whose gets rebuilt.
+func TestSessionAddReportsPeople(t *testing.T) {
+	st := newSessionStore("")
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	st.add(Session{ID: "p", Kind: SessionPerson, User: "sam", MACs: []string{"aa:00:00:00:00:01"}, End: now.Add(time.Hour)}, now)
+	st.expire(now)
+	later := now.Add(2 * time.Hour)
+	st.add(Session{ID: "g", Kind: SessionGuest, MACs: []string{"aa:00:00:00:00:02"}, End: later.Add(time.Hour)}, later)
+	if !st.expire(later) {
+		t.Error("expire didn't report the person's session add dropped")
+	}
+	if st.expire(later) {
+		t.Error("reported twice")
 	}
 }

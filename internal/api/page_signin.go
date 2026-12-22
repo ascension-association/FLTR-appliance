@@ -139,26 +139,27 @@ func (s *Server) pagePostSignIn(w http.ResponseWriter, r *http.Request) {
 			back("who")
 			return
 		}
-		if _, locked := s.pinLocked(user, now); locked {
+		if !s.pinTry(user, now) {
 			back("locked")
 			return
 		}
 		set, err := settings.Load(s.cfg.SettingsPath)
 		if err != nil {
+			s.pinCancel(user)
 			back("bad")
 			return
 		}
-		if !settings.MatchPIN(set.Users[user].PIN, r.PostForm.Get("pin")) {
-			if s.pinFailed(user, now) {
-				log.Printf("page: %d wrong PINs for %s; locked for %s", maxPINFails, user, pinLockout)
-				s.event(EventPINLocked, fmt.Sprintf("Someone typed a wrong PIN for %s %d times on a new device, so signing in as %s is locked for 15 minutes.", capitalized(user), maxPINFails, capitalized(user)))
-				back("locked")
-				return
-			}
+		right := settings.MatchPIN(set.Users[user].PIN, r.PostForm.Get("pin"))
+		if s.pinDone(user, right, now) {
+			log.Printf("page: %d wrong PINs for %s; locked for %s", maxPINFails, user, pinLockout)
+			s.event(EventPINLocked, fmt.Sprintf("Someone typed a wrong PIN for %s %d times on a new device, so signing in as %s is locked for 15 minutes.", capitalized(user), maxPINFails, capitalized(user)))
+			back("locked")
+			return
+		}
+		if !right {
 			back("pin")
 			return
 		}
-		s.pinOK(user)
 		secret, hash := newSessionToken()
 		se := Session{
 			ID: newRequestID(), Kind: SessionPerson, User: user, MACs: []string{d.MAC},

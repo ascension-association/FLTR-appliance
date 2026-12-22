@@ -91,6 +91,9 @@ type sessionStore struct {
 	path string
 	mu   sync.Mutex
 	list []Session
+	// people is whether add changed or dropped a person's session since
+	// expire last reported it, so whose devices are whose is rebuilt.
+	people bool
 }
 
 func newSessionStore(path string) *sessionStore {
@@ -147,12 +150,21 @@ func (st *sessionStore) byMAC(mac string, now time.Time) (Session, bool) {
 func (st *sessionStore) add(s Session, now time.Time) error {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	st.list = slices.DeleteFunc(st.list, func(o Session) bool { return !now.Before(o.End) })
+	st.list = slices.DeleteFunc(st.list, func(o Session) bool {
+		ended := !now.Before(o.End)
+		st.people = st.people || (ended && o.Kind == SessionPerson)
+		return ended
+	})
 	for i := range st.list {
+		n := len(st.list[i].MACs)
 		st.list[i].MACs = slices.DeleteFunc(st.list[i].MACs, func(m string) bool { return slices.Contains(s.MACs, m) })
+		st.people = st.people || (len(st.list[i].MACs) != n && st.list[i].Kind == SessionPerson)
 	}
 	st.list = append(st.list, s)
 	if len(st.list) > maxSessions {
+		for _, o := range st.list[:len(st.list)-maxSessions] {
+			st.people = st.people || o.Kind == SessionPerson
+		}
 		st.list = slices.Clone(st.list[len(st.list)-maxSessions:])
 	}
 	return st.saveLocked()
@@ -188,10 +200,25 @@ func (st *sessionStore) remove(id string) (Session, error) {
 	return s, st.saveLocked()
 }
 
-// expire drops ended sessions and reports whether any was a person's.
+// macs returns the devices in any session, ended or not.
+func (st *sessionStore) macs() map[string]bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	out := map[string]bool{}
+	for _, s := range st.list {
+		for _, m := range s.MACs {
+			out[m] = true
+		}
+	}
+	return out
+}
+
+// expire drops ended sessions and reports whether any was a person's, or
+// add changed one since the last call.
 func (st *sessionStore) expire(now time.Time) (people bool) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
+	people, st.people = st.people, false
 	n := len(st.list)
 	st.list = slices.DeleteFunc(st.list, func(s Session) bool {
 		if now.Before(s.End) {
@@ -226,11 +253,16 @@ type signin struct {
 	pinFails    map[string]*pinFail    // by user
 	lastProfile []byte
 	kick        chan struct{} // something changed: sync soon
+	// signedIn is the devices in a session at the last sync: one that
+	// isn't any more (it ended, or a parent ended it) is held again
+	// however long ago it was last seen.
+	signedIn map[string]bool
 }
 
 type pinFail struct {
-	n     int
-	until time.Time
+	n       int // wrong PINs so far
+	pending int // PINs being checked now
+	until   time.Time
 }
 
 func newSignin(dir, profilePath string) *signin {
@@ -283,6 +315,7 @@ func (s *Server) SessionDevices() map[string][]string {
 // person's session ended, so the policy must be rebuilt.
 func (s *Server) SyncSignIn() (held []net.HardwareAddr, peopleChanged bool) {
 	now := s.cfg.Now()
+	wasIn := s.signin.sessions.macs() // ended ones too, before expire drops them
 	peopleChanged = s.signin.sessions.expire(now)
 	sessions := s.signin.sessions.all(now)
 	inSession := map[string]Session{}
@@ -317,12 +350,24 @@ func (s *Server) SyncSignIn() (held []net.HardwareAddr, peopleChanged bool) {
 
 	sg := s.signin
 	sg.mu.Lock()
+	for m := range sg.signedIn {
+		wasIn[m] = true
+	}
+	sg.signedIn = map[string]bool{}
+	for m := range inSession {
+		sg.signedIn[m] = true
+	}
 	if !enabled {
 		clear(sg.held)
 	} else {
 		for mac, d := range seen {
-			if now.Sub(d.last) > recentlySeen {
+			_, in := inSession[mac]
+			signedOut := wasIn[mac] && !in
+			if now.Sub(d.last) > recentlySeen && !signedOut {
 				continue
+			}
+			if signedOut && now.Sub(d.last) > recentlySeen {
+				d.last = now // held from now, however quiet it has been
 			}
 			hw, err := net.ParseMAC(mac)
 			if err != nil || !devinfo.Private(hw) || (len(gwMAC) > 0 && mac == gwMAC.String()) {
@@ -515,26 +560,56 @@ func (s *Server) sessionsChanged(se Session) {
 	}
 }
 
-// pinLocked reports until when user's sign-in is locked after wrong PINs.
-func (s *Server) pinLocked(user string, now time.Time) (time.Time, bool) {
-	sg := s.signin
-	sg.mu.Lock()
-	defer sg.mu.Unlock()
-	if f := sg.pinFails[user]; f != nil && now.Before(f.until) {
-		return f.until, true
-	}
-	return time.Time{}, false
-}
-
-// pinFailed counts a wrong PIN for user, and reports whether that locked it.
-func (s *Server) pinFailed(user string, now time.Time) bool {
+// pinTry reserves a PIN attempt for user, before the PIN is checked: it
+// reports false while sign-in is locked, or while the attempts being
+// checked could lock it. Every reserved attempt ends with pinDone, so
+// attempts made at once count as if made one by one.
+func (s *Server) pinTry(user string, now time.Time) bool {
 	sg := s.signin
 	sg.mu.Lock()
 	defer sg.mu.Unlock()
 	f := sg.pinFails[user]
-	if f == nil || (!f.until.IsZero() && !now.Before(f.until)) {
+	if f == nil {
 		f = &pinFail{}
 		sg.pinFails[user] = f
+	}
+	if now.Before(f.until) || f.n+f.pending >= maxPINFails {
+		return false
+	}
+	f.pending++
+	return true
+}
+
+// pinCancel ends an attempt pinTry reserved without checking the PIN.
+func (s *Server) pinCancel(user string) {
+	sg := s.signin
+	sg.mu.Lock()
+	defer sg.mu.Unlock()
+	if f := sg.pinFails[user]; f != nil && f.pending > 0 {
+		f.pending--
+	}
+}
+
+// pinDone ends an attempt pinTry reserved: a right PIN clears the wrong
+// ones (but not a lockout other attempts caused meanwhile); a wrong one
+// counts, and pinDone reports whether it locked sign-in.
+func (s *Server) pinDone(user string, right bool, now time.Time) (locked bool) {
+	sg := s.signin
+	sg.mu.Lock()
+	defer sg.mu.Unlock()
+	f := sg.pinFails[user]
+	if f == nil {
+		f = &pinFail{}
+		sg.pinFails[user] = f
+	}
+	if f.pending > 0 {
+		f.pending--
+	}
+	if right {
+		if !now.Before(f.until) {
+			f.n = 0
+		}
+		return false
 	}
 	f.n++
 	if f.n >= maxPINFails {

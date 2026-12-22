@@ -287,7 +287,13 @@ func (b *Blocklist) Locked(qname string) bool {
 	}
 	b.mu.RLock()
 	defer b.mu.RUnlock()
-	return matches(b.locked, n)
+	if matches(b.locked, n) {
+		return true
+	}
+	// A force-blocked domain is locked if its own list is (FLTR's VPN
+	// domains are; it's kept apart from the loaded lists' locked set).
+	k, ok := matchKey(b.forced, n)
+	return ok && DescribeList(b.forcedSrc.name(b.forced[k])).Locked()
 }
 
 func cleanDomain(domain string) string {

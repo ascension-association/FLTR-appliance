@@ -76,8 +76,12 @@ func (c *CompactBlocklist) Locked(qname string) bool {
 	if n == "" {
 		return false
 	}
-	_, _, ok := c.locked.find(n)
-	return ok
+	if _, _, ok := c.locked.find(n); ok {
+		return true
+	}
+	// A force-blocked domain is locked if its own list is.
+	_, i, ok := c.forced.find(n)
+	return ok && DescribeList(c.src.name(i)).Locked()
 }
 
 // Len reports how many domains the lists block.

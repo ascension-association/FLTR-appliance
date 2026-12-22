@@ -250,6 +250,15 @@ func (w *anonWatch) sweep() {
 			w.mu.Unlock()
 			continue
 		}
+		// A DNS answer may have let the server go while it was being
+		// blocked: take the block back off, or nothing would.
+		w.mu.Lock()
+		_, still := w.blocked[h.server]
+		w.mu.Unlock()
+		if !still {
+			w.unblock([]netip.Addr{h.server}, "a device looked it up by name meanwhile")
+			continue
+		}
 		log.Printf("anonymous proxies: blocked %s, which %s reached (%s port %d, %d bytes)",
 			h.server, h.c.Client.Addr(), protoName(h.c.Proto), h.c.Server.Port(), h.c.BytesIn+h.c.BytesOut)
 		w.emit(BlockEvent{

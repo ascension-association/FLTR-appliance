@@ -49,3 +49,23 @@ func TestCompactMatchesBlocklist(t *testing.T) {
 		}
 	}
 }
+
+// A force-blocked domain from a locked list is locked, in both kinds of
+// blocklist, so a guest's exemption doesn't let it through.
+func TestForcedLocked(t *testing.T) {
+	b := NewBlocklist()
+	cb := &CompactBuilder{}
+	b.ForceBlockFrom(SourceForceBlock, "vpn.example")
+	cb.ForceBlockFrom(SourceForceBlock, "vpn.example")
+	b.ForceBlockFrom(SourceForceTracking, "tracker.example")
+	cb.ForceBlockFrom(SourceForceTracking, "tracker.example")
+	c := cb.Build()
+	for _, l := range []interface{ Locked(string) bool }{b, c} {
+		if !l.Locked("www.vpn.example.") {
+			t.Errorf("%T: a forced VPN domain isn't locked", l)
+		}
+		if l.Locked("tracker.example") != DescribeList(SourceForceTracking).Locked() {
+			t.Errorf("%T: the forced tracking domain's lock doesn't follow its list", l)
+		}
+	}
+}

@@ -833,7 +833,7 @@ func run(args []string) error {
 	}
 	scan.addrsOf = func(mac string) []netip.Addr {
 		var out []netip.Addr
-		for ip, hw := range netinfo.Neighbors() {
+		for ip, hw := range netinfo.AllNeighbors() {
 			if hw.String() == mac {
 				out = append(out, ip)
 			}

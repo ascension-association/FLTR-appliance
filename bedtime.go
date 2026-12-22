@@ -122,6 +122,25 @@ func (b *bedtimes) devices(now time.Time, neighbors map[netip.Addr]net.HardwareA
 	return macs, addrs, users, why
 }
 
+// withHeld adds the devices held to sign in to the ones cut off, with
+// their current addresses (so traffic to them stops as well), skipping
+// those already cut off.
+func withHeld(macs []net.HardwareAddr, addrs []netip.Addr, held []net.HardwareAddr, users map[string]string, neighbors map[netip.Addr]net.HardwareAddr) ([]net.HardwareAddr, []netip.Addr) {
+	isHeld := map[string]bool{}
+	for _, hw := range held {
+		if _, ok := users[hw.String()]; !ok {
+			macs = append(macs, hw)
+			isHeld[hw.String()] = true
+		}
+	}
+	for ip, hw := range neighbors {
+		if isHeld[hw.String()] {
+			addrs = append(addrs, ip)
+		}
+	}
+	return macs, addrs
+}
+
 // setHeld sets the devices held to sign in, which get no internet either,
 // and reports whether they changed (apply then puts them in effect).
 func (b *bedtimes) setHeld(held []net.HardwareAddr) bool {
@@ -145,14 +164,10 @@ func (b *bedtimes) apply(fw *firewall.Firewall, now time.Time) error {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	neighbors := netinfo.Neighbors()
+	neighbors := netinfo.AllNeighbors() // IPv6 too: traffic to those addresses stops as well
 	macs, addrs, users, why := b.devices(now, neighbors)
 	// Devices held to sign in share the set; they aren't logged as bedtime.
-	for _, hw := range b.held {
-		if _, ok := users[hw.String()]; !ok {
-			macs = append(macs, hw)
-		}
-	}
+	macs, addrs = withHeld(macs, addrs, b.held, users, neighbors)
 	if err := fw.SetCurfew(macs, addrs); err != nil {
 		return err
 	}
@@ -163,7 +178,9 @@ func (b *bedtimes) apply(fw *firewall.Firewall, now time.Time) error {
 	ipOf := map[string]string{}
 	macOf := make(map[netip.Addr]string, len(neighbors))
 	for ip, hw := range neighbors {
-		ipOf[hw.String()] = ip.String()
+		if _, ok := ipOf[hw.String()]; !ok || ip.Is4() {
+			ipOf[hw.String()] = ip.String() // the IPv4 address if it has one
+		}
 		macOf[ip] = hw.String()
 	}
 	b.forget(now)

@@ -173,3 +173,18 @@ func parseNeigh6(msgs []netlink.Message) map[neigh6Key]net.HardwareAddr {
 	}
 	return out
 }
+
+// AllNeighbors returns the kernel's IPv4 (Neighbors) and IPv6 neighbors
+// with a usable link-layer address, on every interface: a device's
+// current addresses of both kinds.
+func AllNeighbors() map[netip.Addr]net.HardwareAddr {
+	out := Neighbors()
+	entries, err := dumpNeigh6()
+	if err != nil {
+		return out
+	}
+	for k, mac := range entries {
+		out[k.ip.WithZone("")] = mac
+	}
+	return out
+}

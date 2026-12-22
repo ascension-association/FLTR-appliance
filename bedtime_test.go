@@ -3,6 +3,7 @@ package main
 import (
 	"net"
 	"net/netip"
+	"slices"
 	"testing"
 	"time"
 
@@ -173,5 +174,22 @@ func TestNightOf(t *testing.T) {
 		if n != c.night || ok != c.ok {
 			t.Errorf("nightOf(%02d:%02d) = %q, %v; want %q, %v", c.h, c.m, n, ok, c.night, c.ok)
 		}
+	}
+}
+
+// A device held to sign in is cut off at its addresses as well, IPv6 ones
+// included, so traffic to it stops too.
+func TestWithHeld(t *testing.T) {
+	held, _ := net.ParseMAC("aa:bb:cc:00:00:09")
+	other, _ := net.ParseMAC("aa:bb:cc:00:00:01")
+	neighbors := map[netip.Addr]net.HardwareAddr{
+		netip.MustParseAddr("192.168.1.9"):  held,
+		netip.MustParseAddr("fd00::9"):      held,
+		netip.MustParseAddr("192.168.1.10"): other,
+	}
+	macs, addrs := withHeld(nil, nil, []net.HardwareAddr{held}, map[string]string{}, neighbors)
+	slices.SortFunc(addrs, netip.Addr.Compare)
+	if len(macs) != 1 || !slices.Equal(addrs, []netip.Addr{netip.MustParseAddr("192.168.1.9"), netip.MustParseAddr("fd00::9")}) {
+		t.Errorf("withHeld = %v, %v", macs, addrs)
 	}
 }

@@ -149,3 +149,42 @@ func TestAnonWatchFull(t *testing.T) {
 		t.Errorf("blocked %d (%d tracked), want %d", len(fb.blocked), len(w.blocked), maxAnonBlocked)
 	}
 }
+
+// A DNS answer that lets a server go while the sweep is blocking it
+// doesn't leave the block behind.
+func TestAnonWatchReleaseRace(t *testing.T) {
+	list, _ := filter.ParseAnonSet(strings.NewReader("5.6.7.8\n"))
+	fb := &fakeAnonBlocker{}
+	server := netip.MustParseAddr("5.6.7.8")
+	var w *anonWatch
+	rb := &racingBlocker{fakeAnonBlocker: fb, during: func() {
+		w.lookup(filter.Lookup{Name: "app.example", Addrs: []netip.Addr{server}})
+	}}
+	w = newAnonWatch(rb, func(BlockEvent) {}, nil)
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	w.now = func() time.Time { return now }
+	w.local = func() []netip.Addr { return nil }
+	w.dump = func() ([]conntrack.Conn, error) {
+		return []conntrack.Conn{{Proto: 17, Client: netip.MustParseAddrPort("192.168.1.10:5000"), Server: netip.AddrPortFrom(server, 443), BytesIn: 2 << 20}}, nil
+	}
+	w.setList(list)
+	w.sweep()
+	if len(fb.blocked) != 0 {
+		t.Errorf("blocked %v after a DNS answer let it go", fb.blocked)
+	}
+}
+
+// racingBlocker runs during after the RemoveIPs/AddIPs order a release
+// racing a block gives: the release's removal first, then the addition.
+type racingBlocker struct {
+	*fakeAnonBlocker
+	during func()
+}
+
+func (b *racingBlocker) AddIPs(ips []netip.Addr) error {
+	if f := b.during; f != nil {
+		b.during = nil
+		f() // the release runs (and removes) before the block lands
+	}
+	return b.fakeAnonBlocker.AddIPs(ips)
+}
