@@ -16,6 +16,7 @@ const (
 	reference = "ThreatLabel,JA4\n" +
 		"IcedID Malware,t13d201100_2b729b4bf6f3_9e7b989ebec8\n" +
 		"SoftEther VPN,t13d880900_fcb5b95cb75a_b0d3b4ac2a14\n" +
+		"trojan.msil,t12d210700_76e208dd3e22_2dae41c691ec\n" +
 		"Some Bot,t13d1516h2_8daaf6152771_e5627efa2ab1\n" +
 		"Lumma C2 Stealer,\n"
 	foxio = "Application,Library,Device,OS,ja4,ja4s,Notes\n" +
@@ -68,7 +69,7 @@ func TestBuild(t *testing.T) {
 			t.Errorf("%s = %+v %v, want %+v", f, e, ok, w)
 		}
 	}
-	for _, f := range []string{"t12d190800_d83cc789557e_7af1ed941c26", "t13d880900_fcb5b95cb75a_b0d3b4ac2a14", "t13d1516h2_8daaf6152771_e5627efa2ab1"} {
+	for _, f := range []string{"t12d190800_d83cc789557e_7af1ed941c26", "t13d880900_fcb5b95cb75a_b0d3b4ac2a14", "t12d210700_76e208dd3e22_2dae41c691ec", "t13d1516h2_8daaf6152771_e5627efa2ab1"} {
 		if _, ok := l.Lookup(f); ok {
 			t.Errorf("ordinary %s is on the list", f)
 		}
