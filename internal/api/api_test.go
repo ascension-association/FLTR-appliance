@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/sha256"
@@ -27,6 +28,7 @@ import (
 	"github.com/ascension-association/FLTR-appliance/internal/policy"
 	"github.com/ascension-association/FLTR-appliance/internal/quota"
 	"github.com/ascension-association/FLTR-appliance/internal/settings"
+	"github.com/libp2p/go-libp2p/core/peer"
 )
 
 const rules = `
@@ -890,5 +892,62 @@ func TestDevicesKeptForThirtyDays(t *testing.T) {
 	f.do("GET", "/api/v1/devices", "", &ds)
 	if len(ds) != 1 || ds[0].MAC != laptop.String() || !ds[0].Active {
 		t.Errorf("a month later = %+v", ds)
+	}
+}
+
+// Failed attempts are counted per phone away from home, whose requests have
+// no IP address, so one phone's failures can't lock the others out.
+func TestFailKey(t *testing.T) {
+	remote := func(id peer.ID) *http.Request {
+		r := httptest.NewRequest("GET", "/api/v1/status", nil)
+		r.RemoteAddr = id.String()
+		return r.WithContext(context.WithValue(r.Context(), remoteKey{}, id))
+	}
+	a, b := failKey(remote(peer.ID("phone-a"))), failKey(remote(peer.ID("phone-b")))
+	if a == b {
+		t.Errorf("two phones share the key %q", a)
+	}
+	home := httptest.NewRequest("GET", "/api/v1/status", nil)
+	home.RemoteAddr = "192.168.1.66:1234"
+	if k := failKey(home); k != "ip 192.168.1.66" {
+		t.Errorf("home key = %q", k)
+	}
+}
+
+func TestOneLine(t *testing.T) {
+	for in, want := range map[string]string{
+		"Mia's phone":                        "Mia's phone",
+		"x\n2026/12/22 12:00:00 reset: FLTR": `x\n2026/12/22 12:00:00 reset: FLTR`,
+		"tab\there\r":                        `tab\there\r`,
+		"émoji ✓":                            "émoji ✓",
+	} {
+		if got := oneLine(in); got != want {
+			t.Errorf("oneLine(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// If saving when the pairing window started fails, the window still closes
+// on time in this run, rather than staying open while saving keeps failing.
+func TestAutoPairWindowSaveFails(t *testing.T) {
+	f := newFixture(t)
+	const home = "192.168.1.70:1234"
+	dir := f.srv.cfg.Credentials.Dir
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o700) })
+	if os.WriteFile(filepath.Join(dir, "probe"), nil, 0o600) == nil {
+		t.Skip("can't make the directory unwritable (running as root?)")
+	}
+	now := f.now
+	srv := f.windowServer(&now)
+	var info pairInfo
+	if f.pair(srv, "GET", home, &info); !info.Open {
+		t.Fatalf("GET /pair at setup = %+v, want open", info)
+	}
+	now = f.now.Add(72 * time.Hour)
+	if f.pair(srv, "GET", home, &info); info.Open || !info.Expired {
+		t.Fatalf("GET /pair after 72h with the start unsaved = %+v, want closed and expired", info)
 	}
 }

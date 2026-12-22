@@ -19,12 +19,15 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -92,7 +95,7 @@ func (t Test) withDefaults() Test {
 		t.List = DefaultList
 	}
 	if t.Client == nil {
-		t.Client = &http.Client{Timeout: time.Minute}
+		t.Client = publicClient()
 	}
 	if t.Streams <= 0 {
 		t.Streams = 3
@@ -395,3 +398,49 @@ func median(ds []time.Duration) time.Duration {
 }
 
 func ms(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
+
+// publicClient is an HTTP client with sensible timeouts that connects only
+// to public internet addresses. The test servers are listed by others, so
+// one, or a redirect from it, mustn't reach the appliance's own services or
+// the home network's.
+func publicClient() *http.Client {
+	d := &net.Dialer{Timeout: 10 * time.Second, Control: dialPublic}
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.Proxy = nil
+	tr.DialContext = d.DialContext
+	return &http.Client{Timeout: time.Minute, Transport: tr}
+}
+
+// dialPublic refuses a connection to anything but a public address.
+func dialPublic(network, address string, _ syscall.RawConn) error {
+	ap, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return err
+	}
+	if !publicAddr(ap.Addr()) {
+		return fmt.Errorf("speed test: %s isn't a public address", ap.Addr())
+	}
+	return nil
+}
+
+// publicAddr reports whether a is a public internet address.
+func publicAddr(a netip.Addr) bool {
+	a = a.Unmap()
+	if !a.IsGlobalUnicast() || a.IsPrivate() {
+		return false
+	}
+	for _, p := range nonPublic {
+		if p.Contains(a) {
+			return false
+		}
+	}
+	return true
+}
+
+// nonPublic is global unicast space that isn't the public internet.
+var nonPublic = []netip.Prefix{
+	netip.MustParsePrefix("100.64.0.0/10"),  // carrier-grade NAT
+	netip.MustParsePrefix("192.0.0.0/24"),   // IETF protocol assignments
+	netip.MustParsePrefix("198.18.0.0/15"),  // benchmarking
+	netip.MustParsePrefix("64:ff9b:1::/48"), // local-use NAT64
+}

@@ -304,7 +304,7 @@ type Server struct {
 	speed speed
 
 	failMu sync.Mutex
-	fails  map[netip.Addr]*failWindow
+	fails  map[string]*failWindow // by failKey
 
 	pairMu   sync.Mutex
 	pairOpen atomic.Bool // no app has paired with the token yet
@@ -340,7 +340,7 @@ func New(cfg Config) *Server {
 	if cfg.Home == nil {
 		cfg.Home = (&HomeNet{}).Contains
 	}
-	s := &Server{cfg: cfg, seen: map[string]*Device{}, fails: map[netip.Addr]*failWindow{}, pageSecret: newPageSecret()}
+	s := &Server{cfg: cfg, seen: map[string]*Device{}, fails: map[string]*failWindow{}, pageSecret: newPageSecret()}
 	reqPath := ""
 	if cfg.SettingsPath != "" {
 		reqPath = filepath.Join(filepath.Dir(cfg.SettingsPath), "requests.json")
@@ -471,9 +471,10 @@ func (s *Server) pairExpiredLocked() bool {
 		if now.Before(clockSetAfter) {
 			return false // the window hasn't started: the clock isn't set yet
 		}
+		// The window starts now even if saving when fails: it still closes
+		// on time, only a restart would start it over.
 		if err := s.cfg.Credentials.startPairWindow(now); err != nil {
-			log.Printf("api: starting the pairing window: %v", err)
-			return false
+			log.Printf("api: saving when the pairing window started: %v", err)
 		}
 		s.pairStart = now
 		log.Printf("app API: pairing without the QR code closes at %s unless an app pairs first (-auto-pair-window=%s)",
@@ -578,6 +579,16 @@ func (s *Server) homeOnly(next http.Handler) http.Handler {
 	})
 }
 
+// failKey is who failed attempts are counted for: a phone away from home by
+// its peer ID (its requests have no IP address), anyone else by address, so
+// one phone's failures can't lock the others out.
+func failKey(r *http.Request) string {
+	if p := remotePeer(r); p != "" {
+		return "peer " + p.String()
+	}
+	return "ip " + clientIP(r).String()
+}
+
 func clientIP(r *http.Request) netip.Addr {
 	ap, _ := netip.ParseAddrPort(r.RemoteAddr)
 	return ap.Addr().Unmap()
@@ -590,13 +601,13 @@ func clientIP(r *http.Request) netip.Addr {
 func (s *Server) auth(next http.Handler) http.Handler {
 	setup := []byte(s.cfg.Credentials.Token)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ip := clientIP(r)
+		ip, key := clientIP(r), failKey(r)
 		now := s.cfg.Now()
 
 		s.failMu.Lock()
-		f := s.fails[ip]
+		f := s.fails[key]
 		if f != nil && now.Sub(f.start) > time.Minute {
-			delete(s.fails, ip)
+			delete(s.fails, key)
 			f = nil
 		}
 		limited := f != nil && f.n >= maxFails
@@ -626,16 +637,16 @@ func (s *Server) auth(next http.Handler) http.Handler {
 		}
 		if !ok {
 			s.failMu.Lock()
-			if f = s.fails[ip]; f == nil {
+			if f = s.fails[key]; f == nil {
 				if len(s.fails) > 4096 {
 					clear(s.fails)
 				}
 				f = &failWindow{start: now}
-				s.fails[ip] = f
+				s.fails[key] = f
 			}
 			f.n++
 			if f.n == maxFails {
-				log.Printf("api: %d failed authentications from %s; refusing it for a minute", f.n, ip)
+				log.Printf("api: %d failed authentications from %s; refusing it for a minute", f.n, key)
 			}
 			s.failMu.Unlock()
 			writeError(w, http.StatusUnauthorized, "missing or wrong token")
@@ -1528,7 +1539,7 @@ func (s *Server) audit(r *http.Request, change, host, detail string) {
 	if p := remotePeer(r); p != "" {
 		detail += " (away from home)"
 	}
-	log.Printf("app API: %s from %s: %s", change, client, detail)
+	log.Printf("app API: %s from %s: %s", change, client, oneLine(detail))
 	if s.cfg.Audit == nil {
 		return
 	}
@@ -1536,4 +1547,23 @@ func (s *Server) audit(r *http.Request, change, host, detail string) {
 		Time: s.cfg.Now().UTC(), Proto: "app", Client: client, ClientV4: v4, MAC: mac, Class: "Settings", Host: host,
 		Reason: blocklog.ReasonChange, Change: change, Detail: detail,
 	})
+}
+
+// oneLine escapes the control characters in s (a phone's name, a site), so
+// what it puts in the process log stays on one line and can't pass for a
+// line of its own.
+func oneLine(s string) string {
+	if !strings.ContainsFunc(s, unicode.IsControl) {
+		return s
+	}
+	var b strings.Builder
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			q := strconv.QuoteRune(r)
+			b.WriteString(q[1 : len(q)-1]) // '\n' -> \n
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }

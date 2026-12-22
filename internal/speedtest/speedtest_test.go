@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -64,7 +65,8 @@ func backend(name, base string) Server {
 func quick(s *Server, list string) Test {
 	return Test{Server: s, List: list, Streams: 2, Duration: 400 * time.Millisecond,
 		DownloadGrace: 100 * time.Millisecond, UploadGrace: 100 * time.Millisecond,
-		ChunkMiB: 1, UploadBytes: 64 << 10, Pings: 3}
+		ChunkMiB: 1, UploadBytes: 64 << 10, Pings: 3,
+		Client: &http.Client{Timeout: time.Minute}} // the fake servers are local: the default refuses them
 }
 
 func TestRun(t *testing.T) {
@@ -157,5 +159,25 @@ func TestServerURL(t *testing.T) {
 	}
 	if _, err := (Server{Base: "ftp://a.example"}).url("x"); err == nil {
 		t.Error("an ftp server: want an error")
+	}
+}
+
+// The default client connects only to public addresses: a listed server, or
+// a redirect from one, can't reach the appliance or the home network.
+func TestDefaultClientPublicOnly(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	t.Cleanup(srv.Close)
+	_, err := Test{}.withDefaults().Client.Get(srv.URL)
+	if err == nil || !strings.Contains(err.Error(), "isn't a public address") {
+		t.Errorf("default client reached %s: %v", srv.URL, err)
+	}
+	for addr, want := range map[string]bool{
+		"8.8.8.8": true, "2001:4860:4860::8888": true,
+		"127.0.0.1": false, "192.168.1.1": false, "10.0.0.1": false, "100.64.0.1": false,
+		"169.254.169.254": false, "fd00::1": false, "fe80::1": false, "::ffff:192.168.1.1": false,
+	} {
+		if got := publicAddr(netip.MustParseAddr(addr)); got != want {
+			t.Errorf("publicAddr(%s) = %v, want %v", addr, got, want)
+		}
 	}
 }
