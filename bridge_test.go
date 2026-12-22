@@ -80,6 +80,22 @@ func TestBridgeWatch(t *testing.T) {
 	filter("with one port", "0")
 	s = bridgeState{}
 	step("bridge gone", false, "bridge mode off")
+
+	// Leaving the wire while network protection still runs in bridge mode:
+	// bridge filtering stays on until steering runs, so nothing crosses
+	// unfiltered in between.
+	running := protBridge
+	w.running = func() string { return running }
+	s = bridgeState{Bridge: br, RouterPort: "eth0", InWire: true}
+	s.Linked = []string{"eth0", "eth1"}
+	step("bridging again", false, "with the router alone on eth0")
+	filter("bridging again", "1")
+	s.RouterSide, s.InWire = []string{"02:00:00:00:00:12"}, false
+	step("left the wire, bridge mode still running", false, "bridge filtering stays on until steering starts")
+	filter("left the wire, bridge mode still running", "1")
+	running = protSteering
+	step("steering runs", false, "devices are connected on the router's side (eth0)")
+	filter("steering runs", "0")
 }
 
 func TestTopology(t *testing.T) {

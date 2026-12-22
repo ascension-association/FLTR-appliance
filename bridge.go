@@ -200,7 +200,11 @@ type bridgeWatch struct {
 	// routerSide, if set, is called when both ports become linked while
 	// devices are on the router's side, so the appliance keeps steering.
 	routerSide func(s bridgeState)
-	last       string // last state logged
+	// running, if set, reports what network protection runs now
+	// (protection.state). While it's still bridge mode, bridge filtering
+	// stays on after the appliance leaves the wire, until steering takes over.
+	running func() string
+	last    string // last state logged
 }
 
 func newBridgeWatch(t *topology) *bridgeWatch {
@@ -215,8 +219,11 @@ func (w *bridgeWatch) check() error {
 	s := w.state()
 	var msg string
 	var err error
+	// Out of the wire, steering replaces bridge filtering, but only once it
+	// runs: until then bridged traffic would cross the appliance unfiltered.
+	keep := s.Name != "" && !s.InWire && w.running != nil && w.running() == protBridge
 	if s.Name != "" {
-		err = setBridgeFilter(w.dir, s.InWire)
+		err = setBridgeFilter(w.dir, s.InWire || keep)
 	}
 	linked := strings.Join(s.Linked, " and ")
 	switch {
@@ -235,7 +242,12 @@ func (w *bridgeWatch) check() error {
 	default:
 		msg = fmt.Sprintf("%s has %d of its ports linked, so it works like a one-interface appliance; plug in a second cable for bridge mode", s.Name, len(s.Linked))
 	}
-	if s.Name != "" && !s.InWire && err != nil {
+	switch {
+	case keep && err != nil:
+		msg += fmt.Sprintf("; keeping bridge filtering on until steering starts failed, so bridged traffic may pass unfiltered: %v", err)
+	case keep:
+		msg += "; bridge filtering stays on until steering starts"
+	case s.Name != "" && !s.InWire && err != nil:
 		msg += fmt.Sprintf("; turning off bridge filtering failed, so steered traffic may be lost: %v", err)
 	}
 	if msg != w.last {

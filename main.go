@@ -1085,6 +1085,17 @@ func run(args []string) error {
 
 	bridge := newBridgeWatch(topo)
 	bridge.routerSide = prot.routerSide
+	bridge.running = prot.state
+	// Network protection changed what it runs: check bridge filtering at once
+	// rather than at the next tick (see bridgeWatch.running).
+	bridgeKick := make(chan struct{}, 1)
+	netState := func(state string) {
+		prot.set(state)
+		select {
+		case bridgeKick <- struct{}{}:
+		default:
+		}
+	}
 	prot.heartbeat()
 	if err := bridge.check(); err != nil {
 		return err
@@ -1235,7 +1246,7 @@ func run(args []string) error {
 				}
 				bypass.observe(e)
 			}
-			superviseNetwork(ctx, *networkMode == "auto", netArgs, topo, prot.set, blocked, func(e network.NetEvent) {
+			superviseNetwork(ctx, *networkMode == "auto", netArgs, topo, netState, blocked, func(e network.NetEvent) {
 				if e.Kind == network.EventBlocklist {
 					blockedDomains.Store(&e.Domains)
 					return
@@ -1473,6 +1484,10 @@ func run(args []string) error {
 			}
 		case now := <-signinTick.C:
 			syncSignIn(now)
+		case <-bridgeKick:
+			if err := bridge.check(); err != nil {
+				return err
+			}
 		case <-signinKick:
 			syncSignIn(time.Now())
 		case now := <-tick.C:

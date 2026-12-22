@@ -708,7 +708,7 @@ router's side (eth0)`. A device seen there keeps the appliance steering for a
   minutes but could still talk to the router directly when it wakes. A
   device that shows up behind the appliance (on the other port) stops counting
   at once. If the appliance can't tell which port the router is on, it asks the
-  router (one ARP request), and steers until it knows.
+  router (one ARP request), and steers until it knows. Moving out of bridge mode, it keeps filtering bridged traffic until steering runs, so nothing crosses unfiltered in between.
 - **Changing modes**: network protection's resolver answers DNS again
   within seconds of the restart. Its blocklists take a minute or more to
   download, and until then it blocks only its built-in domains and
