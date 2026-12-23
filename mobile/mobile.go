@@ -98,6 +98,10 @@ func NewProtection(dir string) *Protection {
 	// A soft ceiling: the runtime collects harder near it instead of
 	// growing, and returns what it frees. The lists take about 34 MB.
 	debug.SetMemoryLimit(memoryLimit)
+	// One core is plenty for a phone's lookups. With several, a slow phone
+	// short of memory took over a minute to load the lists, most of it in
+	// the kernel; with one, ten seconds.
+	runtime.GOMAXPROCS(1)
 	p := &Protection{dir: dir, lists: newLists(filepath.Join(dir, "lists"))}
 	p.count.path = filepath.Join(dir, "blocked-today")
 	p.count.load()
