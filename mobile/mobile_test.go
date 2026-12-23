@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"encoding/json"
 	"io"
 	"net"
 	"net/http"
@@ -85,6 +86,17 @@ func TestProtection(t *testing.T) {
 	}
 	if p.Domains() < int64(len(listURLs())) || p.ListsUpdated() == 0 {
 		t.Fatalf("after a refresh: %d domains, updated %d", p.Domains(), p.ListsUpdated())
+	}
+	var cats map[string]int64
+	if err := json.Unmarshal([]byte(p.Categories()), &cats); err != nil {
+		t.Fatal(err)
+	}
+	var sum int64
+	for _, n := range cats {
+		sum += n
+	}
+	if sum != p.Domains() || cats["Adult content"] == 0 {
+		t.Errorf("categories %v add up to %d, want %d", cats, sum, p.Domains())
 	}
 	// Fresh lists aren't downloaded again; a restart reads them from disk.
 	n := fake.n

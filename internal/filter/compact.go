@@ -17,6 +17,7 @@ type CompactBlocklist struct {
 	blocked, forced hashSet
 	allowed, locked hashSet
 	src             sources
+	cats            map[string]int
 }
 
 // hashSet is a sorted set of domain hashes, each with its source's index
@@ -87,6 +88,9 @@ func (c *CompactBlocklist) Locked(qname string) bool {
 // Len reports how many domains the lists block.
 func (c *CompactBlocklist) Len() int { return len(c.blocked.h) }
 
+// Categories counts the domains by category, as Blocklist.Categories does.
+func (c *CompactBlocklist) Categories() map[string]int { return c.cats }
+
 // CompactBuilder collects domains for a CompactBlocklist.
 type CompactBuilder struct {
 	blocked, forced []hashEntry
@@ -152,6 +156,7 @@ func (b *CompactBuilder) ForceBlockFrom(source, domain string) {
 func (b *CompactBuilder) Build() *CompactBlocklist {
 	c := &CompactBlocklist{src: b.src}
 	c.blocked = b.entries(b.blocked)
+	c.cats = c.src.categories(slices.Values(c.blocked.src))
 	c.forced = b.entries(b.forced)
 	c.allowed = hashSet{h: uniq(b.allowed)}
 	c.locked = hashSet{h: uniq(b.locked)}

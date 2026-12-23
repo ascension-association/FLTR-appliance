@@ -12,6 +12,7 @@ package mobile
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -251,6 +252,16 @@ func (p *Protection) BlockedToday() int64 { return p.count.today(time.Now()) }
 
 // Domains is how many domains the lists block.
 func (p *Protection) Domains() int64 { return int64(p.bl.Load().Len()) }
+
+// Categories is how many domains the lists block by category, as a JSON
+// object (gomobile can't pass a map): {"Adult content": 812345, ...}.
+func (p *Protection) Categories() string {
+	b, err := json.Marshal(p.bl.Load().Categories())
+	if err != nil {
+		return "{}"
+	}
+	return string(b)
+}
 
 // ListsUpdated is when the oldest list was last downloaded, as Unix
 // seconds; 0 if a list was never downloaded.

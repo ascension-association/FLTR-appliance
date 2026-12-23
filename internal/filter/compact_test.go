@@ -1,6 +1,7 @@
 package filter
 
 import (
+	"maps"
 	"strings"
 	"testing"
 )
@@ -33,6 +34,9 @@ func TestCompactMatchesBlocklist(t *testing.T) {
 
 	if c.Len() != b.Len() {
 		t.Errorf("Len = %d, want %d", c.Len(), b.Len())
+	}
+	if got, want := c.Categories(), b.Categories(); !maps.Equal(got, want) {
+		t.Errorf("Categories = %v, want %v", got, want)
 	}
 	for _, name := range []string{
 		"ads.example", "x.y.ads.example.", "ADS.example", "tracker.example", "good.tracker.example",

@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"iter"
 	"log"
+	"maps"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -372,19 +374,25 @@ func (b *Blocklist) AddFrom(source, domain string) {
 func (b *Blocklist) Categories() map[string]int {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
-	cat := make([]string, len(b.blockedSrc.names))
-	for i, n := range b.blockedSrc.names {
-		if cat[i] = DescribeList(n).Category; cat[i] == "" {
-			cat[i] = "Other"
-		}
+	return b.blockedSrc.categories(maps.Values(b.blocked))
+}
+
+// categories counts domains by category, given each one's source.
+func (s *sources) categories(srcs iter.Seq[uint8]) map[string]int {
+	var n [maxSources + 1]int
+	for i := range srcs {
+		n[i]++
 	}
 	out := map[string]int{}
-	for _, i := range b.blocked {
-		c := "Other"
-		if int(i) < len(cat) {
-			c = cat[i]
+	for i, n := range n {
+		if n == 0 {
+			continue
 		}
-		out[c]++
+		c := DescribeList(s.name(uint8(i))).Category
+		if c == "" {
+			c = "Other"
+		}
+		out[c] += n
 	}
 	return out
 }
