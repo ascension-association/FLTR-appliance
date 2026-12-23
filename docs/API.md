@@ -717,7 +717,7 @@ subdomains.
   most 500 sites.
 - Some categories can't be allowed: names on a list of category
   `Adult content`, `Malware`, `Phishing`, `Spyware`, `Filter bypass`,
-  `VPNs & proxies` or `FLTR test page` (`test.fltr.us`, from FLTR 0.6.14)
+  `VPNs & proxies` or `FLTR test page` (`test.fltr.us`, from FLTR 0.6.15)
   stay blocked, whatever this list or a site request allows, and FLTR's page
   doesn't offer to ask for them.
 - This only affects network protection's domain lists (DNS). It doesn't

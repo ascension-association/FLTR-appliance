@@ -369,6 +369,19 @@ func (b *Blocklist) AddFrom(source, domain string) {
 	b.mu.Unlock()
 }
 
+// AddSources adds the domains of srcs, force-blocking those of Force sources.
+func (b *Blocklist) AddSources(srcs []DomainSource) {
+	for _, src := range srcs {
+		add := b.AddFrom
+		if src.Force {
+			add = b.ForceBlockFrom
+		}
+		for _, d := range src.Domains {
+			add(src.Name, d)
+		}
+	}
+}
+
 // Categories counts the loaded domains by the category of the list each is
 // attributed to (ListInfo.Category), "Other" for lists without one.
 func (b *Blocklist) Categories() map[string]int {

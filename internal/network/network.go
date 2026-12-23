@@ -485,19 +485,7 @@ func Main(args []string) {
 		for _, d := range allow {
 			bl.Allow(d)
 		}
-		for _, d := range filter.DefaultForceBlockDomains {
-			bl.ForceBlockFrom(filter.SourceForceBlock, d)
-		}
-		for _, d := range filter.DefaultForceBlockTracking {
-			bl.ForceBlockFrom(filter.SourceForceTracking, d)
-		}
-		for _, src := range domainSources {
-			if !src.Force {
-				for _, d := range src.Domains {
-					bl.AddFrom(src.Name, d)
-				}
-			}
-		}
+		bl.AddSources(domainSources)
 		ss.SetBlocklist(bl)
 		// Tell fltr about blocked lookups, for its block log; unsupervised,
 		// log them.

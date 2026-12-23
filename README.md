@@ -563,7 +563,7 @@ HTTP to HTTPS and no HSTS on `my.fltr.us`, nor HSTS with
 insist on HTTPS for `my.fltr.us` at home, where an appliance that has no
 certificate yet (or an older appliance) serves only HTTP.
 
-**https://test.fltr.us** checks a browser the other way around: FLTR always blocks it (FLTR 0.6.14), so if the page loads, that browser is getting around FLTR, and the page says what to check. The app's _Open test page_ opens it. Its source is [`subdomain/test`](https://github.com/ascension-association/FLTR-website/tree/main/subdomain/test) in the FLTR-website repository. Unlike `my.fltr.us`, it needs a valid certificate at all times: a certificate error would look like FLTR blocking it.
+**https://test.fltr.us** checks a browser the other way around: FLTR always blocks it (FLTR 0.6.15), so if the page loads, that browser is getting around FLTR, and the page says what to check. The app's _Open test page_ opens it. Its source is [`subdomain/test`](https://github.com/ascension-association/FLTR-website/tree/main/subdomain/test) in the FLTR-website repository. Unlike `my.fltr.us`, it needs a valid certificate at all times: a certificate error would look like FLTR blocking it.
 
 Signing in is different: while the appliance has its certificate, `/signin`
 over HTTP only redirects to `https://my.fltr.us/signin`, so PINs and

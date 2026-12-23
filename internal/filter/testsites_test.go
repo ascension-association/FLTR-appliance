@@ -46,12 +46,11 @@ func TestTestSiteReportedAsItsCategory(t *testing.T) {
 }
 
 func TestTestPage(t *testing.T) {
-	src := TestPageSource()
 	b := NewBlocklist()
-	b.AddFrom(SourceBuiltinBlock, "ads.example")
 	b.Allow("fltr.us")
-	for _, d := range src.Domains {
-		b.ForceBlockFrom(src.Name, d)
+	b.AddSources([]DomainSource{{Name: SourceBuiltinBlock, Domains: []string{"ads.example"}}, TestPageSource()})
+	if !b.Blocked("ads.example.") {
+		t.Error("AddSources skipped a source that isn't forced")
 	}
 	name, entry, ok := b.Source("test.fltr.us.")
 	li := DescribeList(name)
