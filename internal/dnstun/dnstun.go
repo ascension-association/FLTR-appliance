@@ -1,9 +1,10 @@
 // Package dnstun answers DNS queries that arrive as IP packets on a TUN
 // device, as the Android app's DNS-only VPN delivers them: the VPN routes
-// only the resolver's own addresses, so every packet is a query to it (or
-// something to drop). It speaks UDP over IPv4 and IPv6; DNS over TCP isn't
-// carried, so an answer too big for one packet is trimmed and marked
-// truncated.
+// only the resolver's own addresses and those the app blocks, so every
+// packet is a query to answer or something to refuse. It speaks UDP over
+// IPv4 and IPv6; DNS over TCP isn't carried, so an answer too big for one
+// packet is trimmed and marked truncated. TCP connections are refused with a
+// reset, so an app gives up at once instead of waiting; the rest is dropped.
 package dnstun
 
 import (
@@ -51,6 +52,11 @@ func (s *Server) Serve(ctx context.Context, tun io.ReadWriter) error {
 		}
 		q, ok := s.parse(buf[:n])
 		if !ok {
+			if rst := refuse(buf[:n]); rst != nil {
+				s.wmu.Lock()
+				tun.Write(rst)
+				s.wmu.Unlock()
+			}
 			continue
 		}
 		go s.answer(tun, q)
@@ -65,6 +71,7 @@ type query struct {
 }
 
 const (
+	protoTCP = 6
 	protoUDP = 17
 	dnsPort  = 53
 )
@@ -116,6 +123,71 @@ func (s *Server) parse(p []byte) (query, bool) {
 	}
 	q.payload = append([]byte(nil), udp[8:ulen]...)
 	return q, true
+}
+
+// TCP flags.
+const (
+	tcpFIN = 0x01
+	tcpSYN = 0x02
+	tcpRST = 0x04
+	tcpACK = 0x10
+)
+
+// refuse is the reset that answers the TCP segment in IP packet p (RFC 9293,
+// 3.5.2), or nil if p isn't one or is a reset itself.
+func refuse(p []byte) []byte {
+	if len(p) < 1 {
+		return nil
+	}
+	var src, dst netip.Addr
+	var seg []byte
+	switch p[0] >> 4 {
+	case 4:
+		if len(p) < 20 {
+			return nil
+		}
+		ihl := int(p[0]&0x0f) * 4
+		total := int(binary.BigEndian.Uint16(p[2:4]))
+		if ihl < 20 || total > len(p) || total < ihl+20 || p[9] != protoTCP || binary.BigEndian.Uint16(p[6:8])&0x3fff != 0 {
+			return nil
+		}
+		src, dst, seg = netip.AddrFrom4([4]byte(p[12:16])), netip.AddrFrom4([4]byte(p[16:20])), p[ihl:total]
+	case 6:
+		if len(p) < 40 {
+			return nil
+		}
+		plen := int(binary.BigEndian.Uint16(p[4:6]))
+		if p[6] != protoTCP || 40+plen > len(p) || plen < 20 {
+			return nil
+		}
+		src, dst, seg = netip.AddrFrom16([16]byte(p[8:24])), netip.AddrFrom16([16]byte(p[24:40])), p[40:40+plen]
+	default:
+		return nil
+	}
+	flags, off := seg[13], int(seg[12]>>4)*4
+	if flags&tcpRST != 0 || off < 20 || off > len(seg) {
+		return nil
+	}
+	rst := make([]byte, 20)
+	copy(rst[0:2], seg[2:4])
+	copy(rst[2:4], seg[0:2])
+	rst[12] = 5 << 4
+	if flags&tcpACK != 0 {
+		copy(rst[4:8], seg[8:12])
+		rst[13] = tcpRST
+	} else {
+		n := uint32(len(seg) - off)
+		if flags&tcpSYN != 0 {
+			n++
+		}
+		if flags&tcpFIN != 0 {
+			n++
+		}
+		binary.BigEndian.PutUint32(rst[8:12], binary.BigEndian.Uint32(seg[4:8])+n)
+		rst[13] = tcpRST | tcpACK
+	}
+	binary.BigEndian.PutUint16(rst[16:18], checksum(protoTCP, dst, src, rst))
+	return packet(protoTCP, dst, src, rst)
 }
 
 func (s *Server) isResolver(a netip.Addr) bool {
@@ -205,55 +277,50 @@ func (w *writer) Hijack()             {}
 // reply builds the IP packet carrying payload back from the resolver to
 // the asker.
 func reply(q query, payload []byte) []byte {
-	ulen := 8 + len(payload)
-	var p []byte
-	var udp []byte
-	if q.src.Is4() {
-		p = make([]byte, 20+ulen)
-		p[0] = 0x45
-		binary.BigEndian.PutUint16(p[2:4], uint16(len(p)))
-		p[8] = 64 // TTL
-		p[9] = protoUDP
-		d, s := q.dst.As4(), q.src.As4()
-		copy(p[12:16], d[:])
-		copy(p[16:20], s[:])
-		binary.BigEndian.PutUint16(p[10:12], ^fold(sum(0, p[:20])))
-		udp = p[20:]
-	} else {
-		p = make([]byte, 40+ulen)
-		p[0] = 0x60
-		binary.BigEndian.PutUint16(p[4:6], uint16(ulen))
-		p[6] = protoUDP
-		p[7] = 64 // hop limit
-		d, s := q.dst.As16(), q.src.As16()
-		copy(p[8:24], d[:])
-		copy(p[24:40], s[:])
-		udp = p[40:]
-	}
+	udp := make([]byte, 8+len(payload))
 	binary.BigEndian.PutUint16(udp[0:2], q.dstPort)
 	binary.BigEndian.PutUint16(udp[2:4], q.srcPort)
-	binary.BigEndian.PutUint16(udp[4:6], uint16(ulen))
+	binary.BigEndian.PutUint16(udp[4:6], uint16(len(udp)))
 	copy(udp[8:], payload)
-	binary.BigEndian.PutUint16(udp[6:8], udpChecksum(q.dst, q.src, udp))
-	return p
-}
-
-// udpChecksum is the UDP checksum over the pseudo-header and udp (whose
-// checksum field is zero).
-func udpChecksum(src, dst netip.Addr, udp []byte) uint16 {
-	acc := sum(0, src.AsSlice())
-	acc = sum(acc, dst.AsSlice())
-	n := len(udp)
-	if src.Is4() {
-		acc = sum(acc, []byte{0, protoUDP, byte(n >> 8), byte(n)})
-	} else {
-		acc = sum(acc, []byte{byte(n >> 24), byte(n >> 16), byte(n >> 8), byte(n), 0, 0, 0, protoUDP})
-	}
-	c := ^fold(sum(acc, udp))
+	c := checksum(protoUDP, q.dst, q.src, udp)
 	if c == 0 {
 		c = 0xffff // zero means "no checksum"
 	}
-	return c
+	binary.BigEndian.PutUint16(udp[6:8], c)
+	return packet(protoUDP, q.dst, q.src, udp)
+}
+
+// packet puts seg, of protocol proto, in an IP packet from src to dst.
+func packet(proto byte, src, dst netip.Addr, seg []byte) []byte {
+	if src.Is4() {
+		p := make([]byte, 20, 20+len(seg))
+		p[0] = 0x45
+		binary.BigEndian.PutUint16(p[2:4], uint16(20+len(seg)))
+		p[8] = 64 // TTL
+		p[9] = proto
+		copy(p[12:16], src.AsSlice())
+		copy(p[16:20], dst.AsSlice())
+		binary.BigEndian.PutUint16(p[10:12], ^fold(sum(0, p)))
+		return append(p, seg...)
+	}
+	p := make([]byte, 40, 40+len(seg))
+	p[0] = 0x60
+	binary.BigEndian.PutUint16(p[4:6], uint16(len(seg)))
+	p[6] = proto
+	p[7] = 64 // hop limit
+	copy(p[8:24], src.AsSlice())
+	copy(p[24:40], dst.AsSlice())
+	return append(p, seg...)
+}
+
+// checksum is the UDP or TCP checksum over the pseudo-header and seg (whose
+// checksum field is zero).
+func checksum(proto byte, src, dst netip.Addr, seg []byte) uint16 {
+	acc := sum(0, src.AsSlice())
+	acc = sum(acc, dst.AsSlice())
+	n := len(seg)
+	acc = sum(acc, []byte{byte(n >> 24), byte(n >> 16), byte(n >> 8), byte(n), 0, 0, 0, proto})
+	return ^fold(sum(acc, seg))
 }
 
 // sum adds b to the ones' complement sum acc, 16 bits at a time.

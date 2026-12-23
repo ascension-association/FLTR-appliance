@@ -61,7 +61,7 @@ func check(t *testing.T, p []byte) (src, dst netip.Addr, m *dns.Msg) {
 	}
 	saved := binary.BigEndian.Uint16(udp[6:8])
 	binary.BigEndian.PutUint16(udp[6:8], 0)
-	if got := udpChecksum(src, dst, udp); got != saved {
+	if got := checksum(protoUDP, src, dst, udp); got != saved {
 		t.Fatalf("UDP checksum %04x, want %04x", saved, got)
 	}
 	if binary.BigEndian.Uint16(udp[0:2]) != 53 || binary.BigEndian.Uint16(udp[2:4]) != 40000 {
@@ -130,6 +130,39 @@ func TestServe(t *testing.T) {
 	p = next()
 	if _, _, m = check(t, p); len(p) > 1500 || len(m.Answer) <= 20 {
 		t.Fatalf("big answer with EDNS: %d bytes, %d answers", len(p), len(m.Answer))
+	}
+
+	// A TCP connection is refused at once.
+	for _, a := range [][2]netip.Addr{{client4, netip.MustParseAddr("82.145.209.253")}, {client6, netip.MustParseAddr("2001:4c28::1")}} {
+		syn := make([]byte, 24) // with a 4-byte option
+		binary.BigEndian.PutUint16(syn[0:2], 40000)
+		binary.BigEndian.PutUint16(syn[2:4], 1080)
+		binary.BigEndian.PutUint32(syn[4:8], 0xffffffff) // the acknowledgment wraps
+		syn[12], syn[13] = 6<<4, tcpSYN
+		tun.in <- packet(protoTCP, a[0], a[1], syn)
+		p := next()
+		seg := p[20:]
+		if a[0].Is6() {
+			seg = p[40:]
+		}
+		if string(p[:len(p)-len(seg)]) != string(packet(protoTCP, a[1], a[0], seg)[:len(p)-len(seg)]) {
+			t.Errorf("reset's IP header: % x", p)
+		}
+		if checksum(protoTCP, a[1], a[0], seg) != 0 {
+			t.Error("reset's checksum is wrong")
+		}
+		if binary.BigEndian.Uint16(seg[0:2]) != 1080 || binary.BigEndian.Uint16(seg[2:4]) != 40000 ||
+			binary.BigEndian.Uint32(seg[8:12]) != 0 || seg[13] != tcpRST|tcpACK {
+			t.Errorf("reset: % x", seg)
+		}
+		if refuse(p) != nil {
+			t.Error("a reset was answered")
+		}
+		syn[13] = tcpACK
+		binary.BigEndian.PutUint32(syn[8:12], 77)
+		if seg = refuse(packet(protoTCP, client4, v4, syn))[20:]; binary.BigEndian.Uint32(seg[4:8]) != 77 || seg[13] != tcpRST {
+			t.Errorf("reset of an open connection: % x", seg)
+		}
 	}
 
 	// Not to the resolver, not port 53, or garbage: dropped.

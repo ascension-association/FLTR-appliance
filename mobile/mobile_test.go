@@ -73,6 +73,24 @@ func answer(t *testing.T, vpn *os.File, name string) *dns.Msg {
 	return m
 }
 
+func TestBlockedRoutes(t *testing.T) {
+	routes := strings.Fields(BlockedRoutes())
+	if len(routes) != len(filter.OperaRanges)+1 {
+		t.Errorf("BlockedRoutes = %v", routes)
+	}
+	for _, r := range routes {
+		// Android refuses a route with host bits set.
+		if p, err := netip.ParsePrefix(r); err != nil || p != p.Masked() {
+			t.Errorf("route %q: %v", r, err)
+		}
+		for _, u := range Upstreams {
+			if netip.MustParsePrefix(r).Contains(netip.MustParseAddrPort(u).Addr()) {
+				t.Errorf("route %s covers upstream %s", r, u)
+			}
+		}
+	}
+}
+
 func TestProtection(t *testing.T) {
 	dir := t.TempDir()
 	p := NewProtection(dir)

@@ -67,6 +67,19 @@ func TestVPNPorts(t *testing.T) {
 	}
 }
 
+func TestOperaRanges(t *testing.T) {
+	for i, p := range OperaRanges {
+		if p != p.Masked() || IsReservedPrefix(p) {
+			t.Errorf("bad range %v", p)
+		}
+		for _, q := range OperaRanges[:i] {
+			if p.Overlaps(q) {
+				t.Errorf("%v overlaps %v", p, q)
+			}
+		}
+	}
+}
+
 func TestVPNDomains(t *testing.T) {
 	seen := map[string]bool{}
 	for _, d := range slices.Concat(VPNDomains, OperaDomains) {

@@ -256,6 +256,9 @@ func Main(args []string) {
 		if *blockEncDNS {
 			ipSources = append(ipSources, filter.IPSource{Name: "DoH endpoints, port 443 only (-block-encrypted-dns)", Addrs: filter.DefaultDoHEndpoints})
 		}
+		if *blockVPN {
+			ipSources = append(ipSources, filter.IPSource{Name: "Opera's servers (-block-vpn)", Ranges: filter.OperaRanges})
+		}
 		log.Print("check: fetching lists...")
 		c := filter.NewChecker(filter.CheckerConfig{
 			DomainURLs:    checkDNSURLs,
@@ -584,6 +587,9 @@ func Main(args []string) {
 		ipMu.Lock()
 		defer ipMu.Unlock()
 		prefixes, failed := filter.LoadIPBlocklistsCount(ipURLs)
+		if *blockVPN {
+			prefixes = append(prefixes, filter.OperaRanges...)
+		}
 		switch {
 		case len(prefixes) == 0:
 			return

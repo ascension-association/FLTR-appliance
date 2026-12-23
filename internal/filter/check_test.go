@@ -30,7 +30,7 @@ func TestChecker(t *testing.T) {
 		AllowURLs:     []string{srv.URL + "/allow"},
 		AllowSources:  []DomainSource{{Name: "-allow", Domains: []string{"ok.example"}}},
 		IPURLs:        []string{srv.URL + "/cidr"},
-		IPSources:     []IPSource{{Name: "-block-ips", Addrs: []netip.Addr{netip.MustParseAddr("192.0.2.1")}}},
+		IPSources:     []IPSource{{Name: "-block-ips", Addrs: []netip.Addr{netip.MustParseAddr("192.0.2.1")}}, {Name: "Opera", Ranges: OperaRanges}},
 		AllowIPs:      []netip.Addr{netip.MustParseAddr("203.0.113.50"), netip.MustParseAddr("192.0.2.1")},
 	})
 
@@ -54,6 +54,9 @@ func TestChecker(t *testing.T) {
 		t.Errorf("clean.example: hits %v", hits)
 	}
 
+	if hits, _ := c.IP(netip.MustParseAddr("82.145.209.253")); len(hits) != 1 || hits[0] != (Hit{List: "Opera", Entry: "82.145.208.0/20"}) {
+		t.Errorf("82.145.209.253: hits %v", hits)
+	}
 	if hits, _ := c.IP(netip.MustParseAddr("203.0.113.9")); len(hits) != 1 || hits[0].Entry != "203.0.113.0/24" {
 		t.Errorf("203.0.113.9: hits %v", hits)
 	}

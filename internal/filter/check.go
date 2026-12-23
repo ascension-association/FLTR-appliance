@@ -16,10 +16,12 @@ type DomainSource struct {
 }
 
 // IPSource is a named group of individually listed addresses, e.g. the
-// -block-ips entries or the DoH endpoints.
+// -block-ips entries or the DoH endpoints, or of built-in ranges, which the IP
+// allowlist overrides as it does the range lists.
 type IPSource struct {
-	Name  string
-	Addrs []netip.Addr
+	Name   string
+	Addrs  []netip.Addr
+	Ranges []netip.Prefix
 }
 
 // Hit is one list that covers a checked domain or IP, with the entry that
@@ -134,7 +136,7 @@ func NewChecker(cfg CheckerConfig) *Checker {
 		for _, a := range s.Addrs {
 			pfx = append(pfx, netip.PrefixFrom(a, a.BitLen()))
 		}
-		c.ips = append(c.ips, namedPrefixes{s.Name, pfx, true})
+		c.ips = append(c.ips, namedPrefixes{s.Name, pfx, true}, namedPrefixes{s.Name, s.Ranges, false})
 	}
 	return c
 }

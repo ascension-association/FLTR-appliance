@@ -3,6 +3,7 @@ package filter
 import (
 	"fmt"
 	"log"
+	"net/netip"
 
 	"github.com/google/nftables"
 	"github.com/google/nftables/expr"
@@ -16,7 +17,8 @@ import (
 //   - DNS: VPN provider, proxy, and VPN-tool domains are sinkholed
 //     (VPNDomainBlocklists plus VPNDomains), which stops apps from signing in,
 //     fetching server lists, or falling back to HTTPS transports
-//   - IP: known commercial VPN server ranges are dropped (VPNIPBlocklists)
+//   - IP: known commercial VPN server ranges are dropped (VPNIPBlocklists),
+//     and Opera's (OperaRanges)
 //
 // IPsec/IKE (UDP 500/4500, ESP) is deliberately not blocked: phones use it for
 // carrier Wi-Fi calling. Commercial IKEv2 VPNs are still covered by the DNS
@@ -86,6 +88,28 @@ var OperaDomains = []string{
 	"opera-mini.net", // Opera Mini's data saving
 	"operamini.com",  // Opera Mini's data saving
 	"sec-tunnel.com", // Opera's VPN
+}
+
+// OperaRanges are Opera's own networks: Opera Mini keeps the addresses of its
+// data saving servers and connects to them without a lookup, so blocking
+// OperaDomains alone doesn't stop it. From the prefixes announced by Opera
+// Norway (AS39832), Opera Software Americas (AS21837) and Hern Labs (AS205016,
+// Opera's VPN).
+var OperaRanges = []netip.Prefix{
+	netip.MustParsePrefix("37.228.104.0/21"),
+	netip.MustParsePrefix("77.111.244.0/22"), // Opera's VPN
+	netip.MustParsePrefix("82.145.208.0/20"),
+	netip.MustParsePrefix("91.203.96.0/22"),
+	netip.MustParsePrefix("107.167.96.0/19"),
+	netip.MustParsePrefix("141.0.8.0/21"),
+	netip.MustParsePrefix("185.26.180.0/22"),
+	netip.MustParsePrefix("195.189.142.0/23"),
+	netip.MustParsePrefix("2001:4c28::/32"),
+	netip.MustParsePrefix("2001:67c:198c::/48"), // Opera's VPN
+	netip.MustParsePrefix("2001:67c:2628::/48"), // Opera's VPN
+	netip.MustParsePrefix("2001:67c:2660::/48"), // Opera's VPN
+	netip.MustParsePrefix("2620:117:c000::/48"),
+	netip.MustParsePrefix("2620:117:c004::/48"),
 }
 
 // VPNIPBlocklists are CIDR lists loaded alongside the IP range lists when VPN

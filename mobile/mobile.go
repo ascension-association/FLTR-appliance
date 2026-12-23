@@ -1,7 +1,8 @@
 // Package mobile is the Go side of the FLTR Android app's on-device
 // protection ("Protect this phone"), bound into the app with gomobile. The
 // app opens a VPN that routes only the resolver addresses below, with
-// those as its DNS servers, and hands the VPN's file descriptor to
+// those as its DNS servers, and the addresses to block (BlockedRoutes), and
+// hands the VPN's file descriptor to
 // Protection.Start; the appliance's own filter (internal/filter) answers
 // every lookup, with the appliance's default lists, kept on disk and
 // refreshed once a day.
@@ -36,13 +37,30 @@ import (
 )
 
 // The VPN's addresses: the app gives the phone ClientV4 and ClientV6, and
-// routes only ResolverV4 and ResolverV6, its DNS servers, into the VPN.
+// routes ResolverV4 and ResolverV6, its DNS servers, into the VPN.
 const (
 	ResolverV4 = "10.111.222.1"
 	ClientV4   = "10.111.222.2"
 	ResolverV6 = "fd66:6c74:7200::1"
 	ClientV6   = "fd66:6c74:7200::2"
 )
+
+// operaDNS is the encrypted DNS server built into Opera Mini, used by address.
+// Lookups sent to it unencrypted are answered here. Its other addresses
+// (1.0.0.1, IPv6) aren't blocked, so a phone with it as its Private DNS
+// provider still has internet.
+var operaDNS = netip.MustParseAddr("1.1.1.1")
+
+// BlockedRoutes are the networks the app also routes into the VPN, separated
+// by spaces, so that connections to them are refused: apps reach them by
+// address, without a lookup to block.
+func BlockedRoutes() string {
+	routes := []string{netip.PrefixFrom(operaDNS, 32).String()}
+	for _, p := range filter.OperaRanges {
+		routes = append(routes, p.String())
+	}
+	return strings.Join(routes, " ")
+}
 
 // memoryLimit is the Go runtime's soft memory limit in the app.
 const memoryLimit = 64 << 20
@@ -172,7 +190,7 @@ func (p *Protection) Start(fd int, mtu int) error {
 		return errors.New("bad VPN file descriptor")
 	}
 	srv := &dnstun.Server{
-		Resolver: []netip.Addr{netip.MustParseAddr(ResolverV4), netip.MustParseAddr(ResolverV6)},
+		Resolver: []netip.Addr{netip.MustParseAddr(ResolverV4), netip.MustParseAddr(ResolverV6), operaDNS},
 		MTU:      mtu,
 		Handler:  dns.HandlerFunc(p.serveDNS),
 	}
