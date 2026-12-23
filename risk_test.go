@@ -184,3 +184,27 @@ func TestRiskKnownMalware(t *testing.T) {
 		}
 	}
 }
+
+// Companies' names nDPI takes for machine-made don't alert, themselves or
+// under a subdomain; a made-up name still does. Each on the list needs to be.
+func TestRiskKnownNames(t *testing.T) {
+	m, err := ndpi.New(ndpi.LicenseNotForProfit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	w := &riskWatch{dga: m.DGA}
+	for d := range knownNames {
+		if !m.DGA(d) {
+			t.Errorf("%s: nDPI doesn't take it for machine-made, so it needn't be listed", d)
+		}
+		if w.madeUp(d) || w.madeUp("www."+d) {
+			t.Errorf("%s is taken for machine-made", d)
+		}
+	}
+	for _, d := range []string{"tqnvmfhkqzbx.com", "www.tqnvmfhkqzbx.com", "myvzw.com.tqnvmfhkqzbx.com", "notmyvzwx.com"} {
+		if m.DGA(d) && !w.madeUp(d) {
+			t.Errorf("%s isn't taken for machine-made", d)
+		}
+	}
+}

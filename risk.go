@@ -266,11 +266,38 @@ func (w *riskWatch) madeUp(host string) bool {
 		return false
 	}
 	reg, err := publicsuffix.EffectiveTLDPlusOne(host)
-	if err != nil || reg == host {
+	if err != nil {
 		return true
 	}
-	return w.dga(reg)
+	if knownNames[reg] {
+		return false
+	}
+	return reg == host || w.dga(reg)
 }
+
+// knownNames are well-known companies' domains that nDPI's heuristic takes
+// for machine-made, for letter pairs rare in words ("vz" in myvzw.com).
+// They're picked by hand from the most visited sites it's wrong about, each
+// checked by its registration; popular alone isn't enough, as malware's
+// own names are among them.
+var knownNames = func() map[string]bool {
+	m := map[string]bool{}
+	for _, d := range strings.Fields(`
+		abqjournal.com amxrtb.com amzndns.com amzndns.net bbqguys.com
+		bcbstx.com brightspotcdn.com cjponyparts.com emxdgt.com jdoqocy.com
+		jfklibrary.org jlcpcb.com jnjmedtech.com jtvnw.net jvckenwood.com
+		jwpltx.com keywordseverywhere.com kqzyfj.com lgbtqnation.com
+		lvvwd.com mozgcp.net msftconnecttest.com mxpnl.com
+		myqdevice.com myqnapcloud.com myvzw.com myworkdayjobs.com
+		myzyxel.com mzstatic.com nflxvideo.net noozhawk.com pcbway.com
+		samsungqbe.com sportscardspro.com stardewvalleywiki.com tjmaxx.com
+		tkqlhce.com vwvortex.com vzconnect.com vzwdm.com
+		wvgazettemail.com wxwidgets.org zx2c4.com
+	`) {
+		m[d] = true
+	}
+	return m
+}()
 
 // riskMessage tells the parent about e: what was seen, then what to do.
 func riskMessage(e api.Event, smart bool) string {
