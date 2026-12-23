@@ -175,6 +175,7 @@ func forceSources() []filter.DomainSource {
 	return []filter.DomainSource{
 		{Name: filter.SourceForceBlock, Domains: filter.DefaultForceBlockDomains, Force: true},
 		{Name: filter.SourceForceTracking, Domains: filter.DefaultForceBlockTracking, Force: true},
+		filter.TestPageSource(),
 	}
 }
 

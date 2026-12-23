@@ -716,9 +716,10 @@ subdomains.
   `www.example.com`. An IP address or a name without a dot answers 400. At
   most 500 sites.
 - Some categories can't be allowed: names on a list of category
-  `Adult content`, `Malware`, `Phishing`, `Spyware`, `Filter bypass` or
-  `VPNs & proxies` stay blocked, whatever this list or a site request
-  allows, and FLTR's page doesn't offer to ask for them.
+  `Adult content`, `Malware`, `Phishing`, `Spyware`, `Filter bypass`,
+  `VPNs & proxies` or `FLTR test page` (`test.fltr.us`, from FLTR 0.6.14)
+  stay blocked, whatever this list or a site request allows, and FLTR's page
+  doesn't offer to ask for them.
 - This only affects network protection's domain lists (DNS). It doesn't
   unblock the protocols FLTR manages (`GET /protocols`), app rules or IP
   lists.

@@ -20,6 +20,17 @@ var TestSites = []TestSite{
 	{"internetbadguys.com", "Phishing"},
 }
 
+// TestPage is FLTR's own test page, which says how to fix protection when it
+// loads. It's force-blocked, and locked, so that no allow makes a working
+// filter look broken; and it has a category of its own, so that trying it
+// isn't reported as a visit to an adult or malware site.
+const TestPage = "test.fltr.us"
+
+// TestPageSource blocks TestPage, whatever the lists.
+func TestPageSource() DomainSource {
+	return DomainSource{Name: SourceTestPage, Domains: []string{TestPage}, Force: true}
+}
+
 // testSourcePrefix starts the names of TestSources' sources, followed by
 // their category.
 const testSourcePrefix = "test sites: "

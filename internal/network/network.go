@@ -215,7 +215,8 @@ func Main(args []string) {
 	// across reloads itself.
 	domainSources = append(domainSources,
 		filter.DomainSource{Name: filter.SourceForceBlock, Domains: filter.DefaultForceBlockDomains, Force: true},
-		filter.DomainSource{Name: filter.SourceForceTracking, Domains: filter.DefaultForceBlockTracking, Force: true})
+		filter.DomainSource{Name: filter.SourceForceTracking, Domains: filter.DefaultForceBlockTracking, Force: true},
+		filter.TestPageSource())
 	// Allowlist (never sinkholed): -allowlists (the defaults when empty,
 	// nothing when "none"), plus the built-in defaults and -allow entries.
 	var allowURLs []string

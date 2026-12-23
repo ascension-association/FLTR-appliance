@@ -17,13 +17,13 @@ type ListInfo struct {
 }
 
 // Locked reports whether no parent can allow the list's domains: adult
-// content, malware, phishing, spyware, filter bypasses and VPNs stay
-// blocked whatever is allowed from the app or FLTR's page.
+// content, malware, phishing, spyware, filter bypasses, VPNs and FLTR's
+// test page stay blocked whatever is allowed from the app or FLTR's page.
 func (li ListInfo) Locked() bool { return LockedCategory(li.Category) }
 
 // lockedCategories are the list categories no allow covers: there's no good
 // reason to unblock them for a child, and allowing a bypass or VPN would
-// undo FLTR altogether.
+// undo FLTR altogether. FLTR's test page is there to be blocked.
 var lockedCategories = map[string]bool{
 	categoryAdultContent: true,
 	"Malware":            true,
@@ -31,6 +31,7 @@ var lockedCategories = map[string]bool{
 	"Spyware":            true,
 	"Filter bypass":      true,
 	categoryVPN:          true,
+	categoryTestPage:     true,
 }
 
 // LockedCategory reports whether a list category is locked (see
@@ -72,9 +73,11 @@ const (
 	SourceForceBlock     = "built-in force-block domains"
 	SourceForceTracking  = "built-in force-block tracking domains"
 	SourceSmartHomeLock  = "smart home lock"
+	SourceTestPage       = "FLTR test page"
 	categoryVPN          = "VPNs & proxies"
 	categoryTelemetry    = "Device tracking"
 	categoryAdultContent = "Adult content"
+	categoryTestPage     = "FLTR test page"
 )
 
 var listInfo = map[string]ListInfo{
@@ -120,6 +123,7 @@ var listInfo = map[string]ListInfo{
 	SourceForceBlock:    {"FLTR's own list", categoryVPN, false},
 	SourceForceTracking: {"FLTR's own list", categoryTelemetry, true},
 	SourceSmartHomeLock: {"Smart home lock", "Not its usual sites", false},
+	SourceTestPage:      {"FLTR's own list", categoryTestPage, false},
 }
 
 // DescribeList describes a blocklist by its URL or source name. A list FLTR

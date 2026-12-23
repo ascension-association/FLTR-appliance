@@ -154,6 +154,9 @@ func TestProtection(t *testing.T) {
 	if m := answer(t, vpn, "server4.operamini.com"); m.Rcode != dns.RcodeNameError {
 		t.Errorf("Opera Mini's proxy: %v", m)
 	}
+	if m := answer(t, vpn, filter.TestPage); m.Rcode != dns.RcodeNameError {
+		t.Errorf("FLTR's test page: %v", m)
+	}
 
 	// Opera Mini asks its own DNS servers when a site is blocked.
 	for _, server := range operaDNS {
@@ -186,7 +189,7 @@ func TestProtection(t *testing.T) {
 
 	// The count survives a restart.
 	p.Stop()
-	if got := NewProtection(dir).BlockedToday(); got != 5 {
-		t.Errorf("BlockedToday after a restart = %d, want 5", got)
+	if got := NewProtection(dir).BlockedToday(); got != 6 {
+		t.Errorf("BlockedToday after a restart = %d, want 6", got)
 	}
 }

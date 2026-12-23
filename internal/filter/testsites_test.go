@@ -44,3 +44,27 @@ func TestTestSiteReportedAsItsCategory(t *testing.T) {
 		t.Errorf("source = %q, %q, %v", src, entry, ok)
 	}
 }
+
+func TestTestPage(t *testing.T) {
+	src := TestPageSource()
+	b := NewBlocklist()
+	b.AddFrom(SourceBuiltinBlock, "ads.example")
+	b.Allow("fltr.us")
+	for _, d := range src.Domains {
+		b.ForceBlockFrom(src.Name, d)
+	}
+	name, entry, ok := b.Source("test.fltr.us.")
+	li := DescribeList(name)
+	if !ok || entry != TestPage || li.Category != "FLTR test page" || li.Quiet {
+		t.Errorf("source = %q (%+v), %q, %v", name, li, entry, ok)
+	}
+	if !b.Locked("test.fltr.us.") {
+		t.Error("a parent can allow the test page")
+	}
+	if b.Blocked("my.fltr.us.") || b.Blocked("fltr.us.") {
+		t.Error("the test page blocks the rest of fltr.us")
+	}
+	if n, ok := b.Categories()["FLTR test page"]; ok {
+		t.Errorf("the test page counts as %d blocked sites", n)
+	}
+}
