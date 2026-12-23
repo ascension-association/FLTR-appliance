@@ -45,17 +45,22 @@ const (
 	ClientV6   = "fd66:6c74:7200::2"
 )
 
-// operaDNS is the encrypted DNS server built into Opera Mini, used by address.
-// Lookups sent to it unencrypted are answered here. Its other addresses
-// (1.0.0.1, IPv6) aren't blocked, so a phone with it as its Private DNS
-// provider still has internet.
-var operaDNS = netip.MustParseAddr("1.1.1.1")
+// operaDNS are the DNS servers built into Opera Mini, used by address:
+// Cloudflare's for encrypted DNS, and Google's, which it asks when the
+// phone's own DNS doesn't find a site. Unencrypted lookups sent to them are
+// answered here. Their other addresses (1.0.0.1, 8.8.4.4, IPv6) aren't
+// blocked, so a phone with either as its Private DNS provider still has
+// internet.
+var operaDNS = []netip.Addr{netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("8.8.8.8")}
 
 // BlockedRoutes are the networks the app also routes into the VPN, separated
-// by spaces, so that connections to them are refused: apps reach them by
-// address, without a lookup to block.
+// by spaces, so that connections to them are refused, and lookups answered
+// here: apps reach them by address, without a lookup to block.
 func BlockedRoutes() string {
-	routes := []string{netip.PrefixFrom(operaDNS, 32).String()}
+	var routes []string
+	for _, a := range operaDNS {
+		routes = append(routes, netip.PrefixFrom(a, a.BitLen()).String())
+	}
 	for _, p := range filter.OperaRanges {
 		routes = append(routes, p.String())
 	}
@@ -190,7 +195,7 @@ func (p *Protection) Start(fd int, mtu int) error {
 		return errors.New("bad VPN file descriptor")
 	}
 	srv := &dnstun.Server{
-		Resolver: []netip.Addr{netip.MustParseAddr(ResolverV4), netip.MustParseAddr(ResolverV6), operaDNS},
+		Resolver: append([]netip.Addr{netip.MustParseAddr(ResolverV4), netip.MustParseAddr(ResolverV6)}, operaDNS...),
 		MTU:      mtu,
 		Handler:  dns.HandlerFunc(p.serveDNS),
 	}

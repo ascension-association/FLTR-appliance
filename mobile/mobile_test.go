@@ -34,7 +34,7 @@ func (f *fakeLists) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 // packetQuery is an IPv4 packet from the client to the resolver asking for name.
-func packetQuery(t *testing.T, name string) []byte {
+func packetQuery(t *testing.T, server, name string) []byte {
 	t.Helper()
 	m := new(dns.Msg)
 	m.SetQuestion(dns.Fqdn(name), dns.TypeA)
@@ -48,7 +48,7 @@ func packetQuery(t *testing.T, name string) []byte {
 	ip[0] = 0x45
 	ip[2], ip[3] = byte(len(ip)>>8), byte(len(ip))
 	ip[8], ip[9] = 64, 17
-	src, dst := netip.MustParseAddr(ClientV4).As4(), netip.MustParseAddr(ResolverV4).As4()
+	src, dst := netip.MustParseAddr(ClientV4).As4(), netip.MustParseAddr(server).As4()
 	copy(ip[12:16], src[:])
 	copy(ip[16:20], dst[:])
 	copy(ip[20:], udp)
@@ -57,7 +57,13 @@ func packetQuery(t *testing.T, name string) []byte {
 
 func answer(t *testing.T, vpn *os.File, name string) *dns.Msg {
 	t.Helper()
-	if _, err := vpn.Write(packetQuery(t, name)); err != nil {
+	return answerFrom(t, vpn, ResolverV4, name)
+}
+
+// answerFrom is the answer to a lookup of name sent to server.
+func answerFrom(t *testing.T, vpn *os.File, server, name string) *dns.Msg {
+	t.Helper()
+	if _, err := vpn.Write(packetQuery(t, server, name)); err != nil {
 		t.Fatal(err)
 	}
 	vpn.SetReadDeadline(time.Now().Add(5 * time.Second))
@@ -75,7 +81,7 @@ func answer(t *testing.T, vpn *os.File, name string) *dns.Msg {
 
 func TestBlockedRoutes(t *testing.T) {
 	routes := strings.Fields(BlockedRoutes())
-	if len(routes) != len(filter.OperaRanges)+1 {
+	if len(routes) != len(filter.OperaRanges)+len(operaDNS) {
 		t.Errorf("BlockedRoutes = %v", routes)
 	}
 	for _, r := range routes {
@@ -149,6 +155,13 @@ func TestProtection(t *testing.T) {
 		t.Errorf("Opera Mini's proxy: %v", m)
 	}
 
+	// Opera Mini asks its own DNS servers when a site is blocked.
+	for _, server := range operaDNS {
+		if m := answerFrom(t, vpn, server.String(), "server4.operamini.com"); m.Rcode != dns.RcodeNameError {
+			t.Errorf("a blocked site asked of %v: %v", server, m)
+		}
+	}
+
 	// At home, lookups go to the appliance, unfiltered.
 	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
@@ -173,7 +186,7 @@ func TestProtection(t *testing.T) {
 
 	// The count survives a restart.
 	p.Stop()
-	if got := NewProtection(dir).BlockedToday(); got != 3 {
-		t.Errorf("BlockedToday after a restart = %d, want 3", got)
+	if got := NewProtection(dir).BlockedToday(); got != 5 {
+		t.Errorf("BlockedToday after a restart = %d, want 5", got)
 	}
 }
