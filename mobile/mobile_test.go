@@ -127,6 +127,9 @@ func TestProtection(t *testing.T) {
 	if got := p.BlockedToday(); got != 1 {
 		t.Errorf("BlockedToday = %d, want 1", got)
 	}
+	if m := answer(t, vpn, "server4.operamini.com"); m.Rcode != dns.RcodeNameError {
+		t.Errorf("Opera Mini's proxy: %v", m)
+	}
 
 	// At home, lookups go to the appliance, unfiltered.
 	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
@@ -152,7 +155,7 @@ func TestProtection(t *testing.T) {
 
 	// The count survives a restart.
 	p.Stop()
-	if got := NewProtection(dir).BlockedToday(); got != 2 {
-		t.Errorf("BlockedToday after a restart = %d, want 2", got)
+	if got := NewProtection(dir).BlockedToday(); got != 3 {
+		t.Errorf("BlockedToday after a restart = %d, want 3", got)
 	}
 }

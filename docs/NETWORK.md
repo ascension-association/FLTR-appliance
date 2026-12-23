@@ -51,7 +51,7 @@ Run `fltr network -help` to list all options and their defaults.
 - `-steer6-exempt` with `-steer6`, comma-separated MAC addresses of devices left out of the masquerading, such as a NAS or a game console: their incoming IPv6 connections work, but their own outgoing TCP over IPv6 isn't filtered (QUIC still is)
 - `-ech` allow TLS 1.3 Encrypted Client Hello (blocked by default)
 - `-block-encrypted-dns` block DoT/DoQ + known DoH endpoints + Tor relay ports 9001/9030 (default on; uses nftables)
-- `-block-vpn` block VPNs: WireGuard handshakes on any UDP port, default VPN / mesh protocol ports, VPN provider and tool domains, and commercial VPN server IP ranges (default on; `-block-vpn=false` disables; uses nftables)
+- `-block-vpn` block VPNs: WireGuard handshakes on any UDP port, default VPN / mesh protocol ports, VPN provider and tool domains, the servers Opera's built-in VPN and Opera Mini's data saving fetch pages through (Opera Mini's from FLTR 0.6.11), and commercial VPN server IP ranges (default on; `-block-vpn=false` disables; uses nftables)
 - `-anon-list` with `-block-vpn`, a large IPv4 list of anonymous proxies and VPN servers checked against devices' connections instead of loaded into nftables (default: [FireHOL Anonymous](https://iplists.firehol.org/?ipset=firehol_anonymous); `none` disables); see [Anonymous Proxies](#anonymous-proxies)
 - `-redirect-dns` transparently redirect clients' port-53 DNS to this resolver (default on; needs resolver on :53)
 - `-refresh` how often to re-fetch domain + IP blocklists (default `12h`; `0` disables)

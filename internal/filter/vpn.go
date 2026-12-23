@@ -78,6 +78,16 @@ var VPNDomains = []string{
 	"yggdrasil-network.github.io", // Yggdrasil
 }
 
+// OperaDomains are the servers Opera's browsers fetch pages through, which
+// keeps the sites from FLTR: Opera Mini's data saving (Extreme and High) and
+// the built-in VPN. The appliance blocks them with its other VPNDomains, the
+// phone's own filter (mobile/) on their own.
+var OperaDomains = []string{
+	"opera-mini.net", // Opera Mini's data saving
+	"operamini.com",  // Opera Mini's data saving
+	"sec-tunnel.com", // Opera's VPN
+}
+
 // VPNIPBlocklists are CIDR lists loaded alongside the IP range lists when VPN
 // blocking is enabled: X4BNet's list of commercial VPN provider ranges. See
 // https://github.com/X4BNet/lists_vpn.

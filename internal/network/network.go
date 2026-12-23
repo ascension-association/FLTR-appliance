@@ -195,7 +195,7 @@ func Main(args []string) {
 			dnsURLs = append(dnsURLs, filter.DefaultBlocklists...)
 		}
 		dnsURLs = append(dnsURLs, filter.VPNDomainBlocklists...)
-		domainSources = append(domainSources, filter.DomainSource{Name: filter.SourceVPNDomains, Domains: filter.VPNDomains})
+		domainSources = append(domainSources, filter.DomainSource{Name: filter.SourceVPNDomains, Domains: slices.Concat(filter.VPNDomains, filter.OperaDomains)})
 	}
 	// Search engines without safe search, always: on top of the configured
 	// (or default) lists, so safe search can't be avoided by switching

@@ -2,6 +2,7 @@ package filter
 
 import (
 	"bytes"
+	"slices"
 	"testing"
 
 	"github.com/google/nftables/expr"
@@ -68,7 +69,7 @@ func TestVPNPorts(t *testing.T) {
 
 func TestVPNDomains(t *testing.T) {
 	seen := map[string]bool{}
-	for _, d := range VPNDomains {
+	for _, d := range slices.Concat(VPNDomains, OperaDomains) {
 		if got := parseBlocklistLine(d); got != d {
 			t.Errorf("VPN domain %q parses as %q", d, got)
 		}

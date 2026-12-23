@@ -137,12 +137,13 @@ func listURLs() []string {
 }
 
 // domainSources are the single domains blocked besides the lists, as on
-// the appliance: its own list, encrypted DNS bootstraps that would get
-// around the filter, and the test sites.
+// the appliance: its own list, encrypted DNS bootstraps and Opera's proxies
+// that would get around the filter, and the test sites.
 func domainSources() []filter.DomainSource {
 	srcs := []filter.DomainSource{
 		{Name: filter.SourceBuiltinBlock, Domains: filter.DefaultBlockDomains},
 		{Name: filter.SourceBypass, Domains: filter.DefaultBypassDomains},
+		{Name: filter.SourceVPNDomains, Domains: filter.OperaDomains},
 	}
 	return append(srcs, filter.TestSources(listURLs())...)
 }
