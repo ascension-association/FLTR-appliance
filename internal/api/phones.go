@@ -268,6 +268,20 @@ type credential struct {
 	phone  string
 	token  string
 	invite bool
+	// companion is a linked phone's ID, and linkUser whose phone a link
+	// code links (see companions.go).
+	companion string
+	linkUser  string
+}
+
+// mayUse reports whether r is what a linked phone's key, or a link code, is
+// for.
+func (c credential) mayUse(r *http.Request) bool {
+	path := "/api/v1/companion/sync"
+	if c.linkUser != "" {
+		path = "/api/v1/companion/link"
+	}
+	return r.Method == http.MethodPost && r.URL.Path == path
 }
 
 type credKey struct{}

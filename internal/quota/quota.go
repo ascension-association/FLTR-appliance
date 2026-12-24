@@ -161,6 +161,22 @@ func (t *Tracker) rollover(now time.Time) bool {
 	return true
 }
 
+// Day returns the current day: when it started, and when the next starts.
+func (t *Tracker) Day(now time.Time) (start, end time.Time) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.rollover(now)
+	loc := t.loc.Load()
+	l := t.period.In(loc)
+	h, m := int(t.cfg.ResetAt/time.Hour), int(t.cfg.ResetAt%time.Hour/time.Minute)
+	for d := 0; ; d++ {
+		end = time.Date(l.Year(), l.Month(), l.Day()+d, h, m, 0, 0, loc)
+		if !end.Before(t.period.Add(minDay)) {
+			return t.period, end
+		}
+	}
+}
+
 // Remaining returns how much of allowance, plus extra time, group has left
 // today. A paused group has none left.
 func (t *Tracker) Remaining(group string, allowance time.Duration, now time.Time) time.Duration {

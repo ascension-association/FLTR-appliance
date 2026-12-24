@@ -292,6 +292,10 @@ type Server struct {
 	remoteHandler http.Handler
 	phones        *phoneStore
 	apps          *phoneTokens // the paired admin phones (see phones.go)
+	companions    *companionStore
+
+	closeOnce sync.Once
+	closing   chan struct{} // closed by Close, to end waiting syncs
 
 	mu sync.Mutex // serializes changes to settings and the tracker
 
@@ -339,7 +343,7 @@ func New(cfg Config) *Server {
 	if cfg.Home == nil {
 		cfg.Home = (&HomeNet{}).Contains
 	}
-	s := &Server{cfg: cfg, seen: map[string]*Device{}, fails: map[string]*failWindow{}, pageSecret: newPageSecret()}
+	s := &Server{cfg: cfg, seen: map[string]*Device{}, fails: map[string]*failWindow{}, pageSecret: newPageSecret(), closing: make(chan struct{})}
 	reqPath := ""
 	if cfg.SettingsPath != "" {
 		reqPath = filepath.Join(filepath.Dir(cfg.SettingsPath), "requests.json")
@@ -419,6 +423,11 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("POST /api/v1/phones", s.postPhone)
 	mux.HandleFunc("DELETE /api/v1/phones/{id}", s.deletePhone)
 	mux.HandleFunc("POST /api/v1/phones/invite", s.postInvite)
+	mux.HandleFunc("GET /api/v1/companions", s.listCompanions)
+	mux.HandleFunc("DELETE /api/v1/companions/{id}", s.deleteCompanion)
+	mux.HandleFunc("POST /api/v1/users/{name}/companions", s.postCompanionCode)
+	mux.HandleFunc("POST /api/v1/companion/link", s.postLink)
+	mux.HandleFunc("POST /api/v1/companion/sync", s.postSync)
 	mux.HandleFunc("GET /api/v1/remote", s.getRemote)
 	mux.HandleFunc("PUT /api/v1/remote/phones/{peer_id}", s.putRemotePhone)
 	mux.HandleFunc("DELETE /api/v1/remote/phones/{peer_id}", s.deleteRemotePhone)
@@ -434,9 +443,11 @@ func New(cfg Config) *Server {
 	if cfg.Credentials != nil {
 		s.phones = newPhoneStore(cfg.Credentials.Dir, cfg.Credentials.Token)
 		s.apps = newPhoneTokens(cfg.Credentials.Dir, cfg.Credentials.Token)
+		s.companions = newCompanionStore(cfg.Credentials.Dir)
 	} else {
 		s.phones = newPhoneStore("", "")
 		s.apps = newPhoneTokens("", "")
+		s.companions = newCompanionStore("")
 	}
 	return s
 }
@@ -557,6 +568,7 @@ func (s *Server) newHTTPServer(h http.Handler) *http.Server {
 
 // Close stops the servers.
 func (s *Server) Close() error {
+	s.closeOnce.Do(func() { close(s.closing) })
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	for _, hs := range s.servers {
@@ -594,7 +606,8 @@ func clientIP(r *http.Request) netip.Addr {
 }
 
 // auth checks the bearer token, refusing addresses with too many failures.
-// A paired phone's own token may do everything; the appliance's token and
+// A paired phone's own token may do everything, but a linked phone's only
+// syncs (see companions.go); the appliance's token and
 // an invitation code only pair a phone (POST /phones, see phones.go). Away
 // from home, a phone's token works only over its own libp2p connection.
 func (s *Server) auth(next http.Handler) http.Handler {
@@ -629,6 +642,10 @@ func (s *Server) auth(next http.Handler) http.Handler {
 				c, ok = credential{phone: id, token: token}, true
 			} else if s.apps.invited(token, now) {
 				c, ok = credential{token: token, invite: true}, true
+			} else if id, found := s.companions.lookup(token); found {
+				c, ok = credential{companion: id, token: token}, true
+			} else if user, found := s.companions.codeFor(token, now); found {
+				c, ok = credential{linkUser: user, token: token}, true
 			}
 		}
 		if ok && c.phone != "" && remotePeer(r) != "" && !s.phones.ownedBy(remotePeer(r), c.phone) {
@@ -649,6 +666,19 @@ func (s *Server) auth(next http.Handler) http.Handler {
 			}
 			s.failMu.Unlock()
 			writeError(w, http.StatusUnauthorized, "missing or wrong token")
+			return
+		}
+		if c.companion != "" || c.linkUser != "" {
+			// A linked phone, not a parent's: it may link or sync, and
+			// gets none of what's noted for a parent's phone below.
+			switch {
+			case remotePeer(r) != "":
+				writeError(w, http.StatusForbidden, "sync on the home network")
+			case !c.mayUse(r):
+				writeError(w, http.StatusForbidden, "a linked phone can't do that")
+			default:
+				next.ServeHTTP(w, withCred(r, c))
+			}
 			return
 		}
 		if c.phone == "" && !pairsOnly(r) {
@@ -1019,6 +1049,10 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
+	if s.companions.of(name) {
+		writeError(w, http.StatusConflict, "release "+name+"'s phone with RoamCompanion first")
+		return
+	}
 	s.mu.Lock()
 	missing := false
 	code, err := s.changeSettings(func(set *settings.Settings) error {

@@ -273,3 +273,22 @@ func TestActiveAll(t *testing.T) {
 		t.Errorf("new day: %s, want 1m", got)
 	}
 }
+
+func TestDay(t *testing.T) {
+	loc, err := time.LoadLocation("America/Denver")
+	if err != nil {
+		t.Skip(err)
+	}
+	tr := New(Config{Location: loc, ResetAt: 4 * time.Hour})
+	// Clocks go back on November 1, 2026: that day is 25 hours.
+	start, end := tr.Day(time.Date(2026, 10, 31, 12, 0, 0, 0, loc))
+	if want := time.Date(2026, 10, 31, 4, 0, 0, 0, loc); !start.Equal(want) || end.Sub(start) != 25*time.Hour {
+		t.Errorf("Day = %v to %v", start, end)
+	}
+	// In a timezone where the day would end sooner, it still lasts 20 hours.
+	tr.SetLocation(time.UTC)
+	start2, end := tr.Day(time.Date(2026, 10, 31, 13, 0, 0, 0, loc))
+	if !start2.Equal(start) || !end.Equal(time.Date(2026, 11, 1, 4, 0, 0, 0, time.UTC).AddDate(0, 0, 1)) {
+		t.Errorf("after a move, Day = %v to %v", start2, end)
+	}
+}
