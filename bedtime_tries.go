@@ -70,6 +70,8 @@ var backgroundSuffixes = []string{
 	"ota.googlezip.net", "fota.huawei.com", "update.miui.com",
 	// Certificate revocation checks.
 	"pki.goog", "lencr.org", "digicert.com", "sectigo.com", "globalsign.com", "entrust.net", "usertrust.com",
+	// Phone calls over Wi-Fi, through the carrier: not time online.
+	"pub.3gppnetwork.org", "epdg.epc.att.net", "vzwwo.com",
 	// FLTR's own page.
 	"fltr.us",
 }

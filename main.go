@@ -1536,8 +1536,9 @@ func run(args []string) error {
 			} else if err == nil {
 				btErr = ""
 			}
-			sink.tick(res, now)
-			if res.Reset || len(res.Charged) > 0 || len(res.Cut) > 0 || trackerDirty.Swap(false) {
+			all := tracker.ActiveAll(now, movedByGroup(moved), res.Charged)
+			sink.tick(res, all, now)
+			if res.Reset || len(res.Charged) > 0 || len(all) > 0 || len(res.Cut) > 0 || trackerDirty.Swap(false) {
 				if err := tracker.Save(); err != nil {
 					log.Printf("saving allowance state: %v", err)
 				}

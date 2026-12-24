@@ -38,6 +38,7 @@ func TestHourlyAndRead(t *testing.T) {
 	}
 	// The next hour (in December) starts: November's last hour is written.
 	h.Used("alice", 30*time.Minute, at.Add(time.Hour))
+	h.All("alice", 40*time.Minute, at)
 	if err := h.Flush(at.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +61,7 @@ func TestHourlyAndRead(t *testing.T) {
 		dev.Bytes != 2000 || len(dev.TopDomains) != 2 || dev.TopDomains[0] != (DomainBytes{"googlevideo.com", 1900}) {
 		t.Errorf("device hour = %+v", dev)
 	}
-	if use.User != "alice" || use.UsedSeconds != 25*60 || use.UsedTodaySeconds != 25*60 {
+	if use.User != "alice" || use.UsedSeconds != 25*60 || use.UsedTodaySeconds != 25*60 || use.AllSeconds != 40*60 || use.AllTodaySeconds != 40*60 {
 		t.Errorf("use hour = %+v", use)
 	}
 	if ch.Type != TypeChange || ch.Host != "school.example" {

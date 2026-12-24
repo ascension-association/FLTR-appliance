@@ -9,27 +9,28 @@ import (
 
 func TestBackgroundName(t *testing.T) {
 	for name, want := range map[string]bool{
-		"connectivitycheck.gstatic.com.": true,
-		"captive.apple.com":              true,
-		"alt3-mtalk.google.com":          true,
-		"mtalk.google.com":               true,
-		"time.android.com":               true,
-		"2.pool.ntp.org":                 true,
-		"1-courier.push.apple.com":       true,
-		"p54-contacts.icloud.com":        true,
-		"r3---sn-abc.gvt1.com":           true,
-		"ocsp.digicert.com":              true,
-		"ocsp.example.org":               true,
-		"chrome.cloudflare-dns.com":      true, // an encrypted DNS probe
-		"my.fltr.us":                     true,
-		"printer.local":                  true,
-		"router":                         true,
-		"www.youtube.com":                false,
-		"i.ytimg.com":                    false,
-		"www.google.com":                 false, // a search, not a check
-		"apps.apple.com":                 false,
-		"www.tiktok.com":                 false,
-		"notmtalk.google.com.example":    false,
+		"connectivitycheck.gstatic.com.":             true,
+		"captive.apple.com":                          true,
+		"alt3-mtalk.google.com":                      true,
+		"mtalk.google.com":                           true,
+		"time.android.com":                           true,
+		"2.pool.ntp.org":                             true,
+		"1-courier.push.apple.com":                   true,
+		"p54-contacts.icloud.com":                    true,
+		"r3---sn-abc.gvt1.com":                       true,
+		"ocsp.digicert.com":                          true,
+		"ocsp.example.org":                           true,
+		"chrome.cloudflare-dns.com":                  true, // an encrypted DNS probe
+		"my.fltr.us":                                 true,
+		"printer.local":                              true,
+		"router":                                     true,
+		"epdg.epc.mnc260.mcc310.pub.3gppnetwork.org": true, // Wi-Fi calling
+		"www.youtube.com":                            false,
+		"i.ytimg.com":                                false,
+		"www.google.com":                             false, // a search, not a check
+		"apps.apple.com":                             false,
+		"www.tiktok.com":                             false,
+		"notmtalk.google.com.example":                false,
 	} {
 		if got := backgroundName(name); got != want {
 			t.Errorf("backgroundName(%q) = %v, want %v", name, got, want)

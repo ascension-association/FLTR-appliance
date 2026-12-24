@@ -195,6 +195,11 @@ func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
 		if dnsName != "" {
 			domain = siteOf(dnsName)
 		}
+		// Kept with the connection, which may outlast the lookup's answer: a
+		// phone's Wi-Fi calling tunnel stays up for hours.
+		if _, ok := b.hosts[t]; !ok && dnsName != "" {
+			b.hosts[t] = named{host: dnsName}
+		}
 		if n, ok := b.hosts[t]; ok {
 			host := n.host
 			if host == "" {
@@ -263,6 +268,18 @@ func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
 		b.upload(sent, now)
 	}
 	return awake, nil
+}
+
+// movedByGroup adds up tick's bytes per person, as allowance groups. Devices
+// that aren't anyone's are left out.
+func movedByGroup(moved map[[2]string]int64) map[string]int64 {
+	sums := map[string]int64{}
+	for k, n := range moved {
+		if k[0] != "" {
+			sums["user:"+k[0]] += n
+		}
+	}
+	return sums
 }
 
 // siteOf names a host by its registrable domain, so a video's many servers

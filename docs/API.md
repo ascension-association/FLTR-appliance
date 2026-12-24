@@ -360,6 +360,7 @@ Returns all users, sorted by name, as an array of user objects:
   "name": "alice",
   "allowance_seconds": 7200,
   "used_seconds": 2580,
+  "all_seconds": 9300,
   "extra_seconds": 1800,
   "remaining_seconds": 6420,
   "paused": false,
@@ -379,6 +380,7 @@ Returns all users, sorted by name, as an array of user objects:
 - `allowance_seconds` is today's allowance. `remaining_seconds` is `allowance + extra − used`, floored at 0, and 0
   while the user is paused. An `allowance_seconds` of 0 means always blocked
   unless extra time is granted.
+- `all_seconds` (from FLTR 0.6.16) is today's time with any activity on the user's devices, not only what's on the protocol list. It's for comparing with `used_seconds`: it isn't enforced and doesn't change `remaining_seconds`. A usage interval counts when their devices moved at least 64 KiB with anything but background services (updates, push notifications, photo backups, Wi-Fi calling), and so does a quiet spell of up to 5 minutes between two of them.
 - From FLTR 0.4.10, `allowance_days` is each day's allowance (`"mon"` … `"sun"`), present only when days of the week have their own. Which day it is follows the daily reset: until the reset, it's still the day before.
 - `managed` is true if the user has an entry in the settings file, so
   `DELETE` applies to it.
@@ -779,7 +781,7 @@ and for a user's managed time:
   summed as `other`. It's how often a site was looked up, not time or
   bytes: apps and pages look up many sites in the background.
 - An entry with `user` and no `device` has the user's managed time:
-  `used_seconds` in the hour and `used_today_seconds` by its end.
+  `used_seconds` in the hour and `used_today_seconds` by its end. From FLTR 0.6.16 it also has `all_seconds` and `all_today_seconds`, the same for time with any activity (see `GET /users`).
 - `app_seconds` (from FLTR 0.3.3) is how long each app was in use in the
   hour, by nDPI protocol name, e.g. `{"Roblox": 2400, "YouTube": 600}`:
   on the user's entry (no `device`) for someone's devices, whichever device

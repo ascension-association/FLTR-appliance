@@ -55,6 +55,10 @@ type Entry struct {
 	// Managed time the user used in the hour, and by its end, that day.
 	UsedSeconds      int64 `json:"used_seconds,omitempty"`
 	UsedTodaySeconds int64 `json:"used_today_seconds,omitempty"`
+	// Time with any activity, not only what's managed: in the hour, and by
+	// its end, that day.
+	AllSeconds      int64 `json:"all_seconds,omitempty"`
+	AllTodaySeconds int64 `json:"all_today_seconds,omitempty"`
 	// AppSeconds is the time in the hour each app was in use (see Active),
 	// by nDPI protocol name, e.g. {"YouTube": 1200, "Roblox": 2400}: on the
 	// user's entry (no device) for someone's devices, else on the device's.
@@ -192,6 +196,7 @@ type Hourly struct {
 	mu      sync.Mutex
 	buckets map[bucketKey]*Entry
 	used    map[string]time.Duration // user -> use so far today, last seen
+	all     map[string]time.Duration // the same for time with any activity
 }
 
 type bucketKey struct {
@@ -201,7 +206,7 @@ type bucketKey struct {
 
 // NewHourly returns an Hourly appending to log.
 func NewHourly(log *Log) *Hourly {
-	return &Hourly{log: log, buckets: map[bucketKey]*Entry{}, used: map[string]time.Duration{}}
+	return &Hourly{log: log, buckets: map[bucketKey]*Entry{}, used: map[string]time.Duration{}, all: map[string]time.Duration{}}
 }
 
 func (h *Hourly) bucket(t time.Time, user, device string) *Entry {
@@ -262,14 +267,32 @@ func (h *Hourly) Block(e blocklog.Entry) {
 func (h *Hourly) Used(user string, today time.Duration, t time.Time) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	delta := today - h.used[user]
-	if delta < 0 { // a new day (missed its reset)
-		delta = today
-	}
-	h.used[user] = today
+	delta := sinceLast(h.used, user, today)
 	b := h.bucket(t, user, "")
 	b.UsedSeconds += int64(delta / time.Second)
 	b.UsedTodaySeconds = int64(today / time.Second)
+}
+
+// All records that user has been active for today so far, at t, with
+// anything at all.
+func (h *Hourly) All(user string, today time.Duration, t time.Time) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delta := sinceLast(h.all, user, today)
+	b := h.bucket(t, user, "")
+	b.AllSeconds += int64(delta / time.Second)
+	b.AllTodaySeconds = int64(today / time.Second)
+}
+
+// sinceLast returns how much today adds to what seen has for user, and
+// keeps today there.
+func sinceLast(seen map[string]time.Duration, user string, today time.Duration) time.Duration {
+	delta := today - seen[user]
+	if delta < 0 { // a new day (missed its reset)
+		delta = today
+	}
+	seen[user] = today
+	return delta
 }
 
 // Bytes records n bytes moved by a device (and its user, if any) with
@@ -369,6 +392,7 @@ func longest(sites map[string]int64, n int) map[string]int64 {
 func (h *Hourly) NewDay() {
 	h.mu.Lock()
 	h.used = map[string]time.Duration{}
+	h.all = map[string]time.Duration{}
 	h.mu.Unlock()
 }
 

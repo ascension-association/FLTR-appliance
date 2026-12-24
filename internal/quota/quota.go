@@ -7,6 +7,9 @@
 // allowance, Tick returns the group's flows so they can be cut off. Use
 // resets daily at a fixed local time, as do extra time granted for the day
 // (AddExtra) and pauses (SetPaused).
+//
+// Beside that, ActiveAll keeps each group's time on anything at all, not only
+// the metered flows. It's shown to the parent and never cuts anyone off.
 package quota
 
 import (
@@ -85,9 +88,13 @@ type Tracker struct {
 	mu     sync.Mutex
 	period time.Time // start of the current day
 	used   map[string]time.Duration
-	extra  map[string]time.Duration
-	paused map[string]bool
-	flows  map[Flow]*tracked
+	// all is the time with any activity (see ActiveAll), and lastAll when
+	// each group was last active.
+	all     map[string]time.Duration
+	lastAll map[string]time.Time
+	extra   map[string]time.Duration
+	paused  map[string]bool
+	flows   map[Flow]*tracked
 }
 
 // New returns a Tracker.
@@ -99,11 +106,13 @@ func New(cfg Config) *Tracker {
 		cfg.Interval = time.Minute
 	}
 	t := &Tracker{
-		cfg:    cfg,
-		used:   make(map[string]time.Duration),
-		extra:  make(map[string]time.Duration),
-		paused: make(map[string]bool),
-		flows:  make(map[Flow]*tracked),
+		cfg:     cfg,
+		used:    make(map[string]time.Duration),
+		all:     make(map[string]time.Duration),
+		lastAll: make(map[string]time.Time),
+		extra:   make(map[string]time.Duration),
+		paused:  make(map[string]bool),
+		flows:   make(map[Flow]*tracked),
 	}
 	t.loc.Store(cfg.Location)
 	return t
@@ -145,6 +154,8 @@ func (t *Tracker) rollover(now time.Time) bool {
 	}
 	t.period = p
 	t.used = make(map[string]time.Duration)
+	t.all = make(map[string]time.Duration)
+	t.lastAll = make(map[string]time.Time)
 	t.extra = make(map[string]time.Duration)
 	t.paused = make(map[string]bool)
 	return true
@@ -168,6 +179,7 @@ func (t *Tracker) Remaining(group string, allowance time.Duration, now time.Time
 // Usage is a group's use and adjustments for today.
 type Usage struct {
 	Used   time.Duration
+	All    time.Duration // with any activity (see ActiveAll)
 	Extra  time.Duration
 	Paused bool
 }
@@ -177,7 +189,7 @@ func (t *Tracker) Usage(group string, now time.Time) Usage {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.rollover(now)
-	return Usage{Used: t.used[group], Extra: t.extra[group], Paused: t.paused[group]}
+	return Usage{Used: t.used[group], All: t.all[group], Extra: t.extra[group], Paused: t.paused[group]}
 }
 
 // AddExtra grants group d more time today (or takes it back if d is
@@ -291,10 +303,50 @@ func (t *Tracker) Tick(now time.Time, counters map[Flow]uint64, allowance func(g
 	return res
 }
 
+// maxGap is the longest quiet spell between two active intervals that
+// ActiveAll still counts as use: reading a long page moves next to nothing.
+const maxGap = 5 * time.Minute
+
+// ActiveAll charges an interval of activity of any kind to each group whose
+// devices moved at least ActiveBytes in it (moved, in bytes, without
+// background services), and to those Tick just charged, so this time is never
+// less than the allowance's. A quiet spell of up to maxGap since the group
+// was last active counts too. It returns the groups charged with their time
+// so far today, which only tells the parent: allowances don't use it.
+func (t *Tracker) ActiveAll(now time.Time, moved map[string]int64, charged map[string]time.Duration) map[string]time.Duration {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.rollover(now)
+	active := map[string]bool{}
+	for g := range charged {
+		active[g] = true
+	}
+	for g, n := range moved {
+		if n > 0 && uint64(n) >= t.cfg.ActiveBytes {
+			active[g] = true
+		}
+	}
+	res := map[string]time.Duration{}
+	for g := range active {
+		d := t.cfg.Interval
+		if last, ok := t.lastAll[g]; ok {
+			// Whole intervals since then: this one and the quiet ones before.
+			if since := now.Sub(last).Round(t.cfg.Interval); since > d && since <= maxGap+t.cfg.Interval {
+				d = since
+			}
+		}
+		t.lastAll[g] = now
+		t.all[g] += d
+		res[g] = t.all[g]
+	}
+	return res
+}
+
 // state is the on-disk form of a Tracker.
 type state struct {
 	Period time.Time        `json:"period"`
 	Used   map[string]int64 `json:"used_seconds"`
+	All    map[string]int64 `json:"all_seconds,omitempty"`
 	Extra  map[string]int64 `json:"extra_seconds,omitempty"`
 	Paused []string         `json:"paused,omitempty"`
 	Flows  []stateFlow      `json:"flows,omitempty"`
@@ -314,9 +366,12 @@ func (t *Tracker) Save() error {
 		return nil
 	}
 	t.mu.Lock()
-	st := state{Period: t.period, Used: map[string]int64{}}
+	st := state{Period: t.period, Used: map[string]int64{}, All: map[string]int64{}}
 	for g, d := range t.used {
 		st.Used[g] = int64(d / time.Second)
+	}
+	for g, d := range t.all {
+		st.All[g] = int64(d / time.Second)
 	}
 	for g, d := range t.extra {
 		if st.Extra == nil {
@@ -371,6 +426,10 @@ func (t *Tracker) Load(now time.Time) error {
 	if st.Period.Equal(t.period) {
 		for g, s := range st.Used {
 			t.used[g] = time.Duration(s) * time.Second
+			t.all[g] = t.used[g] // for a state file from before all_seconds
+		}
+		for g, s := range st.All {
+			t.all[g] = time.Duration(s) * time.Second
 		}
 		for g, s := range st.Extra {
 			t.extra[g] = time.Duration(s) * time.Second

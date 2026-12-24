@@ -187,3 +187,27 @@ func TestBandwidthBackgroundNotAwake(t *testing.T) {
 		t.Errorf("with a video, %d bytes awake; want %d", n, 3<<20)
 	}
 }
+
+// A phone's Wi-Fi calling tunnel sends no name and outlasts the lookup that
+// gave its server: calls still aren't time online.
+func TestBandwidthWiFiCalling(t *testing.T) {
+	l, _ := history.Open(filepath.Join(t.TempDir(), "h"))
+	home := netip.MustParsePrefix("192.168.1.0/24")
+	b := newBandwidth(history.NewHourly(l), home.Contains, func(netip.Addr) (string, string) { return "alice", "mac aa:bb:cc:dd:ee:01" })
+	call := conntrack.Conn{ID: 1, Proto: 17, Client: netip.MustParseAddrPort("192.168.1.10:4500"), Server: netip.MustParseAddrPort("208.54.1.1:4500")}
+	b.dump = func() ([]conntrack.Conn, error) { return []conntrack.Conn{call}, nil }
+	at := time.Date(2026, 12, 24, 15, 0, 0, 0, time.UTC)
+	b.tick(at)
+	b.learn(call.Client.Addr(), map[string][]string{"epdg.epc.mnc260.mcc310.pub.3gppnetwork.org": {"208.54.1.1"}}, at)
+	for i := 1; i <= 30; i++ {
+		call.BytesIn += 500_000
+		moved, err := b.tick(at.Add(time.Duration(i) * time.Minute))
+		if err != nil || len(movedByGroup(moved)) != 0 {
+			t.Fatalf("minute %d: moved %v, %v; want nothing", i, moved, err)
+		}
+	}
+	got := movedByGroup(map[[2]string]int64{{"alice", "mac 1"}: 2, {"alice", "mac 2"}: 3, {"", "mac 3"}: 9})
+	if len(got) != 1 || got["user:alice"] != 5 {
+		t.Errorf("movedByGroup = %v, want alice's 5", got)
+	}
+}

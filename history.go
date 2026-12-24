@@ -48,9 +48,10 @@ func (s *blockSink) Write(e blocklog.Entry) error {
 	return err
 }
 
-// tick records the day's use after a usage tick and writes the hours that
+// tick records the day's use after a usage tick (all is the time with any
+// activity, see quota.Tracker.ActiveAll) and writes the hours that
 // ended.
-func (s *blockSink) tick(res quota.TickResult, now time.Time) {
+func (s *blockSink) tick(res quota.TickResult, all map[string]time.Duration, now time.Time) {
 	if s == nil || s.hourly == nil {
 		return
 	}
@@ -60,6 +61,11 @@ func (s *blockSink) tick(res quota.TickResult, now time.Time) {
 	for g, used := range res.Charged {
 		if user, ok := strings.CutPrefix(g, "user:"); ok {
 			s.hourly.Used(user, used, now)
+		}
+	}
+	for g, today := range all {
+		if user, ok := strings.CutPrefix(g, "user:"); ok {
+			s.hourly.All(user, today, now)
 		}
 	}
 	if err := s.hourly.Flush(now); err != nil {

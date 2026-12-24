@@ -806,11 +806,14 @@ type User struct {
 	AllowanceSeconds int64            `json:"allowance_seconds"`
 	AllowanceDays    map[string]int64 `json:"allowance_days,omitempty"`
 	UsedSeconds      int64            `json:"used_seconds"`
-	ExtraSeconds     int64            `json:"extra_seconds"`
-	RemainingSeconds int64            `json:"remaining_seconds"`
-	Paused           bool             `json:"paused"`
-	Managed          bool             `json:"managed"` // has an entry in the settings file
-	Devices          []UserDevice     `json:"devices"`
+	// AllSeconds is today's time with any activity, not only what the
+	// allowance counts. Nothing is cut off by it (from FLTR 0.6.16).
+	AllSeconds       int64        `json:"all_seconds"`
+	ExtraSeconds     int64        `json:"extra_seconds"`
+	RemainingSeconds int64        `json:"remaining_seconds"`
+	Paused           bool         `json:"paused"`
+	Managed          bool         `json:"managed"` // has an entry in the settings file
+	Devices          []UserDevice `json:"devices"`
 	// Bedtime is when the user's devices get no internet at all (appliance time),
 	// if set; BedtimeNow whether it's bedtime now, and BedtimeEnds when it
 	// ends.
@@ -848,6 +851,7 @@ func (s *Server) users() ([]User, error) {
 			Name:             pu.Name,
 			AllowanceSeconds: secs(pu.Allowance),
 			UsedSeconds:      secs(use.Used),
+			AllSeconds:       secs(use.All),
 			ExtraSeconds:     secs(use.Extra),
 			RemainingSeconds: secs(s.cfg.Tracker.Remaining(g, pu.Allowance, now)),
 			Paused:           use.Paused,

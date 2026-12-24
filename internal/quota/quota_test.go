@@ -232,3 +232,44 @@ func TestTimezoneChangeKeepsTheDay(t *testing.T) {
 		t.Errorf("after a restart in an earlier timezone: used = %v, want 1m", got)
 	}
 }
+
+func TestActiveAll(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	cfg := Config{Location: denver, Interval: time.Minute, ActiveBytes: 1000, StatePath: path}
+	tr := New(cfg)
+	at := time.Date(2026, 12, 24, 15, 0, 0, 0, denver)
+	const g = "user:alice"
+	step := func(minute int, moved int64, charged map[string]time.Duration, want time.Duration) {
+		t.Helper()
+		tr.ActiveAll(at.Add(time.Duration(minute)*time.Minute), map[string]int64{g: moved}, charged)
+		if got := tr.Usage(g, at.Add(time.Duration(minute)*time.Minute)); got.All != want || got.Used != 0 {
+			t.Fatalf("minute %d: %+v, want all %s and no use", minute, got, want)
+		}
+	}
+	step(1, 999, nil, 0)                                                 // too little
+	step(2, 1000, nil, time.Minute)                                      // active
+	step(3, 0, nil, time.Minute)                                         // quiet: not yet counted
+	step(8, 5000, nil, 7*time.Minute)                                    // 5 quiet minutes and this one
+	step(15, 5000, nil, 8*time.Minute)                                   // 6 quiet minutes: a break
+	step(16, 0, map[string]time.Duration{g: time.Minute}, 9*time.Minute) // charged by Tick
+	if left := tr.Remaining(g, 5*time.Minute, at.Add(17*time.Minute)); left != 5*time.Minute {
+		t.Errorf("remaining %s, want the whole allowance", left)
+	}
+	if err := tr.Save(); err != nil {
+		t.Fatal(err)
+	}
+	now := at.Add(20 * time.Minute)
+	tr = New(cfg)
+	if err := tr.Load(now); err != nil {
+		t.Fatal(err)
+	}
+	if got := tr.Usage(g, now).All; got != 9*time.Minute {
+		t.Errorf("after a restart: %s, want 9m", got)
+	}
+	// A new day starts over, without a gap across the reset.
+	next := time.Date(2026, 12, 25, 0, 1, 0, 0, denver)
+	tr.ActiveAll(next.Add(-2*time.Minute), map[string]int64{g: 5000}, nil)
+	if got := tr.ActiveAll(next, map[string]int64{g: 5000}, nil)[g]; got != time.Minute {
+		t.Errorf("new day: %s, want 1m", got)
+	}
+}
