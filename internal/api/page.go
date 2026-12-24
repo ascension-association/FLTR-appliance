@@ -330,7 +330,7 @@ func (s *Server) recentBlocks(d pageDevice) []pageBlock {
 		return nil
 	}
 	now := s.cfg.Now()
-	es, err := readBlocks(s.cfg.BlockLog, now.Add(-pageWindow), "", maxBlocks)
+	es, err := readBlocks(s.cfg.BlockLog, now.Add(-pageWindow), time.Time{}, "", maxBlocks)
 	if err != nil {
 		log.Printf("page: reading the block log: %v", err)
 		return nil

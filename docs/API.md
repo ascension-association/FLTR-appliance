@@ -861,10 +861,11 @@ is `[]` without a block log.
 | Query   | Meaning                                                          |
 | ------- | ---------------------------------------------------------------- |
 | `since` | Only entries after this RFC 3339 time                            |
+| `until` | Only entries before this RFC 3339 time (from FLTR 0.6.17)        |
 | `user`  | Only this user's entries                                         |
 | `limit` | At most this many of the newest matches, 1 to 1000 (default 100) |
 
-Only the last 1 MiB of the current log file is searched.
+To page back through a time range, pass the first entry's `time` as the next `until`. From FLTR 0.6.17 the current log file and the one rotated before it (`.1`) are searched, so entries go back as far as the log does; before that, only the last 1 MiB of the current file was.
 
 Each entry's `reason` is one of:
 

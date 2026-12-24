@@ -10,7 +10,6 @@
 package api
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/subtle"
@@ -320,11 +319,11 @@ type Server struct {
 }
 
 const (
-	maxSeen      = 512
-	maxFails     = 10 // failed authentications per address per minute
-	maxBody      = 64 << 10
-	maxBlocks    = 1000
-	blockLogTail = 1 << 20
+	maxSeen       = 512
+	maxFails      = 10 // failed authentications per address per minute
+	maxBody       = 64 << 10
+	maxBlocks     = 1000
+	blockLogChunk = 256 << 10
 )
 
 type failWindow struct {
@@ -1431,6 +1430,15 @@ func (s *Server) blocks(w http.ResponseWriter, r *http.Request) {
 		}
 		since = t
 	}
+	var until time.Time
+	if v := q.Get("until"); v != "" {
+		t, err := time.Parse(time.RFC3339, v)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "until: want an RFC 3339 time")
+			return
+		}
+		until = t
+	}
 	limit := 100
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
@@ -1445,7 +1453,7 @@ func (s *Server) blocks(w http.ResponseWriter, r *http.Request) {
 	es := []blocklog.Entry{}
 	if s.cfg.BlockLog != "" {
 		var err error
-		if es, err = readBlocks(s.cfg.BlockLog, since, user, limit); err != nil {
+		if es, err = readBlocks(s.cfg.BlockLog, since, until, user, limit); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -1475,50 +1483,90 @@ func (s *Server) blocks(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, es)
 }
 
-// readBlocks returns the last limit entries of the block log after since,
-// reading at most its last blockLogTail bytes.
-func readBlocks(path string, since time.Time, user string, limit int) ([]blocklog.Entry, error) {
-	es := []blocklog.Entry{}
-	f, err := os.Open(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return es, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	off := max(fi.Size()-blockLogTail, 0)
-	buf := make([]byte, fi.Size()-off)
-	if _, err := f.ReadAt(buf, off); err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
-	}
-	if off > 0 {
-		// Skip the partial first line.
-		if i := bytes.IndexByte(buf, '\n'); i >= 0 {
-			buf = buf[i+1:]
+// readBlocks returns the last limit entries of the block log after since and
+// before until (zero: no end), oldest first. It reads the log backwards, then
+// the one rotated before it, only as far as it needs to.
+func readBlocks(path string, since, until time.Time, user string, limit int) ([]blocklog.Entry, error) {
+	es := []blocklog.Entry{} // newest first until the end
+	var files []*os.File
+	defer func() {
+		for _, f := range files {
+			f.Close()
 		}
-	}
-	sc := bufio.NewScanner(bytes.NewReader(buf))
-	sc.Buffer(nil, 64<<10)
-	for sc.Scan() {
-		var e blocklog.Entry
-		if json.Unmarshal(sc.Bytes(), &e) != nil {
+	}()
+	var last os.FileInfo
+	old := 0 // entries in a row from before since
+	for _, p := range []string{path, path + ".1"} {
+		f, err := os.Open(p)
+		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		if !e.Time.After(since) || (user != "" && e.User != user) {
-			continue
+		if err != nil {
+			return nil, err
 		}
-		e.Routine = blocklog.IsRoutine(e)
-		es = append(es, e)
+		files = append(files, f)
+		fi, err := f.Stat()
+		if err != nil {
+			return nil, err
+		}
+		if last != nil && os.SameFile(last, fi) {
+			continue // rotated since the first was opened: the same entries
+		}
+		last = fi
+		more, err := linesBackwards(f, fi.Size(), func(line []byte) bool {
+			var e blocklog.Entry
+			if json.Unmarshal(line, &e) != nil {
+				return true
+			}
+			if !e.Time.After(since) {
+				// The rest is older too, except where the clock was set.
+				old++
+				return old < maxBlocks
+			}
+			old = 0
+			if (!until.IsZero() && !e.Time.Before(until)) || (user != "" && e.User != user) {
+				return true
+			}
+			e.Routine = blocklog.IsRoutine(e)
+			es = append(es, e)
+			return len(es) < limit
+		})
+		if err != nil {
+			return nil, err
+		}
+		if !more {
+			break
+		}
 	}
-	if len(es) > limit {
-		es = es[len(es)-limit:]
-	}
+	slices.Reverse(es)
 	return es, nil
+}
+
+// linesBackwards calls line with each line of the first size bytes of f, last
+// one first, until it returns false. It reports whether it got to the start.
+func linesBackwards(f io.ReaderAt, size int64, line func([]byte) bool) (bool, error) {
+	var rest []byte // the end of a line that starts in an earlier chunk
+	for size > 0 {
+		n := min(size, blockLogChunk)
+		size -= n
+		buf := make([]byte, n, n+int64(len(rest)))
+		if _, err := f.ReadAt(buf, size); err != nil && !errors.Is(err, io.EOF) {
+			return false, err
+		}
+		buf = append(buf, rest...)
+		for {
+			i := bytes.LastIndexByte(buf, '\n')
+			if i < 0 {
+				break
+			}
+			if l := buf[i+1:]; len(l) > 0 && !line(l) {
+				return false, nil
+			}
+			buf = buf[:i]
+		}
+		rest = buf
+	}
+	return len(rest) == 0 || line(rest), nil
 }
 
 // audit records a change to what FLTR blocks, made from the phone that sent

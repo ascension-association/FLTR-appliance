@@ -464,6 +464,65 @@ func TestBlocks(t *testing.T) {
 	}
 }
 
+// TestBlocksRange pages back through a time range that spans many chunks and
+// the rotated log.
+func TestBlocksRange(t *testing.T) {
+	f := newFixture(t)
+	w, err := blocklog.Open(f.srv.cfg.BlockLog, 700<<10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const n = 5000 // about 1.1 MB, so rotated once
+	at := func(i int) time.Time { return f.now.Add(time.Duration(i) * time.Minute) }
+	for i := range n {
+		w.Write(blocklog.Entry{Time: at(i), Client: "192.168.1.10", Class: "DNS", Host: strings.Repeat("x", i%90) + ".example"})
+	}
+	w.Close()
+	if _, err := os.Stat(f.srv.cfg.BlockLog + ".1"); err != nil {
+		t.Fatal("the log didn't rotate")
+	}
+	since, until := at(1000), at(4500)
+	var all []blocklog.Entry
+	for {
+		var page []blocklog.Entry
+		q := url.Values{"since": {since.Format(time.RFC3339Nano)}, "until": {until.Format(time.RFC3339Nano)}, "limit": {"1000"}}
+		if code := f.do("GET", "/api/v1/blocks?"+q.Encode(), "", &page); code != http.StatusOK {
+			t.Fatalf("status %d", code)
+		}
+		all = append(page, all...)
+		if len(page) < 1000 {
+			break
+		}
+		until = page[0].Time
+	}
+	if len(all) != 3499 {
+		t.Fatalf("%d entries, want 3499", len(all))
+	}
+	for i, e := range all {
+		if !e.Time.Equal(at(1001 + i)) {
+			t.Fatalf("entry %d at %s, want %s", i, e.Time, at(1001+i))
+		}
+	}
+	// The clock was wrong for a while: what's behind those entries still counts.
+	os.Remove(f.srv.cfg.BlockLog + ".1")
+	os.Remove(f.srv.cfg.BlockLog)
+	if w, err = blocklog.Open(f.srv.cfg.BlockLog, 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, i := range []int{2000, -9000, -8999, 2001} {
+		w.Write(blocklog.Entry{Time: at(i), Client: "192.168.1.10", Class: "DNS"})
+	}
+	w.Close()
+	var es []blocklog.Entry
+	f.do("GET", "/api/v1/blocks?"+url.Values{"since": {since.Format(time.RFC3339)}}.Encode(), "", &es)
+	if len(es) != 2 {
+		t.Errorf("around a wrong clock: %d entries, want 2", len(es))
+	}
+	if code := f.do("GET", "/api/v1/blocks?until=yesterday", "", nil); code != http.StatusBadRequest {
+		t.Errorf("until=yesterday: %d", code)
+	}
+}
+
 // TestCredentialsDamaged: files left empty by a power cut, as happened to a
 // appliance rebooted soon after a factory reset, must not keep fltr from
 // starting. LoadCredentials replaces them and opens pairing, as after a
