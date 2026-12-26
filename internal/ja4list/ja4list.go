@@ -40,6 +40,7 @@ var Ordinary = map[string]string{
 	"t13i131000_f57a46bbacb6_e5728521abd4": "a Go TLS client (13 sightings in ja4db), listed as Sliver",
 	"t13d201100_2b729b4bf6f3_36bf25f296df": "Windows' TLS (30 sightings in ja4db), listed as GraphRunner",
 	"t13d201100_2b729b4bf6f3_9e7b989ebec8": "Windows' TLS (Edge's SmartScreen, nav.smartscreen.microsoft.com), listed as IcedID",
+	"t13i201100_2b729b4bf6f3_e24568c0d440": "Windows' cipher list again, on connections without a host name, listed as Havoc",
 	"t12d180700_4b22cbed5bed_2dae41c691ec": "Windows .NET and PowerShell (18 sightings in ja4db), listed as AADInternals and TokenTactics",
 	"t12d210700_76e208dd3e22_2dae41c691ec": "Windows' notification service (client.wns.windows.com), listed as Trojan.MSIL",
 }
@@ -59,7 +60,7 @@ var testingKeys = []string{"mythic", "nettitude", "poshc2"}
 
 // Entry is a fingerprint on the list.
 type Entry struct {
-	Names   []string // what the sources call it, e.g. "Havoc"
+	Names   []string // what the sources call it, e.g. "Covenant Grunt Stager"
 	Testing bool     // every name is a security testing tool
 }
 

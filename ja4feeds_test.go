@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	testDataset   = "Name,Category,JA4\nHavoc,implant,t13i201100_2b729b4bf6f3_e24568c0d440\nCobalt Strike,,t12d190800_d83cc789557e_7af1ed941c26\n"
+	testDataset   = "Name,Category,JA4\nSample Implant,implant,t13i201100_0123456789ab_0123456789ab\nCobalt Strike,,t12d190800_d83cc789557e_7af1ed941c26\n"
 	testReference = "ThreatLabel,JA4\nExample Malware,t13d201100_0123456789ab_0123456789ab\n"
 	testFoxIO     = "Application,Library,Device,OS,ja4\n,WinINET,,,t12d190800_d83cc789557e_7af1ed941c26\n"
 	testJA4DB     = "application,library,device,os,ja4_fingerprint\nEdge 15.0,,,Windows 10,t12d1810h2_4b22cbed5bed_27793441e138\n" +
@@ -43,8 +43,8 @@ func TestJA4Feeds(t *testing.T) {
 	f := feeds()
 	now := time.Date(2026, 12, 20, 15, 0, 0, 0, time.UTC)
 	f.tick(now)
-	if e, ok := f.malware("t13i201100_2b729b4bf6f3_e24568c0d440"); !ok || e.Name() != "Havoc" {
-		t.Errorf("Havoc: %+v %v", e, ok)
+	if e, ok := f.malware("t13i201100_0123456789ab_0123456789ab"); !ok || e.Name() != "Sample Implant" {
+		t.Errorf("Sample Implant: %+v %v", e, ok)
 	}
 	if _, ok := f.malware("t12d190800_d83cc789557e_7af1ed941c26"); ok {
 		t.Error("WinINET's fingerprint is on the malware list")

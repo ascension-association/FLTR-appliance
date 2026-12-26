@@ -8,6 +8,7 @@ import (
 const (
 	dataset = "\ufeffName,Category,JA4,Timestamp\n" +
 		"Havoc,implant|agent,t13i201100_2b729b4bf6f3_e24568c0d440,x\n" +
+		"Sample Implant,implant|agent,t13i201100_0123456789ab_0123456789ab,x\n" +
 		"Cobalt Strike,,t12d190800_d83cc789557e_7af1ed941c26,x\n" +
 		"Mythic,agent,t12i180600_4b22cbed5bed_2dae41c691ec,x\n" +
 		"Nettitude PoshC2,implant,t12i180600_4b22cbed5bed_2dae41c691ec,x\n" +
@@ -55,7 +56,7 @@ func TestBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]Entry{
-		"t13i201100_2b729b4bf6f3_e24568c0d440": {Names: []string{"Havoc"}},
+		"t13i201100_0123456789ab_0123456789ab": {Names: []string{"Sample Implant"}},
 		"t12i180600_4b22cbed5bed_2dae41c691ec": {Names: []string{"Mythic", "Nettitude PoshC2"}, Testing: true},
 		"t13d9013h1_c6771aded2ed_57a60bdf03d1": {Names: []string{"GraphSpy"}, Testing: true},
 		"t13d201100_0123456789ab_0123456789ab": {Names: []string{"Example"}},
@@ -70,7 +71,7 @@ func TestBuild(t *testing.T) {
 			t.Errorf("%s = %+v %v, want %+v", f, e, ok, w)
 		}
 	}
-	for _, f := range []string{"t12d190800_d83cc789557e_7af1ed941c26", "t13d880900_fcb5b95cb75a_b0d3b4ac2a14", "t12d210700_76e208dd3e22_2dae41c691ec", "t13d201100_2b729b4bf6f3_9e7b989ebec8", "t13d1516h2_8daaf6152771_e5627efa2ab1"} {
+	for _, f := range []string{"t12d190800_d83cc789557e_7af1ed941c26", "t13d880900_fcb5b95cb75a_b0d3b4ac2a14", "t12d210700_76e208dd3e22_2dae41c691ec", "t13d201100_2b729b4bf6f3_9e7b989ebec8", "t13i201100_2b729b4bf6f3_e24568c0d440", "t13d1516h2_8daaf6152771_e5627efa2ab1"} {
 		if _, ok := l.Lookup(f); ok {
 			t.Errorf("ordinary %s is on the list", f)
 		}
