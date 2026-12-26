@@ -312,7 +312,7 @@ func TestCompanionRelease(t *testing.T) {
 	// Released with its recovery code: the parent can tell.
 	c := f.link("alice", "PH-1")
 	f.doAs(c.Token, "POST", "/api/v1/companion/sync", `{"released":true}`, nil)
-	if d := f.audits[len(f.audits)-1].Detail; d != "PH-1, alice's phone with RoamCompanion was released on the phone itself" {
+	if d := f.audits[len(f.audits)-1].Detail; d != "PH-1, alice's phone with Roam Companion was released on the phone itself" {
 		t.Errorf("audit = %q", d)
 	}
 }

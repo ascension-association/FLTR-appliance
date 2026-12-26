@@ -1050,7 +1050,7 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) {
 func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if s.companions.of(name) {
-		writeError(w, http.StatusConflict, "release "+name+"'s phone with RoamCompanion first")
+		writeError(w, http.StatusConflict, "release "+name+"'s phone with Roam Companion first")
 		return
 	}
 	s.mu.Lock()

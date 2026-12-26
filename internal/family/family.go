@@ -1,5 +1,5 @@
 // Package family is the family's key: the appliance signs what it tells a
-// phone with RoamCompanion, and the phone obeys only what's signed with the
+// phone with Roam Companion, and the phone obeys only what's signed with the
 // key it was given when it was linked, whoever delivers it.
 package family
 

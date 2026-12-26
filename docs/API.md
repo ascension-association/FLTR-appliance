@@ -129,7 +129,7 @@ from before replaces it when it starts, so apps must pair again.
 
 ## Requests
 
-- Send `Authorization: Bearer <token>` with every request except `/pair`: the phone's own token (see [Admin phones](#admin-phones)). The appliance's token, and an invitation code, only work for `POST /phones` (401 for anything else). A linked phone's key and a link code only work for the requests under [Linked phones](#linked-phones-roamcompanion) (403 for anything else).
+- Send `Authorization: Bearer <token>` with every request except `/pair`: the phone's own token (see [Admin phones](#admin-phones)). The appliance's token, and an invitation code, only work for `POST /phones` (401 for anything else). A linked phone's key and a link code only work for the requests under [Linked phones](#linked-phones-roam-companion) (403 for anything else).
 - Request and response bodies are JSON (UTF-8). Request bodies are at most
   64 KiB, and unknown fields are rejected.
 - From FLTR 0.6.2, JSON answers are gzip-compressed for clients that send `Accept-Encoding: gzip`. Away from home this matters: FLTR's relays reset a relayed connection after 1 MiB, and a week of `GET /history` is several times that uncompressed.
@@ -429,7 +429,7 @@ From FLTR 0.3.12, `"shared": true` in the body makes the user a shared device ra
 ### `DELETE /api/v1/users/{name}`
 
 Removes the user's settings and returns 204. Returns 404 if the user has
-none, and 409 if they have a [linked phone](#linked-phones-roamcompanion).
+none, and 409 if they have a [linked phone](#linked-phones-roam-companion).
 
 ### `POST /api/v1/users/{name}/extra`
 
@@ -1190,9 +1190,9 @@ If the appliance can't save the change, the phone is still cut off at once, but 
 
 Returns an invitation code, `{"token": "<64 hex chars>", "expires": "2026-12-21T18:10:00Z"}` (201), for a pairing QR code that one phone shows another: the same `fltr://pair` URI as the appliance's, with the code as `token`. It pairs one phone within 10 minutes, and does nothing else. At most 4 wait at once (409).
 
-## Linked phones (RoamCompanion)
+## Linked phones (Roam Companion)
 
-From FLTR 0.6.18, a person's phone with [RoamCompanion](https://github.com/ascension-association/RoamCompanion) can be linked to the appliance. It keeps that person's rules on the phone itself, wherever it is. **RoamCompanion doesn't use this yet, so it can still change.**
+From FLTR 0.6.18, a person's phone with [Roam Companion](https://github.com/ascension-association/RoamCompanion) can be linked to the appliance. It keeps that person's rules on the phone itself, wherever it is. **Roam Companion doesn't use this yet, so it can still change.**
 
 A linked phone isn't a parent's phone. Its key only syncs: it can't read or change anything else, and using it neither lets the phone skip [signing in](#sign-in) nor keeps it online while the home is paused. At most 16 phones can be linked. They are in `companions.json` in `-api-dir`, with only a hash of each key.
 
@@ -1204,7 +1204,7 @@ From a parent's phone: a code that links one phone to this person, `{"token": "<
 
 ### `POST /api/v1/companion/link`
 
-From RoamCompanion on the home network, with the link code as the token and an optional body `{"name": "Alice's phone", "app_version": "0.1.0"}`. It answers 201:
+From Roam Companion on the home network, with the link code as the token and an optional body `{"name": "Alice's phone", "app_version": "0.1.0"}`. It answers 201:
 
 ```json
 {
@@ -1220,7 +1220,7 @@ From RoamCompanion on the home network, with the link code as the token and an o
 
 ### `POST /api/v1/companion/sync`
 
-From RoamCompanion, with the phone's key. Every field is optional:
+From Roam Companion, with the phone's key. Every field is optional:
 
 ```json
 {
@@ -1231,7 +1231,7 @@ From RoamCompanion, with the phone's key. Every field is optional:
 }
 ```
 
-It answers `{"rules": {"payload": "...", "signature": "..."}}` as soon as the phone's rules are newer than `version`, or after `wait_seconds` (at most 25) with the rules as they are, so a change reaches a waiting phone within about a second. A phone has one sync waiting at a time: a new one ends the one before it. `protected` is whether the phone's lock and filter are on. Unknown fields are ignored here and in `/companion/link`, as RoamCompanion may be newer than the appliance. For now it works only on the home network.
+It answers `{"rules": {"payload": "...", "signature": "..."}}` as soon as the phone's rules are newer than `version`, or after `wait_seconds` (at most 25) with the rules as they are, so a change reaches a waiting phone within about a second. A phone has one sync waiting at a time: a new one ends the one before it. `protected` is whether the phone's lock and filter are on. Unknown fields are ignored here and in `/companion/link`, as Roam Companion may be newer than the appliance. For now it works only on the home network.
 
 `signature` is an ECDSA signature with SHA-384 (Java's `SHA384withECDSA`), by `family_key`, of `fltr-companion-rules-v1`, a newline and the bytes `payload` encodes. Those bytes are JSON:
 
@@ -1263,7 +1263,7 @@ It answers `{"rules": {"payload": "...", "signature": "..."}}` as soon as the ph
 - `version` goes up with every change except `used_seconds`, which changes all the time.
 - The numbers are for the day from `day_start` to `day_end`. After it, a phone that hasn't synced starts over with that weekday's allowance.
 - `bedtime` is in `timezone`, as in [`PUT /users/{name}/bedtime`](#put-apiv1usersnamebedtime-and-delete-apiv1usersnamebedtime). `home_pause` without `until` lasts until a parent resumes it. `allow` is the household's allowed sites.
-- With `"release": true`, a parent released the phone: it removes its lock, then syncs once with `{"released": true}`, and its key stops working. RoamCompanion sends the same when it's released on the phone with its recovery code.
+- With `"release": true`, a parent released the phone: it removes its lock, then syncs once with `{"released": true}`, and its key stops working. Roam Companion sends the same when it's released on the phone with its recovery code.
 
 Once a phone is no longer linked, it gets 401. It keeps its last rules then: only signed ones release it.
 

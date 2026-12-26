@@ -22,9 +22,9 @@ import (
 	"github.com/ascension-association/FLTR-appliance/internal/settings"
 )
 
-// Linked phones: a person's phone with RoamCompanion, which keeps the
+// Linked phones: a person's phone with Roam Companion, which keeps the
 // person's rules on the phone itself, wherever it is. A parent's app gets a
-// link code for a person (POST /users/{name}/companions), RoamCompanion
+// link code for a person (POST /users/{name}/companions), Roam Companion
 // trades it on the home network for a key of its own (POST
 // /companion/link), and then asks for its rules (POST /companion/sync),
 // signed with the family's key.
@@ -38,7 +38,7 @@ import (
 // family's key.
 
 // ChangeCompanion is the activity log's change kind for linking, releasing
-// or forgetting a phone with RoamCompanion.
+// or forgetting a phone with Roam Companion.
 const ChangeCompanion = "companion"
 
 // rulesPurpose is what a linked phone's rules are signed for.
@@ -63,7 +63,7 @@ type Companion struct {
 	Linked   time.Time `json:"linked"`
 	LastSeen time.Time `json:"last_seen"`
 	// AppVersion and Protected are what the phone last said: its
-	// RoamCompanion version, and whether its lock and filter are on
+	// Roam Companion version, and whether its lock and filter are on
 	// (missing until it says).
 	AppVersion string `json:"app_version,omitempty"`
 	Protected  *bool  `json:"protected,omitempty"`
@@ -638,7 +638,7 @@ func (s *Server) companionReleased(w http.ResponseWriter, r *http.Request, id st
 }
 
 // decodeLoose is decode, but takes an empty body and ignores fields it
-// doesn't know: a phone may have a newer RoamCompanion than the appliance
+// doesn't know: a phone may have a newer Roam Companion than the appliance
 // has FLTR.
 func decodeLoose(r *http.Request, v any) error {
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil && !errors.Is(err, io.EOF) {
@@ -649,7 +649,7 @@ func decodeLoose(r *http.Request, v any) error {
 
 func companionName(c Companion) string {
 	if c.Name != "" {
-		return c.Name + ", " + c.User + "'s phone with RoamCompanion"
+		return c.Name + ", " + c.User + "'s phone with Roam Companion"
 	}
-	return c.User + "'s phone with RoamCompanion"
+	return c.User + "'s phone with Roam Companion"
 }
