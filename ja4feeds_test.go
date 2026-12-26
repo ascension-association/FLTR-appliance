@@ -12,7 +12,7 @@ import (
 
 const (
 	testDataset   = "Name,Category,JA4\nHavoc,implant,t13i201100_2b729b4bf6f3_e24568c0d440\nCobalt Strike,,t12d190800_d83cc789557e_7af1ed941c26\n"
-	testReference = "ThreatLabel,JA4\nIcedID Malware,t13d201100_2b729b4bf6f3_9e7b989ebec8\n"
+	testReference = "ThreatLabel,JA4\nExample Malware,t13d201100_0123456789ab_0123456789ab\n"
 	testFoxIO     = "Application,Library,Device,OS,ja4\n,WinINET,,,t12d190800_d83cc789557e_7af1ed941c26\n"
 	testJA4DB     = "application,library,device,os,ja4_fingerprint\nEdge 15.0,,,Windows 10,t12d1810h2_4b22cbed5bed_27793441e138\n" +
 		"IcedID,,,,t13d201100_2b729b4bf6f3_9e7b989ebec8\n"
@@ -66,7 +66,7 @@ func TestJA4Feeds(t *testing.T) {
 	// A restart reads what was downloaded, and waits a day to refresh.
 	hits = 0
 	f = feeds()
-	if _, ok := f.malware("t13d201100_2b729b4bf6f3_9e7b989ebec8"); !ok || f.label("t12d1810h2_4b22cbed5bed_27793441e138") == "" {
+	if _, ok := f.malware("t13d201100_0123456789ab_0123456789ab"); !ok || f.label("t12d1810h2_4b22cbed5bed_27793441e138") == "" {
 		t.Error("cached lists not read")
 	}
 	f.tick(time.Now())

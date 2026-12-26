@@ -15,6 +15,7 @@ const (
 		"Age of Empire,,,x\n"
 	reference = "ThreatLabel,JA4\n" +
 		"IcedID Malware,t13d201100_2b729b4bf6f3_9e7b989ebec8\n" +
+		"Example Malware,t13d201100_0123456789ab_0123456789ab\n" +
 		"SoftEther VPN,t13d880900_fcb5b95cb75a_b0d3b4ac2a14\n" +
 		"trojan.msil,t12d210700_76e208dd3e22_2dae41c691ec\n" +
 		"Some Bot,t13d1516h2_8daaf6152771_e5627efa2ab1\n" +
@@ -57,7 +58,7 @@ func TestBuild(t *testing.T) {
 		"t13i201100_2b729b4bf6f3_e24568c0d440": {Names: []string{"Havoc"}},
 		"t12i180600_4b22cbed5bed_2dae41c691ec": {Names: []string{"Mythic", "Nettitude PoshC2"}, Testing: true},
 		"t13d9013h1_c6771aded2ed_57a60bdf03d1": {Names: []string{"GraphSpy"}, Testing: true},
-		"t13d201100_2b729b4bf6f3_9e7b989ebec8": {Names: []string{"IcedID"}},
+		"t13d201100_0123456789ab_0123456789ab": {Names: []string{"Example"}},
 		"t12i190700_d83cc789557e_16bbda4055b2": {Names: []string{"Cobalt Strike v4.9.1 beacon"}},
 	}
 	if l.Len() != len(want) {
@@ -69,7 +70,7 @@ func TestBuild(t *testing.T) {
 			t.Errorf("%s = %+v %v, want %+v", f, e, ok, w)
 		}
 	}
-	for _, f := range []string{"t12d190800_d83cc789557e_7af1ed941c26", "t13d880900_fcb5b95cb75a_b0d3b4ac2a14", "t12d210700_76e208dd3e22_2dae41c691ec", "t13d1516h2_8daaf6152771_e5627efa2ab1"} {
+	for _, f := range []string{"t12d190800_d83cc789557e_7af1ed941c26", "t13d880900_fcb5b95cb75a_b0d3b4ac2a14", "t12d210700_76e208dd3e22_2dae41c691ec", "t13d201100_2b729b4bf6f3_9e7b989ebec8", "t13d1516h2_8daaf6152771_e5627efa2ab1"} {
 		if _, ok := l.Lookup(f); ok {
 			t.Errorf("ordinary %s is on the list", f)
 		}
