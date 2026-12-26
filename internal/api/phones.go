@@ -420,12 +420,21 @@ func (s *Server) postInvite(w http.ResponseWriter, r *http.Request) {
 // notePhoneMAC records the MAC address a paired phone's request came from
 // on the home network.
 func (s *Server) notePhoneMAC(r *http.Request, id string) {
+	if mac := s.homeMAC(r); mac != "" {
+		s.apps.noteMAC(id, mac)
+	}
+}
+
+// homeMAC returns the MAC address a request came from on the home network,
+// or "" if it's unknown or the request came from away.
+func (s *Server) homeMAC(r *http.Request) string {
 	if remotePeer(r) != "" {
-		return
+		return ""
 	}
 	if mac := s.deviceMAC(clientIP(r)); mac != nil {
-		s.apps.noteMAC(id, mac.String())
+		return mac.String()
 	}
+	return ""
 }
 
 func phoneName(p Phone) string {

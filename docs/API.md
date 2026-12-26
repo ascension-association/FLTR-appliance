@@ -1279,11 +1279,14 @@ Once a phone is no longer linked, it gets 401. It keeps its last rules then: onl
     "name": "Alice's phone",
     "linked": "2026-12-24T18:00:00Z",
     "last_seen": "2026-12-24T19:00:00Z",
+    "mac": "56:50:a3:0a:1b:f8",
     "app_version": "0.1.0",
     "protected": true
   }
 ]
 ```
+
+`mac` is the phone's MAC address on the home network when it last linked or synced there (FLTR 0.6.19), so the app can find it in `GET /devices`; it's missing until known.
 
 `DELETE` releases the phone and answers as `GET`. It stays listed, with `"releasing": true`, until the phone confirms. With `?forget=true` the appliance forgets the phone at once without releasing it, for one that was lost or reset: if it's still locked, it needs its recovery code.
 

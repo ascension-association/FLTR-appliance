@@ -62,6 +62,9 @@ type Companion struct {
 	Name     string    `json:"name,omitempty"`
 	Linked   time.Time `json:"linked"`
 	LastSeen time.Time `json:"last_seen"`
+	// MAC is the phone's address on the home network, as last seen there,
+	// for its name in the Devices tab.
+	MAC string `json:"mac,omitempty"`
 	// AppVersion and Protected are what the phone last said: its
 	// Roam Companion version, and whether its lock and filter are on
 	// (missing until it says).
@@ -217,8 +220,9 @@ func (st *companionStore) codeFor(code string, now time.Time) (string, bool) {
 }
 
 // link spends a link code: the phone is linked, and gets a key of its own.
-// A code whose phone couldn't be saved still works.
-func (st *companionStore) link(code, name, version string, now time.Time) (Companion, string, error) {
+// A code whose phone couldn't be saved still works. mac is its address on
+// the home network, "" if unknown.
+func (st *companionStore) link(code, name, version, mac string, now time.Time) (Companion, string, error) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	st.expireLocked(now)
@@ -242,7 +246,7 @@ func (st *companionStore) link(code, name, version string, now time.Time) (Compa
 	}
 	token := newSecret()
 	p := companionRecord{
-		Companion: Companion{ID: newSecret()[:16], User: c.user, Name: name, Linked: now.UTC(), LastSeen: now.UTC(), AppVersion: version},
+		Companion: Companion{ID: newSecret()[:16], User: c.user, Name: name, Linked: now.UTC(), LastSeen: now.UTC(), MAC: mac, AppVersion: version},
 		Hash:      hashToken(token),
 	}
 	st.phones = append(st.phones, p)
@@ -252,6 +256,19 @@ func (st *companionStore) link(code, name, version string, now time.Time) (Compa
 	}
 	delete(st.codes, h)
 	return p.Companion, token, nil
+}
+
+// noteMAC records the phone's MAC address on the home network, which
+// changes if it uses another random one there.
+func (st *companionStore) noteMAC(id, mac string) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	i := st.indexLocked(id)
+	if i < 0 || mac == "" || st.phones[i].MAC == mac {
+		return
+	}
+	st.phones[i].MAC = mac
+	st.saveLocked() // logged; only the MAC address
 }
 
 // checkIn records that a phone synced, and what it said about itself.
@@ -526,7 +543,7 @@ func (s *Server) postLink(w http.ResponseWriter, r *http.Request) {
 		s.respondUser(w, c.linkUser)
 		return
 	}
-	p, token, err := s.companions.link(c.token, body.Name, body.AppVersion, s.cfg.Now())
+	p, token, err := s.companions.link(c.token, body.Name, body.AppVersion, s.homeMAC(r), s.cfg.Now())
 	switch {
 	case errors.Is(err, errLinkCode):
 		writeError(w, http.StatusUnauthorized, err.Error())
@@ -582,6 +599,7 @@ func (s *Server) postSync(w http.ResponseWriter, r *http.Request) {
 		s.companionReleased(w, r, id)
 		return
 	}
+	s.companions.noteMAC(id, s.homeMAC(r))
 	replaced, done := s.companions.wait(id)
 	defer done()
 	timeout := time.NewTimer(min(time.Duration(min(body.WaitSeconds, 60))*time.Second, syncHold))

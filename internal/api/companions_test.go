@@ -113,6 +113,38 @@ func TestCompanionLink(t *testing.T) {
 	}
 }
 
+// The phone's MAC address on the home network is listed, from linking on,
+// so the app can find it among the devices.
+func TestCompanionMAC(t *testing.T) {
+	f := newFixture(t)
+	list := func() Companion {
+		t.Helper()
+		var l []Companion
+		if c := f.do("GET", "/api/v1/companions", "", &l); c != http.StatusOK || len(l) != 1 {
+			t.Fatalf("GET /companions = %d %+v", c, l)
+		}
+		return l[0]
+	}
+	l := f.link("alice", "S21")
+	if got := list().MAC; got != "" {
+		t.Errorf("MAC of an unseen phone = %q", got)
+	}
+	for _, m := range []string{"56:50:a3:0a:1b:f8", "5e:33:7b:e1:50:a6"} { // then another random one
+		f.now = f.now.Add(time.Minute)
+		mac, _ := net.ParseMAC(m)
+		f.srv.Seen(netip.MustParseAddr("192.168.1.50"), mac, "", "", "", f.now)
+		f.sync(l, `{}`)
+		if got := list().MAC; got != m {
+			t.Errorf("MAC after a sync = %q, want %s", got, m)
+		}
+	}
+	f.do("DELETE", "/api/v1/companions/"+l.ID+"?forget=true", "", nil)
+	f.link("alice", "S21")
+	if got := list().MAC; got != "5e:33:7b:e1:50:a6" {
+		t.Errorf("MAC right after linking = %q", got)
+	}
+}
+
 // A linked phone's key opens nothing of a parent's, whatever the request.
 func TestCompanionKeyIsLimited(t *testing.T) {
 	f := newFixture(t)
@@ -347,7 +379,7 @@ func TestCompanionStore(t *testing.T) {
 		t.Error("signed without the family's key")
 	}
 	code, _, _ := st.code("alice", f.now)
-	if _, _, err := st.link(code, "", "", f.now); err == nil {
+	if _, _, err := st.link(code, "", "", "", f.now); err == nil {
 		t.Error("linked another phone without the family's key")
 	}
 	if b, _ := os.ReadFile(key); string(b) != "junk" {
@@ -358,11 +390,11 @@ func TestCompanionStore(t *testing.T) {
 	code, _, _ = st.code("alice", f.now)
 	path := st.path
 	st.path = filepath.Join(path, "missing", "x")
-	if _, _, err := st.link(code, "", "", f.now); err == nil || len(st.list()) != 0 {
+	if _, _, err := st.link(code, "", "", "", f.now); err == nil || len(st.list()) != 0 {
 		t.Errorf("linked without saving: %v", err)
 	}
 	st.path = path
-	if _, _, err := st.link(code, "", "", f.now); err != nil {
+	if _, _, err := st.link(code, "", "", "", f.now); err != nil {
 		t.Errorf("trying again: %v", err)
 	}
 }
