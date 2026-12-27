@@ -246,10 +246,20 @@ func TestCompanionRules(t *testing.T) {
 	}
 
 	// What the phone says about itself is kept.
-	f.sync(l, `{"protected":false,"app_version":"0.2.0"}`)
+	f.sync(l, `{"protected":false,"can_lock":false,"app_version":"0.2.0"}`)
 	got := newCompanionStore(filepath.Join(f.dir, "api")).list()
-	if len(got) != 1 || got[0].AppVersion != "0.2.0" || got[0].Protected == nil || *got[0].Protected {
+	if len(got) != 1 || got[0].AppVersion != "0.2.0" || got[0].Protected == nil || *got[0].Protected || got[0].CanLock == nil || *got[0].CanLock {
 		t.Errorf("after a restart = %+v", got)
+	}
+
+	// An older Roam Companion doesn't say whether it can lock; one set up again can.
+	f.sync(l, `{"protected":false}`)
+	if got := f.srv.companions.list(); got[0].CanLock == nil || *got[0].CanLock {
+		t.Errorf("without can_lock = %+v", got)
+	}
+	f.sync(l, `{"can_lock":true}`)
+	if got := f.srv.companions.list(); got[0].CanLock == nil || !*got[0].CanLock {
+		t.Errorf("set up again = %+v", got)
 	}
 }
 

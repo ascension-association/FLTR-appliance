@@ -65,11 +65,13 @@ type Companion struct {
 	// MAC is the phone's address on the home network, as last seen there,
 	// for its name in the Devices tab.
 	MAC string `json:"mac,omitempty"`
-	// AppVersion and Protected are what the phone last said: its
-	// Roam Companion version, and whether its lock and filter are on
+	// AppVersion, Protected and CanLock are what the phone last said: its
+	// Roam Companion version, whether its lock and filter are on, and
+	// whether Android lets it lock the phone, which ends with a release
 	// (missing until it says).
 	AppVersion string `json:"app_version,omitempty"`
 	Protected  *bool  `json:"protected,omitempty"`
+	CanLock    *bool  `json:"can_lock,omitempty"`
 	// Releasing: a parent released it, and the phone hasn't confirmed yet.
 	Releasing bool `json:"releasing,omitempty"`
 }
@@ -272,7 +274,7 @@ func (st *companionStore) noteMAC(id, mac string) {
 }
 
 // checkIn records that a phone synced, and what it said about itself.
-func (st *companionStore) checkIn(id, version string, protected *bool, now time.Time) (Companion, bool) {
+func (st *companionStore) checkIn(id, version string, protected, canLock *bool, now time.Time) (Companion, bool) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	i := st.indexLocked(id)
@@ -286,6 +288,9 @@ func (st *companionStore) checkIn(id, version string, protected *bool, now time.
 	}
 	if protected != nil && (p.Protected == nil || *p.Protected != *protected) {
 		p.Protected, save = protected, true
+	}
+	if canLock != nil && (p.CanLock == nil || *p.CanLock != *canLock) {
+		p.CanLock, save = canLock, true
 	}
 	p.LastSeen = now.UTC()
 	if save {
@@ -585,6 +590,7 @@ func (s *Server) postSync(w http.ResponseWriter, r *http.Request) {
 		WaitSeconds int    `json:"wait_seconds"`
 		AppVersion  string `json:"app_version"`
 		Protected   *bool  `json:"protected"`
+		CanLock     *bool  `json:"can_lock"`
 		Released    bool   `json:"released"`
 	}
 	if err := decodeLoose(r, &body); err != nil {
@@ -607,7 +613,7 @@ func (s *Server) postSync(w http.ResponseWriter, r *http.Request) {
 	check := time.NewTicker(syncCheck)
 	defer check.Stop()
 	for last := body.WaitSeconds == 0; ; {
-		c, ok := s.companions.checkIn(id, body.AppVersion, body.Protected, s.cfg.Now())
+		c, ok := s.companions.checkIn(id, body.AppVersion, body.Protected, body.CanLock, s.cfg.Now())
 		if !ok {
 			writeError(w, http.StatusUnauthorized, "this phone is no longer linked")
 			return

@@ -1227,11 +1227,12 @@ From Roam Companion, with the phone's key. Every field is optional:
   "version": 1798135040846,
   "wait_seconds": 25,
   "app_version": "0.1.0",
-  "protected": true
+  "protected": true,
+  "can_lock": true
 }
 ```
 
-It answers `{"rules": {"payload": "...", "signature": "..."}}` as soon as the phone's rules are newer than `version`, or after `wait_seconds` (at most 25) with the rules as they are, so a change reaches a waiting phone within about a second. A phone has one sync waiting at a time: a new one ends the one before it. `protected` is whether the phone's lock and filter are on. Unknown fields are ignored here and in `/companion/link`, as Roam Companion may be newer than the appliance. For now it works only on the home network.
+It answers `{"rules": {"payload": "...", "signature": "..."}}` as soon as the phone's rules are newer than `version`, or after `wait_seconds` (at most 25) with the rules as they are, so a change reaches a waiting phone within about a second. A phone has one sync waiting at a time: a new one ends the one before it. `protected` is whether the phone's lock and filter are on. `can_lock` (FLTR 0.6.20) is whether Android lets Roam Companion lock the phone, as its device owner: a release ends that, and linking the phone again doesn't bring it back. Unknown fields are ignored here and in `/companion/link`, as Roam Companion may be newer than the appliance. For now it works only on the home network.
 
 `signature` is an ECDSA signature with SHA-384 (Java's `SHA384withECDSA`), by `family_key`, of `fltr-companion-rules-v1`, a newline and the bytes `payload` encodes. Those bytes are JSON:
 
@@ -1281,12 +1282,13 @@ Once a phone is no longer linked, it gets 401. It keeps its last rules then: onl
     "last_seen": "2026-12-24T19:00:00Z",
     "mac": "56:50:a3:0a:1b:f8",
     "app_version": "0.1.0",
-    "protected": true
+    "protected": true,
+    "can_lock": true
   }
 ]
 ```
 
-`mac` is the phone's MAC address on the home network when it last linked or synced there (FLTR 0.6.19), so the app can find it in `GET /devices`; it's missing until known.
+`mac` is the phone's MAC address on the home network when it last linked or synced there (FLTR 0.6.19), so the app can find it in `GET /devices`; it's missing until known. `protected` and `can_lock` (FLTR 0.6.20) are what the phone last said, and missing until it says. With `"can_lock": false` the phone is linked but can't be locked until Roam Companion is set up on it again.
 
 `DELETE` releases the phone and answers as `GET`. It stays listed, with `"releasing": true`, until the phone confirms. With `?forget=true` the appliance forgets the phone at once without releasing it, for one that was lost or reset: if it's still locked, it needs its recovery code.
 
