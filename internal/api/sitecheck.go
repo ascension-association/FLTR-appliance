@@ -3,7 +3,6 @@ package api
 import (
 	"log"
 	"net/http"
-	"slices"
 	"strings"
 
 	"github.com/ascension-association/FLTR-appliance/internal/filter"
@@ -16,9 +15,10 @@ type SiteCheck struct {
 	Domain string `json:"domain"` // as asked, cleaned (see cleanAllowDomain)
 	filter.SiteCheck
 	// App is the app or service nDPI knows the site by, if any, and
-	// ScreenTime whether FLTR meters it against people's daily time.
+	// ScreenTime whether using it uses up people's daily time: any site
+	// does, unless a parent left its app out (see NotCounted).
 	App        string `json:"app,omitempty"`
-	ScreenTime bool   `json:"screen_time,omitempty"`
+	ScreenTime bool   `json:"screen_time"`
 }
 
 // getSiteCheck is GET /check/{domain}. Nothing is logged or changed.
@@ -49,23 +49,6 @@ func (s *Server) getSiteCheck(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.HostApp != nil {
 		out.App = s.cfg.HostApp(res.Host)
 	}
-	out.ScreenTime = out.App != "" && s.metered(s.protocolList(set), out.App)
+	out.ScreenTime = !NotCounted(s.cfg.Catalog, s.protocolList(set))[strings.ToLower(out.App)]
 	writeJSON(w, http.StatusOK, out)
-}
-
-// metered reports whether list (see Protocols) covers the protocol app, by
-// name or by its category.
-func (s *Server) metered(list []string, app string) bool {
-	category := ""
-	for _, p := range s.cfg.Catalog {
-		if strings.EqualFold(p.Name, app) {
-			category = p.Category
-		}
-	}
-	return slices.ContainsFunc(list, func(e string) bool {
-		if c, ok := strings.CutPrefix(e, "category:"); ok {
-			return category != "" && strings.EqualFold(c, category)
-		}
-		return strings.EqualFold(e, app)
-	})
 }

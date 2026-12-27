@@ -110,11 +110,12 @@ func (c *common) today() time.Weekday {
 	return now.Weekday()
 }
 
-// defaultProtocols is what counts toward screen time until a parent
-// chooses in the app: every category the app offers but calls (VoIP), so
-// children can always call home. Most parents never open the list, so it
-// starts nearly full; they untick what they don't want limited. The app's
-// "Use FLTR's default" goes back to it.
+// defaultProtocols is the protocol list until a parent chooses in the app:
+// every category the app offers but calls (VoIP), so calling home doesn't
+// use up screen time. Everything outside those categories, such as websites
+// and email, always counts (see api.NotCounted). Most parents never open the
+// list, so it starts nearly full; they untick what they don't want counted.
+// The app's "Use FLTR's default" goes back to it.
 const defaultProtocols = "category:Media,category:SocialNetwork,category:Streaming,category:Video," +
 	"category:Game,category:Chat,category:Music,category:Shopping," +
 	"category:ArtifIntelligence,category:Children,category:Download,category:VPN,category:Crypto_Currency"
@@ -586,23 +587,31 @@ func run(args []string) error {
 		sink.hist, sink.hourly = h, history.NewHourly(h)
 		defer sink.close()
 	}
-	// Bandwidth per device and site, for the history (nil without it).
-	var bw *bandwidth
 	// Domains network protection blocks by kind of site, for GET /metrics.
 	var blockedDomains atomic.Pointer[map[string]int]
 	var bwErr string
-	if sink.hourly != nil {
-		bw = newBandwidth(sink.hourly, home.Contains, func(ip netip.Addr) (string, string) {
-			device := "ip " + ip.String()
-			mac := lookupARP(ip)
-			if mac != nil {
-				device = "mac " + mac.String()
-			}
-			m, _ := curPol.Load().Match(ip, mac, "")
-			return m.User, device
-		})
-		bw.activeBytes, bw.every = *activeBytes, *usageEvery
+	// Bandwidth per device and site, for the history (if any), and for each
+	// user's time: every site counts, not only what's on the protocol list.
+	bw := newBandwidth(sink.hourly, home.Contains, func(ip netip.Addr) (string, string) {
+		device := "ip " + ip.String()
+		mac := lookupARP(ip)
+		if mac != nil {
+			device = "mac " + mac.String()
+		}
+		m, _ := curPol.Load().Match(ip, mac, "")
+		return m.User, device
+	})
+	bw.activeBytes, bw.every = *activeBytes, *usageEvery
+	catalog := protocolCatalog(mod)
+	var notCounted atomic.Pointer[map[string]bool]
+	// setCounted takes the protocol list: the apps left out of it don't
+	// count (see api.NotCounted).
+	setCounted := func(list []string) {
+		m := api.NotCounted(catalog, list)
+		notCounted.Store(&m)
 	}
+	setCounted(activeProtos)
+	bw.notCounted = func(app string) bool { return (*notCounted.Load())[strings.ToLower(app)] }
 
 	var inj *firewall.Injector
 	if !*noReset {
@@ -710,6 +719,7 @@ func run(args []string) error {
 		},
 	}, pol)
 	defer eng.Close()
+	bw.hostApp = eng.HostApp
 
 	// setPolicy builds the policy, with set in place of the settings file
 	// unless nil, and puts it into effect. Both the reload loop and the API
@@ -903,7 +913,7 @@ func run(args []string) error {
 		set, err := settings.Load(c.settingsFile)
 		return err != nil || !set.ThreatAlertsOff
 	}
-	if bw != nil {
+	if sink.hourly != nil {
 		bw.upload = uploads.saw
 	}
 	var btErr string
@@ -1069,7 +1079,7 @@ func run(args []string) error {
 					log.Printf("writing block log: %v", err)
 				}
 			},
-			Catalog:  protocolCatalog(mod),
+			Catalog:  catalog,
 			History:  sink.hist,
 			Location: tracker.Location,
 			SetTimeZone: func(name string) error {
@@ -1101,6 +1111,7 @@ func run(args []string) error {
 				eng.SetProtocols(ids)
 				l := slices.Clone(list)
 				curProtos.Store(&l)
+				setCounted(l)
 				log.Printf("app API changed protocols: blocking %s", strings.Join(l, ","))
 				return nil
 			},
@@ -1451,7 +1462,16 @@ func run(args []string) error {
 			for _, m := range ms {
 				counters[quota.Flow{Proto: m.Proto, Client: m.Client, Server: m.Server}] = m.Bytes
 			}
-			res := tracker.Tick(now, counters, curPol.Load().Allowance)
+			// Logged once per kind of failure, not every tick. Without it, only
+			// the metered connections count.
+			moved, err := bw.tick(now)
+			if err != nil && err.Error() != bwErr {
+				bwErr = err.Error()
+				log.Printf("reading bandwidth: %v (only apps on the protocol list use up time)", err)
+			} else if err == nil {
+				bwErr = ""
+			}
+			res := tracker.Tick(now, counters, movedByGroup(moved.counted), curPol.Load().Allowance)
 			if res.Reset {
 				log.Printf("new day: allowances reset")
 			}
@@ -1523,22 +1543,16 @@ func run(args []string) error {
 					}
 				}
 			}
-			// Logged once per kind of failure, not every tick.
-			moved, err := bw.tick(now)
-			if err != nil && err.Error() != bwErr {
-				bwErr = err.Error()
-				log.Printf("reading bandwidth: %v", err)
-			} else if err == nil {
-				bwErr = ""
+			if sink.hourly != nil {
+				bt.busy(now, moved.all)
 			}
-			bt.busy(now, moved)
 			if err := bt.apply(fw, now); err != nil && err.Error() != btErr {
 				btErr = err.Error()
 				log.Printf("applying bedtimes: %v", err)
 			} else if err == nil {
 				btErr = ""
 			}
-			all := tracker.ActiveAll(now, movedByGroup(moved), res.Charged)
+			all := tracker.ActiveAll(now, movedByGroup(moved.all), res.Charged)
 			sink.tick(res, all, now)
 			if res.Reset || len(res.Charged) > 0 || len(all) > 0 || len(res.Cut) > 0 || trackerDirty.Swap(false) {
 				if err := tracker.Save(); err != nil {

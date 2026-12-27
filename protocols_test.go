@@ -1,8 +1,10 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/ascension-association/FLTR-appliance/internal/api"
 	"github.com/ascension-association/FLTR-appliance/internal/ndpi"
 )
 
@@ -64,7 +66,14 @@ func TestDefaultProtocols(t *testing.T) {
 			t.Errorf("default doesn't cover %s", name)
 		}
 	}
-	// Calls stay out, so children can always call home.
+	// Of all nDPI knows, only calls don't count at first.
+	none := api.NotCounted(protocolCatalog(mod), splitProtocols(defaultProtocols))
+	for _, p := range mod.Protocols() {
+		if want := p.Category == "VoIP"; none[strings.ToLower(p.Name)] != want {
+			t.Errorf("%s (%s): left out of screen time %v, want %v", p.Name, p.Category, !want, want)
+		}
+	}
+	// Calls stay out, so calling home doesn't use up screen time.
 	for _, name := range []string{"WhatsAppCall", "SignalVoip", "TeamsCall"} {
 		if i, ok := mod.ProtoID(name); !ok || has[i] {
 			t.Errorf("default covers %s (or nDPI doesn't know it)", name)

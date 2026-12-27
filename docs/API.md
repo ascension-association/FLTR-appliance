@@ -148,7 +148,7 @@ from before replaces it when it starts, so apps must pair again.
 
 ## Model
 
-- A **user** is a person who can have several devices. Their devices share one **daily allowance** of active minutes in whatever the protocol list holds: by default every category the app offers but calls (`-protocols`), or the list set with `PUT /protocols`. Other use, such as web browsing, isn't counted.
+- A **user** is a person who can have several devices. Their devices share one **daily allowance** of active minutes. From FLTR 0.6.20 everything they do online counts, websites too, except the optional categories left off the protocol list (`-protocols`, or the list set with `PUT /protocols`): by default only calls. Before, only what's on the list counted.
 - Users come from two places. The **rules file** (`rules.txt`, edited by hand)
   and the **settings file** (`settings.json`, written by this API). The app's
   device rules apply before the rules file, and an allowance set by the app
@@ -380,7 +380,8 @@ Returns all users, sorted by name, as an array of user objects:
 - `allowance_seconds` is today's allowance. `remaining_seconds` is `allowance + extra − used`, floored at 0, and 0
   while the user is paused. An `allowance_seconds` of 0 means always blocked
   unless extra time is granted.
-- `all_seconds` (from FLTR 0.6.16) is today's time with any activity on the user's devices, not only what's on the protocol list. It's for comparing with `used_seconds`: it isn't enforced and doesn't change `remaining_seconds`. A usage interval counts when their devices moved at least 64 KiB with anything but background services (updates, push notifications, photo backups, Wi-Fi calling), and so does a quiet spell of up to 5 minutes between two of them.
+- `used_seconds` counts a usage interval when the user's devices moved at least 64 KiB in it with anything but background services (updates, push notifications, photo backups, Wi-Fi calling) and what's left off the protocol list. Before FLTR 0.6.20 it counted only what's on the list.
+- `all_seconds` (from FLTR 0.6.16) is today's time with any activity on the user's devices, also with what's left off the protocol list, and with quiet spells of up to 5 minutes between two active intervals. It isn't enforced and doesn't change `remaining_seconds`.
 - From FLTR 0.4.10, `allowance_days` is each day's allowance (`"mon"` … `"sun"`), present only when days of the week have their own. Which day it is follows the daily reset: until the reset, it's still the day before.
 - `managed` is true if the user has an entry in the settings file, so
   `DELETE` applies to it.
@@ -652,7 +653,7 @@ kept in the settings file and don't affect filtering.
 
 ### `GET /api/v1/protocols` and `PUT /api/v1/protocols`
 
-The protocol list is what FLTR meters against each user's daily allowance (once it runs out, the user gets no internet at all): nDPI protocol names such as `YouTube`, or
+The protocol list says which optional categories count toward each user's daily allowance (once it runs out, the user gets no internet at all): `Media`, `SocialNetwork`, `Streaming`, `Video`, `Game`, `Chat`, `VoIP`, `Music`, `Shopping`, `ArtifIntelligence`, `Children`, `Download`, `VPN` and `Crypto_Currency`. A protocol in one of them doesn't count unless the list has it or its category; everything else, such as `Web`, always counts (from FLTR 0.6.20), on the list or not. Entries are nDPI protocol names such as `YouTube`, or
 `category:NAME` for every protocol in an nDPI category. The appliance starts with
 `-protocols`; a list set here is kept in the settings file and replaces it,
 across restarts, until it is reset.
@@ -739,7 +740,8 @@ From FLTR 0.6.20. Whether an ordinary device at home can open a site, and if not
   "blocked": true,
   "list": "HaGeZi Gambling",
   "category": "Gambling",
-  "entry": "bet365.com"
+  "entry": "bet365.com",
+  "screen_time": true
 }
 ```
 
@@ -749,9 +751,9 @@ From FLTR 0.6.20. Whether an ordinary device at home can open a site, and if not
 - `no_address`: no list has it, but the upstream DNS server gives no address. There's no such site, or the upstream's own family filter blocks it; FLTR can't tell which.
 - `unknown`: the upstream DNS server didn't answer, so FLTR only knows that no list blocks it.
 - `safe_search`: it's answered with its safe search or restricted version.
-- `app` is the app nDPI knows the site by, such as `YouTube`, and `screen_time` is true when FLTR meters it (`GET /protocols`).
+- `app` is the app nDPI knows the site by, such as `YouTube`, and `screen_time` is whether using the site uses up daily time: true for every site, unless its app is left off the protocol list (`GET /protocols`).
 - `loading`: the lists are still downloading after a start, so the answer may change in a few minutes.
-- Fields other than `domain`, `host` and `blocked` are left out when empty or false.
+- Fields other than `domain`, `host`, `blocked` and `screen_time` are left out when empty or false.
 
 It answers for any ordinary device: sites allowed on one device, a smart home device's lock, bedtimes, pauses and used-up time aren't considered. A name that isn't a domain answers 400, and 503 means network protection is off or hasn't started. The upstream DNS server sees the name, unless a list blocks it. The answer can take up to about 10 seconds when that server is slow.
 

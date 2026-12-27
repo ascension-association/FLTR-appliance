@@ -176,14 +176,14 @@ func TestBandwidthBackgroundNotAwake(t *testing.T) {
 	update.BytesIn, backup.BytesOut = 40<<20, 8<<20
 	conns = []conntrack.Conn{update, backup}
 	awake, err := b.tick(at.Add(time.Minute))
-	if err != nil || awake[[2]string{"ben", "mac aa:bb:cc:dd:ee:04"}] != 0 {
+	if err != nil || awake.all[[2]string{"ben", "mac aa:bb:cc:dd:ee:04"}] != 0 {
 		t.Errorf("updates and backup = %v, %v; want nothing", awake, err)
 	}
 	// They still count as bandwidth; a video is someone online.
 	video.BytesIn = 3 << 20
 	conns = []conntrack.Conn{update, backup, video}
 	awake, _ = b.tick(at.Add(2 * time.Minute))
-	if n := awake[[2]string{"ben", "mac aa:bb:cc:dd:ee:04"}]; n != 3<<20 {
+	if n := awake.all[[2]string{"ben", "mac aa:bb:cc:dd:ee:04"}]; n != 3<<20 {
 		t.Errorf("with a video, %d bytes awake; want %d", n, 3<<20)
 	}
 }
@@ -202,12 +202,57 @@ func TestBandwidthWiFiCalling(t *testing.T) {
 	for i := 1; i <= 30; i++ {
 		call.BytesIn += 500_000
 		moved, err := b.tick(at.Add(time.Duration(i) * time.Minute))
-		if err != nil || len(movedByGroup(moved)) != 0 {
+		if err != nil || len(moved.all) != 0 || len(moved.counted) != 0 {
 			t.Fatalf("minute %d: moved %v, %v; want nothing", i, moved, err)
 		}
 	}
 	got := movedByGroup(map[[2]string]int64{{"alice", "mac 1"}: 2, {"alice", "mac 2"}: 3, {"", "mac 3"}: 9})
 	if len(got) != 1 || got["user:alice"] != 5 {
 		t.Errorf("movedByGroup = %v, want alice's 5", got)
+	}
+}
+
+// Any site counts toward screen time; an app a parent left out doesn't, also
+// when only a lookup names it.
+func TestBandwidthCounted(t *testing.T) {
+	home := netip.MustParsePrefix("192.168.1.0/24")
+	b := newBandwidth(nil, home.Contains, func(netip.Addr) (string, string) { return "alice", "mac aa:bb:cc:dd:ee:01" })
+	b.notCounted = func(app string) bool { return app == "WhatsAppCall" || app == "NetFlix" }
+	b.hostApp = func(host string) string {
+		if host == "www.netflix.com" {
+			return "NetFlix"
+		}
+		return ""
+	}
+	at := time.Date(2026, 12, 26, 15, 0, 0, 0, time.UTC)
+	k := [2]string{"alice", "mac aa:bb:cc:dd:ee:01"}
+	lookedUp(b, nil, network.NetEvent{
+		Kind: network.EventLookups, Client: "192.168.1.10",
+		Lookups: map[string]int{"www.netflix.com": 1}, Addrs: map[string][]string{"www.netflix.com": {"1.1.1.3"}},
+	}, at)
+	var conns []conntrack.Conn
+	b.dump = func() ([]conntrack.Conn, error) { return conns, nil }
+	b.tick(at)
+	for i, c := range []struct {
+		server, host, class string
+		counts              bool
+	}{
+		{"1.1.1.1:443", "school.example.org", "TLS", true},
+		{"1.1.1.2:3478", "", "STUN.WhatsAppCall", false},
+		{"1.1.1.3:443", "", "", false}, // named by the lookup
+		{"1.1.1.4:443", "", "", true},  // nothing known about it
+		{"1.1.1.5:443", "chatgpt.com", "TLS.ChatGPT", true},
+		{"1.1.1.6:443", "photosdata-pa.googleapis.com", "TLS", false}, // photo backup
+	} {
+		conn := conntrack.Conn{ID: uint32(i + 1), Proto: 6, Client: netip.MustParseAddrPort("192.168.1.10:5000"), Server: netip.MustParseAddrPort(c.server), BytesIn: 100_000}
+		b.note(engine.Decision{Tuple: engine.Tuple{Proto: 6, Client: conn.Client, Server: conn.Server}, Host: c.host, Class: c.class}, at)
+		conns = []conntrack.Conn{conn}
+		moved, err := b.tick(at.Add(time.Duration(i+1) * time.Minute))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := moved.counted[k] == 100_000; got != c.counts {
+			t.Errorf("%s %s %s: counted %d bytes, want counts %v", c.server, c.host, c.class, moved.counted[k], c.counts)
+		}
 	}
 }

@@ -2,14 +2,16 @@
 //
 // Flows admitted under an allowance are metered: gk-fltr puts them in an
 // nftables set with a byte counter per flow, and passes the counters to Tick
-// at a fixed interval. Each interval in which a group's flows moved at least
-// ActiveBytes counts as one interval of use. Once a group's use reaches its
+// at a fixed interval, with what each group's devices moved with anything else
+// that counts. Each interval in which either is at least ActiveBytes counts as
+// one interval of use. Once a group's use reaches its
 // allowance, Tick returns the group's flows so they can be cut off. Use
 // resets daily at a fixed local time, as do extra time granted for the day
 // (AddExtra) and pauses (SetPaused).
 //
-// Beside that, ActiveAll keeps each group's time on anything at all, not only
-// the metered flows. It's shown to the parent and never cuts anyone off.
+// Beside that, ActiveAll keeps each group's time on anything at all, also what
+// a parent chose not to count, and short quiet spells. It's shown to the parent
+// and never cuts anyone off.
 package quota
 
 import (
@@ -264,10 +266,12 @@ func (t *Tracker) Flows() []Flow {
 }
 
 // Tick charges use from counters, the current byte totals of the metered
-// flows (flows missing from counters have ended and are forgotten).
+// flows (flows missing from counters have ended and are forgotten), and from
+// moved, the bytes each group's devices moved since the last Tick with
+// anything that counts, metered or not (nil if that isn't known).
 // allowance returns a group's current allowance and whether the group still
 // exists; flows of groups that no longer exist are forgotten, not cut off.
-func (t *Tracker) Tick(now time.Time, counters map[Flow]uint64, allowance func(group string) (time.Duration, bool)) TickResult {
+func (t *Tracker) Tick(now time.Time, counters map[Flow]uint64, moved map[string]int64, allowance func(group string) (time.Duration, bool)) TickResult {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	res := TickResult{
@@ -291,7 +295,18 @@ func (t *Tracker) Tick(now time.Time, counters map[Flow]uint64, allowance func(g
 		tr.bytes = c
 		active[tr.group] += delta
 	}
+	// moved has the metered flows' bytes too, so the larger, not the sum.
+	for g, n := range moved {
+		if n > 0 {
+			active[g] = max(active[g], uint64(n))
+		}
+	}
 	for g, b := range active {
+		// Out of time or paused already: what still moved was on its way to
+		// being cut off.
+		if a, ok := allowance(g); ok && (t.paused[g] || t.used[g] >= a+t.extra[g]) {
+			continue
+		}
 		if b >= t.cfg.ActiveBytes && b > 0 {
 			t.used[g] += t.cfg.Interval
 			res.Charged[g] = t.used[g]

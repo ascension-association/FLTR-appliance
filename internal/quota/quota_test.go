@@ -47,7 +47,7 @@ func TestChargeAndCut(t *testing.T) {
 
 	tick := func(c map[Flow]uint64) TickResult {
 		now = now.Add(time.Minute)
-		return tr.Tick(now, c, allow)
+		return tr.Tick(now, c, nil, allow)
 	}
 	// Minute 1: both of alice's devices active; one minute charged (not two).
 	r := tick(map[Flow]uint64{alicePhone: 600, aliceLaptop: 600, bobTablet: 10})
@@ -75,7 +75,7 @@ func TestChargeAndCut(t *testing.T) {
 
 	// Next day after midnight: reset.
 	now = time.Date(2026, 10, 13, 0, 0, 30, 0, denver)
-	r = tr.Tick(now, map[Flow]uint64{bobTablet: 50}, allow)
+	r = tr.Tick(now, map[Flow]uint64{bobTablet: 50}, nil, allow)
 	if !r.Reset || tr.Used("user:alice", now) != 0 {
 		t.Errorf("after midnight: reset %v, alice used %v; want reset and 0", r.Reset, tr.Used("user:alice", now))
 	}
@@ -88,7 +88,7 @@ func TestRemovedGroupAndShrunkAllowance(t *testing.T) {
 	tr.Track(bobTablet, "user:bob", Info{})
 	// alice's rule was deleted: forget her flow. bob's allowance was removed
 	// (now always blocked): cut his.
-	r := tr.Tick(now, map[Flow]uint64{alicePhone: 1, bobTablet: 1}, allowances(map[string]time.Duration{"user:bob": 0}))
+	r := tr.Tick(now, map[Flow]uint64{alicePhone: 1, bobTablet: 1}, nil, allowances(map[string]time.Duration{"user:bob": 0}))
 	if len(r.Cut) != 1 || r.Cut[0].Flow != bobTablet || len(tr.Flows()) != 0 {
 		t.Fatalf("cut %+v, flows left %v; want bob cut, nothing tracked", r.Cut, tr.Flows())
 	}
@@ -101,7 +101,7 @@ func TestSaveLoad(t *testing.T) {
 
 	tr := New(cfg)
 	tr.Track(alicePhone, "user:alice", Info{Host: "www.youtube.com"})
-	tr.Tick(now, map[Flow]uint64{alicePhone: 100}, allowances(map[string]time.Duration{"user:alice": time.Hour}))
+	tr.Tick(now, map[Flow]uint64{alicePhone: 100}, nil, allowances(map[string]time.Duration{"user:alice": time.Hour}))
 	if err := tr.Save(); err != nil {
 		t.Fatal(err)
 	}
@@ -153,11 +153,11 @@ func TestExtraAndPause(t *testing.T) {
 	// With extra time, alice is cut after 2 active minutes, not 1.
 	tr.Track(alicePhone, "user:alice", Info{})
 	now = now.Add(time.Minute)
-	if r := tr.Tick(now, map[Flow]uint64{alicePhone: 10}, allow); len(r.Cut) != 0 {
+	if r := tr.Tick(now, map[Flow]uint64{alicePhone: 10}, nil, allow); len(r.Cut) != 0 {
 		t.Fatalf("minute 1 cut %v", r.Cut)
 	}
 	now = now.Add(time.Minute)
-	if r := tr.Tick(now, map[Flow]uint64{alicePhone: 20}, allow); len(r.Cut) != 1 || r.Exhausted["user:alice"] != 2*time.Minute {
+	if r := tr.Tick(now, map[Flow]uint64{alicePhone: 20}, nil, allow); len(r.Cut) != 1 || r.Exhausted["user:alice"] != 2*time.Minute {
 		t.Fatalf("minute 2: cut %v exhausted %v, want alice cut at 2m", r.Cut, r.Exhausted)
 	}
 
@@ -169,7 +169,7 @@ func TestExtraAndPause(t *testing.T) {
 		t.Fatalf("paused remaining = %v", r)
 	}
 	now = now.Add(time.Minute)
-	r := tr.Tick(now, map[Flow]uint64{alicePhone: 0}, allow)
+	r := tr.Tick(now, map[Flow]uint64{alicePhone: 0}, nil, allow)
 	if len(r.Cut) != 1 || !r.Cut[0].Paused || !r.Paused["user:alice"] || len(r.Exhausted) != 0 {
 		t.Fatalf("paused tick = %+v", r)
 	}
@@ -197,7 +197,7 @@ func TestTimezoneChangeKeepsTheDay(t *testing.T) {
 	tr := New(Config{Location: denver, Interval: time.Minute, ActiveBytes: 1})
 	tr.Track(alicePhone, "user:alice", Info{})
 	al := allowances(map[string]time.Duration{"user:alice": time.Hour})
-	tr.Tick(now, map[Flow]uint64{alicePhone: 100}, al)
+	tr.Tick(now, map[Flow]uint64{alicePhone: 100}, nil, al)
 	if got := tr.Used("user:alice", now); got != time.Minute {
 		t.Fatalf("used = %v", got)
 	}
@@ -222,7 +222,7 @@ func TestTimezoneChangeKeepsTheDay(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.json")
 	tr = New(Config{Location: denver, Interval: time.Minute, ActiveBytes: 1, StatePath: path})
 	tr.Track(alicePhone, "user:alice", Info{})
-	tr.Tick(now, map[Flow]uint64{alicePhone: 100}, al)
+	tr.Tick(now, map[Flow]uint64{alicePhone: 100}, nil, al)
 	tr.Save()
 	tr = New(Config{Location: honolulu, Interval: time.Minute, ActiveBytes: 1, StatePath: path})
 	if err := tr.Load(now.Add(time.Minute)); err != nil {
@@ -230,6 +230,32 @@ func TestTimezoneChangeKeepsTheDay(t *testing.T) {
 	}
 	if got := tr.Used("user:alice", now.Add(time.Minute)); got != time.Minute {
 		t.Errorf("after a restart in an earlier timezone: used = %v, want 1m", got)
+	}
+}
+
+// What a group moves outside its metered flows uses up its time too.
+func TestTickMoved(t *testing.T) {
+	tr := New(Config{Location: denver, Interval: time.Minute, ActiveBytes: 1000})
+	at := time.Date(2026, 12, 26, 15, 0, 0, 0, denver)
+	const g = "user:alice"
+	al := allowances(map[string]time.Duration{g: 3 * time.Minute})
+	tr.Track(alicePhone, g, Info{})
+	step := func(minute int, metered uint64, moved int64, want time.Duration, cut int) {
+		t.Helper()
+		now := at.Add(time.Duration(minute) * time.Minute)
+		r := tr.Tick(now, map[Flow]uint64{alicePhone: metered}, map[string]int64{g: moved}, al)
+		if got := tr.Used(g, now); got != want || len(r.Cut) != cut {
+			t.Fatalf("minute %d: used %s, %d cut; want %s, %d", minute, got, len(r.Cut), want, cut)
+		}
+	}
+	step(1, 0, 999, 0, 0)                 // too little
+	step(2, 600, 600, 0, 0)               // the same bytes, counted twice
+	step(3, 600, 1000, time.Minute, 0)    // browsing only
+	step(4, 5600, 9000, 2*time.Minute, 0) // both: one minute
+	step(5, 5600, 9000, 3*time.Minute, 1) // browsing used up the last minute
+	step(6, 0, 9000, 3*time.Minute, 0)    // out of time: nothing more to use up
+	if left := tr.Remaining(g, 3*time.Minute, at.Add(6*time.Minute)); left != 0 {
+		t.Errorf("remaining %s, want none", left)
 	}
 }
 

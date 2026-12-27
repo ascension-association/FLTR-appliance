@@ -26,7 +26,8 @@ type ProtocolCategory struct {
 
 // Protocols is the body of GET and PUT /protocols.
 type Protocols struct {
-	// Protocols is what FLTR meters and blocks now: protocol names, or
+	// Protocols is what FLTR meters and blocks connection by connection now:
+	// protocol names, or
 	// "category:NAME" for a whole category.
 	Protocols []string `json:"protocols"`
 	// Default is the appliance's own list (-protocols), used until the app sets
@@ -35,6 +36,37 @@ type Protocols struct {
 	// Custom reports whether Protocols was set by the app.
 	Custom     bool               `json:"custom"`
 	Categories []ProtocolCategory `json:"categories"`
+}
+
+// optionalCategories are the nDPI categories a parent can leave out of
+// screen time: the ones the app offers (its FAMILY_CATEGORIES). Everything
+// else, such as websites and email, always counts.
+var optionalCategories = []string{
+	"Media", "SocialNetwork", "Streaming", "Video", "Game", "Chat", "VoIP", "Music", "Shopping",
+	"ArtifIntelligence", "Children", "Download", "VPN", "Crypto_Currency",
+}
+
+// NotCounted returns the apps whose use doesn't count toward screen time,
+// by lower-case name: those in optionalCategories that list (see Protocols)
+// has neither by name nor by category.
+func NotCounted(catalog []ProtocolInfo, list []string) map[string]bool {
+	listed := map[string]bool{}
+	for _, e := range list {
+		listed[strings.ToLower(e)] = true
+	}
+	optional := map[string]bool{}
+	for _, c := range optionalCategories {
+		c = strings.ToLower(c)
+		optional[c] = !listed["category:"+c]
+	}
+	out := map[string]bool{}
+	for _, p := range catalog {
+		name := strings.ToLower(p.Name)
+		if optional[strings.ToLower(p.Category)] && !listed[name] {
+			out[name] = true
+		}
+	}
+	return out
 }
 
 const (

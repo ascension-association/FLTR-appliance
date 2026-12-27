@@ -35,11 +35,12 @@ func TestSiteCheck(t *testing.T) {
 		t.Errorf("asked %q, got %+v", asked, got)
 	}
 
-	// YouTube is metered by default; Facebook only once its category is.
+	// Every site counts, but for apps a parent left out: here Facebook, as
+	// its category isn't on the list.
 	for _, c := range []struct {
 		site, app string
 		metered   bool
-	}{{"www.youtube.com", "YouTube", true}, {"facebook.com", "Facebook", false}, {"school.example", "", false}} {
+	}{{"www.youtube.com", "YouTube", true}, {"facebook.com", "Facebook", false}, {"school.example", "", true}} {
 		got = SiteCheck{}
 		f.do("GET", "/api/v1/check/"+c.site, "", &got)
 		if got.App != c.app || got.ScreenTime != c.metered {
@@ -49,7 +50,12 @@ func TestSiteCheck(t *testing.T) {
 	f.do("PUT", "/api/v1/protocols", `{"protocols": ["category:SocialNetwork"]}`, nil)
 	got = SiteCheck{}
 	if f.do("GET", "/api/v1/check/facebook.com", "", &got); !got.ScreenTime {
-		t.Errorf("facebook.com with its category metered: %+v", got)
+		t.Errorf("facebook.com with its category on the list: %+v", got)
+	}
+
+	got = SiteCheck{}
+	if f.do("GET", "/api/v1/check/www.youtube.com", "", &got); got.ScreenTime {
+		t.Errorf("youtube.com with its category left out: %+v", got)
 	}
 
 	if code := f.do("GET", "/api/v1/check/nodot", "", nil); code != http.StatusBadRequest {

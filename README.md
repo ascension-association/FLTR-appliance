@@ -10,7 +10,7 @@ can be matched by any of the following:
 - **JA4 client fingerprint**, such as `t13d1516h2_8daaf6152771_02713d6af862`.
   Patterns can use `*`, for example `t13d*_8daaf6152771_*`.
 
-By default FLTR limits every kind of app the app offers but calls: video sites, social media, streaming, games, messaging, music, shopping, AI chatbots and more. It can limit or block anything nDPI detects, such as just Instagram or TikTok, or whole categories like social networks. See [Choosing what to block](#choosing-what-to-block).
+By default everything a person does online counts toward their screen time, websites too, except calls. A parent can leave out more kinds of apps, such as messaging or music. FLTR can also block anything nDPI detects, such as just Instagram or TikTok, or whole categories like social networks. See [Choosing what to block](#choosing-what-to-block).
 
 Sources can also get a **daily allowance**, for example 2 hours of screentime per
 day, measured in active minutes and shared by a user's devices. See
@@ -375,24 +375,19 @@ use `FLTR_ARGS=-v` to see every classified flow in the regular log.
 
 ## Daily allowances
 
-A rule with `allow=DURATION` (at most `24h`) lets its sources use what the protocol list holds (see [Choosing what to block](#choosing-what-to-block)) for that long each day instead of blocking it outright. Everything else, such as web browsing, schoolwork and calls, isn't counted, but once a user's time is up they get no internet at all until the reset:
+A rule with `user=NAME` and `allow=DURATION` (at most `24h`) gives a person that much time online each day. Everything counts, websites, schoolwork and email included, except calls and any other category or app a parent leaves off the protocol list (see [Choosing what to block](#choosing-what-to-block)). Once a user's time is up they get no internet at all until the reset, not even for what doesn't count:
 
 - **Users.** Rules with the same `user=NAME` share one allowance, so a user
   can have several devices, identified by IP or MAC. A user's allowance is set
   with `allow=` on any of their rules (if it is set more than once, the values
-  must agree). A rule with `allow=` but no user has an allowance of its own.
+  must agree). A rule with `allow=` but no user has an allowance of its own, only for
+  the protocol list: other traffic neither counts nor stops.
   `-allowance=DURATION` sets the allowance of rules and users that have no
   `allow=`. The default is 0, which means always blocked (for a user, no internet at all).
 - **Days of the week.** In the app, a user's allowance can differ by day, such as two hours on weekdays and three at the weekend, and so can their bedtime, night by night (`allowance_days` and bedtime `days` in [docs/API.md](docs/API.md)). The day follows the daily reset.
-- **Active minutes.** Only time spent actually using what's on the list
-  counts. FLTR admits a user's metered connections while they have time left,
-  and counts each connection's bytes with nftables per-element counters. Every
-  minute (`-usage-interval`) in which a user's metered connections moved at least
-  64 KiB is charged as one minute. Video playback moves
-  megabytes per minute. A paused video or an idle background tab only sends
-  keepalives, so it isn't charged. A user watching on two devices at once is
-  charged once per minute, not twice.
-- **All activity, for comparison.** FLTR also adds up each user's time with any activity, such as browsing, homework and email, and the app shows it beside the time that counts. Nothing is cut off by it. A minute counts when the user's devices moved at least 64 KiB with anything but background services, such as updates, push notifications, photo backups and Wi-Fi calling. Up to 5 quiet minutes between two active ones count too, since reading a long page moves next to nothing. A user on two devices at once uses one minute, not two.
+- **Active minutes.** Only time spent actually using the internet counts. Every minute (`-usage-interval`) in which a user's devices moved at least 64 KiB is charged as one minute, by the kernel's byte counters for each connection. Video playback moves megabytes per minute. A paused video or an idle background tab only sends keepalives, so it isn't charged. A user on two devices at once is charged once per minute, not twice.
+- **What doesn't count.** Calls at first, and any category or app a parent unticks in the app: video sites, social media, streaming, video, games, messaging, calls, music, shopping, AI chatbots, kids' apps, downloads, VPNs and crypto can each be left out, and nothing else can. Background services, such as updates, push notifications, photo backups and Wi-Fi calling, don't count either. FLTR tells apps apart by connection, so an app left out can still use a minute when it opens an ordinary site as well.
+- **All activity.** FLTR also adds up each user's time with any activity, including the categories left out, and up to 5 quiet minutes between two active ones, since reading a long page moves next to nothing. The app shows it when it's more than the time that counts. Nothing is cut off by it.
 - **Running out.** When a user's time is used up, FLTR blocks their open metered connections, which then end immediately (TCP connections are reset; QUIC connections get an ICMP error), and within a minute their devices get no internet at all until the reset, as at bedtime. A connection blocked this way stays blocked until the reset, or until a parent gives extra time, even if it lasts. FLTR's page and DNS still answer, so they can ask for more time. Extra time from a parent brings the internet back at once. The blocks are written to the block log with `"reason":"allowance_exhausted"`; devices that keep trying are logged with `"class":"Internet"` at most every 15 minutes. A try is a device looking up a few sites, not one checking in by itself (connection and time checks, push notifications, updates, sync), so a phone in a drawer doesn't fill the log; see `GET /blocks` in [docs/API.md](docs/API.md). Pausing a user (`PUT /users/{name}/pause`) cuts them off the same way, with `"reason":"paused"`.
 - **Daily reset.** Allowances reset at `-reset-time` (default `00:00`) in
   the device's timezone. It is UTC unless you set `TZ` (or `-timezone`), for
@@ -759,12 +754,11 @@ are gone.
 
 ## Choosing what to block
 
-Parents can choose from the app (FLTR tab, "What FLTR manages"): a list set
-there is kept in `settings.json` and replaces `-protocols` until it is reset
-to the appliance's default in the app. `-protocols` is the default.
+The protocol list has the kinds of apps that count toward screen time and are blocked for a device rule without `allow=`. Websites, email and everything else outside the categories below always count for a user, whatever the list holds (see [Daily allowances](#daily-allowances)).
 
-`-protocols` takes a comma-separated list of nDPI protocol names, and
-`category:NAME` for every protocol in a category. The default is every category the app offers but calls (`VoIP`), so parents untick what they don't want limited rather than finding what to add, and children can always call home: `Media` (video sites, YouTube), `SocialNetwork`, `Streaming`, `Video` (Zoom too), `Game`, `Chat`, `Music`, `Shopping`, `ArtifIntelligence`, `Children` (YouTube Kids), `Download`, `VPN` and `Crypto_Currency`, each as `category:NAME`. Names are case-insensitive. To change it
+Parents can choose from the app (Settings, _Screen time categories_): a list set there is kept in `settings.json` and replaces `-protocols` until it is reset to the appliance's default in the app. `-protocols` is the default.
+
+`-protocols` takes a comma-separated list of nDPI protocol names, and `category:NAME` for every protocol in a category. The default is every category the app offers but calls (`VoIP`), so parents untick what they don't want counted rather than finding what to add, and calling home doesn't use up a child's time: `Media` (video sites, YouTube), `SocialNetwork`, `Streaming`, `Video` (Zoom too), `Game`, `Chat`, `Music`, `Shopping`, `ArtifIntelligence`, `Children` (YouTube Kids), `Download`, `VPN` and `Crypto_Currency`, each as `category:NAME`. Names are case-insensitive. To change it
 for every device, add the flag to the `%runscript` in `fltr.def`; for one
 device, put it in `FLTR_ARGS`. Use the `protocols` subcommand on your
 workstation (see [Building](#building-and-testing)) to find names:
@@ -798,9 +792,7 @@ example, includes Zoom, and YouTube itself is in `Media`.
 
 A service often appears as several protocols. Facebook's reels and stories
 are listed as `FbookReelStory`, for example, and YouTube Kids as `YouTubeKids`,
-so search before relying on a single name. Rules, allowances and the block log
-cover all listed protocols together: an `allow=2h` allowance is 2 hours of
-any of them combined. FLTR and `inspect` report an unknown name or category
+so search before relying on a single name. FLTR and `inspect` report an unknown name or category
 at startup.
 
 ## Finding JA4 fingerprints
@@ -892,7 +884,7 @@ Pass flags through `FLTR_ARGS` (or the `%runscript` in `fltr.def`).
 | `-state`                   | `/data/state.json`*                             | File where allowance use is kept across restarts                                                                                                        |
 | `-reset-time`, `-timezone` | `00:00`, `Local`                                | When daily allowances reset; `Local` follows `TZ`                                                                                                       |
 | `-usage-interval`          | `1m`                                            | How often use is measured; each active interval is charged in full                                                                                      |
-| `-protocols`               | every category the app offers but calls (above) | nDPI protocol names, or `category:NAME`, to block; see `fltr protocols`                                                                                 |
+| `-protocols`               | every category the app offers but calls (above) | nDPI protocol names, or `category:NAME`, to count toward screen time or block; see `fltr protocols`                                                     |
 | `-block-timeout`           | `10m`                                           | How long a blocked connection stays in the set                                                                                                          |
 | `-max-packets`             | `24`                                            | Packets per flow to classify before giving up                                                                                                           |
 | `-mode`                    | `auto`                                          | `queue` (inline), `log` (passive) or `auto` (queue; log only with `-fail-open`)                                                                         |

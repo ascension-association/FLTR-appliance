@@ -34,6 +34,12 @@ type bandwidth struct {
 	activeBytes uint64
 	every       time.Duration
 
+	// notCounted, if set, reports whether an app doesn't count toward screen
+	// time (see api.NotCounted); hostApp, if set, names the app of a host, for
+	// connections FLTR saw only the name of.
+	notCounted func(app string) bool
+	hostApp    func(host string) string
+
 	// upload, if set, takes what each device sent to each site since the
 	// last tick (see upload.go).
 	upload func(map[uploadKey]int64, time.Time)
@@ -132,19 +138,25 @@ func appOf(class string) string {
 // for; their time is also kept per site (history.Entry.SiteSeconds).
 var webApps = map[string]bool{"TLS": true, "QUIC": true, "HTTP": true}
 
-// tick credits the bytes moved since the last tick, and returns per user
-// and device those moved with sites that aren't background services (see
-// backgroundName): what a person online moves, not a phone left charging
-// that updates its apps and backs up its photos. The first tick only takes
+// movedBytes is what devices moved in a tick, by user and device, without
+// background services (see backgroundName): what a person online moves, not
+// a phone left charging that updates its apps and backs up its photos.
+type movedBytes struct {
+	all     map[[2]string]int64
+	counted map[[2]string]int64 // without the apps that don't count toward screen time
+}
+
+// tick credits the bytes moved since the last tick, and returns them per
+// user and device. The first tick only takes
 // stock: connections open when FLTR started aren't credited with what they
 // moved before.
-func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
+func (b *bandwidth) tick(now time.Time) (movedBytes, error) {
 	if b == nil {
-		return nil, nil
+		return movedBytes{}, nil
 	}
 	conns, err := b.dump()
 	if err != nil {
-		return nil, err
+		return movedBytes{}, err
 	}
 	own := ownAddrs()
 	b.mu.Lock()
@@ -153,7 +165,7 @@ func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
 	type credit struct{ user, device, domain string }
 	sums := map[credit]int64{}
 	sent := map[uploadKey]int64{}
-	awake := map[[2]string]int64{} // bytes not with background services
+	moved := movedBytes{map[[2]string]int64{}, map[[2]string]int64{}}
 	type use struct{ user, device, app string }
 	apps := map[use]uint64{}
 	sites := map[use]uint64{} // app is the site, for webApps
@@ -191,7 +203,7 @@ func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
 		// Without a name from the connection itself, the name the device
 		// looked up that gave this server.
 		dnsName := b.answered(client, server)
-		name := dnsName
+		name, app := dnsName, ""
 		if dnsName != "" {
 			domain = siteOf(dnsName)
 		}
@@ -209,7 +221,7 @@ func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
 				domain = siteOf(host)
 				name = host
 			}
-			if n.app != "" {
+			if app = n.app; app != "" {
 				u := use{w[0], w[1], n.app}
 				if u.user != "" {
 					u.device = "" // a person's time, whichever device
@@ -229,7 +241,13 @@ func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
 		}
 		// A connection without a name counts: nothing says it's background.
 		if name == "" || !backgroundName(name) {
-			awake[w] += delta
+			moved.all[w] += delta
+			if app == "" && name != "" && b.hostApp != nil {
+				app = b.hostApp(name)
+			}
+			if app == "" || b.notCounted == nil || !b.notCounted(app) {
+				moved.counted[w] += delta
+			}
 		}
 	}
 	// The time since the last tick, at most one interval: after a pause
@@ -267,7 +285,7 @@ func (b *bandwidth) tick(now time.Time) (map[[2]string]int64, error) {
 	if b.upload != nil && b.started {
 		b.upload(sent, now)
 	}
-	return awake, nil
+	return moved, nil
 }
 
 // movedByGroup adds up tick's bytes per person, as allowance groups. Devices
@@ -312,7 +330,7 @@ func ownAddrs() map[netip.Addr]bool {
 // gave, to name its connections by.
 func lookedUp(b *bandwidth, h *history.Hourly, e network.NetEvent, now time.Time) {
 	client, err := netip.ParseAddr(e.Client)
-	if b == nil || h == nil || err != nil {
+	if b == nil || err != nil {
 		return
 	}
 	user, device := b.whose(client)

@@ -189,7 +189,8 @@ func (l *Log) Read(since, until time.Time, typ string, limit int) ([]Entry, erro
 }
 
 // Hourly sums blocks and use into one Entry per hour and person or device,
-// and appends the finished hours to a Log. It is safe for concurrent use.
+// and appends the finished hours to a Log. It is safe for concurrent use. A
+// nil Hourly drops what bandwidth measures.
 type Hourly struct {
 	log *Log
 
@@ -298,7 +299,7 @@ func sinceLast(seen map[string]time.Duration, user string, today time.Duration) 
 // Bytes records n bytes moved by a device (and its user, if any) with
 // domain, at t.
 func (h *Hourly) Bytes(user, device, domain string, n int64, t time.Time) {
-	if n <= 0 {
+	if h == nil || n <= 0 {
 		return
 	}
 	h.mu.Lock()
@@ -314,7 +315,7 @@ func (h *Hourly) Bytes(user, device, domain string, n int64, t time.Time) {
 // Lookups records that device (user's, if anyone's) looked up site n
 // times up to t.
 func (h *Hourly) Lookups(user, device, site string, n int64, t time.Time) {
-	if n <= 0 || site == "" {
+	if h == nil || n <= 0 || site == "" {
 		return
 	}
 	h.mu.Lock()
@@ -329,7 +330,7 @@ func (h *Hourly) Lookups(user, device, site string, n int64, t time.Time) {
 // Active records that user's devices (or, for nobody's, device) used app for
 // d up to t.
 func (h *Hourly) Active(user, device, app string, d time.Duration, t time.Time) {
-	if d <= 0 || app == "" {
+	if h == nil || d <= 0 || app == "" {
 		return
 	}
 	if user != "" {
@@ -347,7 +348,7 @@ func (h *Hourly) Active(user, device, app string, d time.Duration, t time.Time) 
 // ActiveSite records that a website no app accounts for was in use for d,
 // as Active does for apps.
 func (h *Hourly) ActiveSite(user, device, site string, d time.Duration, t time.Time) {
-	if d <= 0 || site == "" {
+	if h == nil || d <= 0 || site == "" {
 		return
 	}
 	if user != "" {
