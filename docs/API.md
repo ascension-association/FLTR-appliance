@@ -1192,7 +1192,7 @@ Returns an invitation code, `{"token": "<64 hex chars>", "expires": "2026-12-21T
 
 ## Linked phones (Roam Companion)
 
-From FLTR 0.6.18, a person's phone with [Roam Companion](https://github.com/ascension-association/RoamCompanion) can be linked to the appliance. It keeps that person's rules on the phone itself, wherever it is. **Roam Companion doesn't use this yet, so it can still change.**
+From FLTR 0.6.18, a person's phone with [Roam Companion](https://github.com/ascension-association/RoamCompanion) can be linked to the appliance. It keeps that person's rules on the phone itself, wherever it is. **This can still change.**
 
 A linked phone isn't a parent's phone. Its key only syncs: it can't read or change anything else, and using it neither lets the phone skip [signing in](#sign-in) nor keeps it online while the home is paused. At most 16 phones can be linked. They are in `companions.json` in `-api-dir`, with only a hash of each key.
 
