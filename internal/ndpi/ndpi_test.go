@@ -52,6 +52,25 @@ func TestDGA(t *testing.T) {
 	}
 }
 
+func TestHostApp(t *testing.T) {
+	m, err := New(LicenseNotForProfit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	for name, want := range map[string]string{
+		"www.tiktok.com":    "TikTok",
+		"tiktok.com":        "TikTok",
+		"www.instagram.com": "Instagram",
+		"school.example":    "",
+		"example.com":       "",
+	} {
+		if got := m.HostApp(name); got != want {
+			t.Errorf("HostApp(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
 func TestRisks(t *testing.T) {
 	s := Of(RiskPossibleExploit, RiskDGADomain)
 	if !s.Has(RiskDGADomain) || s.Has(RiskClearTextPassword) {

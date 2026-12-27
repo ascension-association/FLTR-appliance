@@ -2,13 +2,18 @@ package network
 
 import (
 	"bufio"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/ascension-association/FLTR-appliance/internal/filter"
 )
 
 // SocketName is the abstract Unix socket network protection listens on.
@@ -30,6 +35,9 @@ const maxPending = 500
 //	logs   receive log lines (those held while no one was attached, then new
 //	       ones) until the connection closes; a new "logs" client replaces it
 //	stop   stop network protection; answered with "ok"
+//	check NAME
+//	       what a device looking up the site NAME gets; answered with a
+//	       filter.SiteCheck in JSON, or nothing while there's no resolver
 //
 // Only processes of the same user may connect. Control is also an
 // io.Writer for the log package.
@@ -43,6 +51,7 @@ type Control struct {
 	mu      sync.Mutex
 	sub     net.Conn
 	pending [][]byte
+	check   func(name string) filter.SiteCheck
 }
 
 // Listen takes the control socket name, or returns ErrRunning.
@@ -64,6 +73,13 @@ func (c *Control) Stopping() <-chan struct{} { return c.stopping }
 
 // Attached is closed when a log client first attaches.
 func (c *Control) Attached() <-chan struct{} { return c.attached }
+
+// SetCheck sets what answers "check" (see CheckSite).
+func (c *Control) SetCheck(f func(name string) filter.SiteCheck) {
+	c.mu.Lock()
+	c.check = f
+	c.mu.Unlock()
+}
 
 // Close releases the socket and detaches any log client.
 func (c *Control) Close() error {
@@ -120,6 +136,20 @@ func (c *Control) handle(conn *net.UnixConn) {
 		return
 	}
 	conn.SetReadDeadline(time.Time{})
+	if name, ok := strings.CutPrefix(cmd, "check "); ok {
+		defer conn.Close()
+		c.mu.Lock()
+		check := c.check
+		c.mu.Unlock()
+		if check == nil {
+			return
+		}
+		if b, err := json.Marshal(check(strings.TrimSpace(name))); err == nil {
+			conn.SetWriteDeadline(time.Now().Add(time.Second))
+			conn.Write(append(b, '\n'))
+		}
+		return
+	}
 	switch cmd {
 	case "stop\n":
 		c.stopOnce.Do(func() { close(c.stopping) })
@@ -179,4 +209,35 @@ func Dial(name string) (*net.UnixConn, error) {
 		return nil, fmt.Errorf("control socket @%s belongs to another user", name)
 	}
 	return c, nil
+}
+
+// ErrNoCheck means network protection isn't running, or hasn't started its
+// resolver, so it can't check a site.
+var ErrNoCheck = errors.New("network protection isn't running")
+
+// checkWait is how long CheckSite waits for the answer: past the resolver's
+// own time limit for both upstreams, for IPv4 and IPv6.
+const checkWait = 12 * time.Second
+
+// CheckSite asks the network protection on the control socket name what a
+// device looking up site gets.
+func CheckSite(name, site string) (filter.SiteCheck, error) {
+	var res filter.SiteCheck
+	conn, err := Dial(name)
+	if err != nil {
+		return res, ErrNoCheck
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(checkWait))
+	if _, err := fmt.Fprintf(conn, "check %s\n", site); err != nil {
+		return res, err
+	}
+	line, err := bufio.NewReader(conn).ReadBytes('\n')
+	if errors.Is(err, io.EOF) {
+		return res, ErrNoCheck
+	}
+	if err != nil {
+		return res, err
+	}
+	return res, json.Unmarshal(line, &res)
 }

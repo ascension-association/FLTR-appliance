@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ascension-association/FLTR-appliance/internal/filter"
 	"github.com/ascension-association/FLTR-appliance/internal/netinfo"
 	"github.com/ascension-association/FLTR-appliance/internal/network"
 )
@@ -212,4 +213,10 @@ func hasFlag(args []string, name string) bool {
 		}
 	}
 	return false
+}
+
+// checkSite asks network protection what a device looking up site gets, for
+// the app API.
+func checkSite(site string) (filter.SiteCheck, error) {
+	return network.CheckSite(network.SocketName, site)
 }

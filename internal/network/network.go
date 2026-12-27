@@ -476,6 +476,7 @@ func Main(args []string) {
 	// LAN without DNS while the lists download (a minute or more).
 	var bl *filter.Blocklist
 	var ss *filter.SafeSearch
+	listsLoaded := make(chan struct{})
 	if *dnsAddr != "" {
 		ss = filter.NewSafeSearch(withDNSPort(*upstream1), withDNSPort(*upstream2))
 		ss.SetBlockIPv6(!allowIPv6)
@@ -516,8 +517,9 @@ func Main(args []string) {
 				}
 			})
 		}
+		var allows *filter.DeviceAllows
 		if *allowFile != "" {
-			allows := filter.NewDeviceAllows(*allowFile)
+			allows = filter.NewDeviceAllows(*allowFile)
 			go allows.Watch(5*time.Second, make(chan struct{}))
 			ss.SetAllowed(allows.Allowed)
 		}
@@ -535,6 +537,24 @@ func Main(args []string) {
 			ifname := *iface
 			ss.SetLocalNames(strings.Split(*localName, ","), func() netip.Addr { return ifaceIPv4(ifname) })
 		}
+
+		// Answers a parent who asks whether a site is blocked (CheckSite).
+		var addrBlocked func(netip.Addr) bool
+		if blocker != nil && ipBlockEnabled {
+			addrBlocked = blocker.InRanges
+		}
+		ctl.SetCheck(func(name string) filter.SiteCheck {
+			if allows != nil {
+				allows.Reload() // a site allowed a moment ago counts
+			}
+			c := ss.Check(name, addrBlocked)
+			select {
+			case <-listsLoaded:
+			default:
+				c.Loading = true
+			}
+			return c
+		})
 
 		errc, err := ss.Start(*dnsAddr)
 		if err != nil {
@@ -597,7 +617,6 @@ func Main(args []string) {
 		}
 		ipComplete = failed == 0
 	}
-	listsLoaded := make(chan struct{})
 	go func() {
 		defer close(listsLoaded)
 		if bl != nil {

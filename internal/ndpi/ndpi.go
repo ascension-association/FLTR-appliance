@@ -47,6 +47,14 @@ static int gk_dga(struct ndpi_detection_module_struct *m, const char *name) {
 	return ndpi_check_dga_name(m, NULL, buf, 1, 0, 0);
 }
 
+// gk_host_proto returns the protocol nDPI knows the host name by, or
+// NDPI_PROTOCOL_UNKNOWN. nDPI notes risks on the flow, so it needs one.
+static u_int16_t gk_host_proto(struct ndpi_detection_module_struct *m, struct ndpi_flow_struct *f, char *name) {
+	ndpi_protocol_match_result r;
+	ndpi_match_host_subprotocol(m, f, name, strlen(name), &r, NDPI_PROTOCOL_TLS, 0);
+	return r.protocol_id;
+}
+
 static struct ndpi_detection_module_struct *gk_init(int license) {
 	struct ndpi_detection_module_struct *m =
 		ndpi_init_detection_module(NULL, (enum ndpi_license_type)license);
@@ -303,6 +311,24 @@ func (m *Module) DGA(name string) bool {
 	cs := C.CString(name)
 	defer C.free(unsafe.Pointer(cs))
 	return C.gk_dga(m.m, cs) != 0
+}
+
+// HostApp returns the name of the app or service nDPI knows the host name
+// by, such as "TikTok" for www.tiktok.com, or "" for none. A connection to
+// it is classified the same way, unless its packets say more.
+func (m *Module) HostApp(name string) string {
+	f := m.NewFlow()
+	if f == nil {
+		return ""
+	}
+	defer f.Free()
+	cs := C.CString(name)
+	defer C.free(unsafe.Pointer(cs))
+	id := uint16(C.gk_host_proto(m.m, f.f, cs))
+	if id == C.NDPI_PROTOCOL_UNKNOWN {
+		return ""
+	}
+	return m.ProtoName(id)
 }
 
 // NewFlow allocates flow state. It must be released with Free.

@@ -506,6 +506,26 @@ func excludeAddrs(v4, v6 map[string]ival, allow []netip.Addr) {
 	}
 }
 
+// InRanges reports whether addr is in the ranges BlockCIDRs and
+// ReplaceCIDRs loaded. It looks through all of them: for a question now and
+// then, not for traffic.
+func (b *IPBlocker) InRanges(addr netip.Addr) bool {
+	addr = addr.Unmap()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	m := b.cur4
+	if addr.Is6() {
+		m = b.cur6
+	}
+	at := addr.AsSlice()
+	for _, iv := range m {
+		if bytes.Compare(iv.start, at) <= 0 && bytes.Compare(at, iv.end) < 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // CIDRStats reports how many merged ranges are in cidr_v4 and cidr_v6, and how
 // many IPv4 addresses the v4 ranges cover.
 func (b *IPBlocker) CIDRStats() (ranges4, ranges6 int, addrs4 uint64) {

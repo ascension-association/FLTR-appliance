@@ -1062,6 +1062,8 @@ func run(args []string) error {
 				return nil
 			},
 			SpeedTest: speedtest.Test{}.Run,
+			CheckSite: checkSite,
+			HostApp:   eng.HostApp,
 			Audit: func(e blocklog.Entry) {
 				if err := sink.Write(e); err != nil {
 					log.Printf("writing block log: %v", err)

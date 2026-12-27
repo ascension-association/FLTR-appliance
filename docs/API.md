@@ -728,6 +728,33 @@ subdomains.
 - Lookups this lets through are logged with reason `allowed`
   (`GET /blocks`).
 
+### `GET /api/v1/check/{domain}`
+
+From FLTR 0.6.20. Whether an ordinary device at home can open a site, and if not, why, for a parent who asks. Nothing is logged or changed. `{domain}` is cleaned as for `PUT /allowlist`, so a whole address works too.
+
+```json
+{
+  "domain": "bet365.com",
+  "host": "bet365.com",
+  "blocked": true,
+  "list": "HaGeZi Gambling",
+  "category": "Gambling",
+  "entry": "bet365.com"
+}
+```
+
+- `host` is the name the answer is about: `domain`, or its `www.` name when only that is on a list.
+- `list`, `category` and `entry` are as in `GET /blocks`, for a site on a domain list. `locked` is true when its category can't be allowed (see `PUT /allowlist`), and `allowed` when a parent allowed it on every device, so it isn't blocked.
+- `address_blocked`: every address the site has is in a range FLTR blocks, such as a blocked country's. `blocked` is true too, and allowing the site doesn't open it.
+- `no_address`: no list has it, but the upstream DNS server gives no address. There's no such site, or the upstream's own family filter blocks it; FLTR can't tell which.
+- `unknown`: the upstream DNS server didn't answer, so FLTR only knows that no list blocks it.
+- `safe_search`: it's answered with its safe search or restricted version.
+- `app` is the app nDPI knows the site by, such as `YouTube`, and `screen_time` is true when FLTR meters it (`GET /protocols`).
+- `loading`: the lists are still downloading after a start, so the answer may change in a few minutes.
+- Fields other than `domain`, `host` and `blocked` are left out when empty or false.
+
+It answers for any ordinary device: sites allowed on one device, a smart home device's lock, bedtimes, pauses and used-up time aren't considered. A name that isn't a domain answers 400, and 503 means network protection is off or hasn't started. The upstream DNS server sees the name, unless a list blocks it. The answer can take up to about 10 seconds when that server is slow.
+
 ### `GET /api/v1/history`
 
 FLTR's long-term record, for audits and charts. Unlike the block log it

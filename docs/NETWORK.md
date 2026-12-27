@@ -77,6 +77,8 @@ github.com: not blocked by DNS
   resolves to 140.82.114.3: not blocked by IP
 ```
 
+The app asks the running appliance the same about a site, with _Check a site_ in its Settings (from FLTR 0.6.20; see [the API](API.md#get-apiv1checkdomain)).
+
 The entry in parentheses is what matched: the listed (parent) domain or the containing IP range. Domains that aren't sinkholed are also resolved with the local resolver and each address is checked against the IP lists. Allowlist overrides, safe-search rewrites, reserved ranges, and dropped IPv6 are reported too.
 
 ### Anonymous Proxies

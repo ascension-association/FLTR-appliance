@@ -350,3 +350,11 @@ func (e *Engine) DGA(name string) bool {
 	defer e.mu.Unlock()
 	return e.cfg.Module.DGA(name)
 }
+
+// HostApp returns the app nDPI knows the host name by (see
+// ndpi.Module.HostApp), using the engine's module safely.
+func (e *Engine) HostApp(name string) string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.cfg.Module.HostApp(name)
+}

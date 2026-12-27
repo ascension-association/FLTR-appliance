@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/ascension-association/FLTR-appliance/internal/filter"
 )
 
 // The test binary doubles as a stand-in network protection: with GKN_SOCKET set,
@@ -237,6 +239,20 @@ func TestControl(t *testing.T) {
 	n, _ := conn.Read(buf)
 	if !strings.HasPrefix(string(buf[:n]), "line 10\n") {
 		t.Errorf("first replayed line = %q, want line 10 (oldest kept)", buf[:n])
+	}
+
+	// A site can be checked once there's a resolver to ask.
+	if _, err := CheckSite(name, "bet.example"); !errors.Is(err, ErrNoCheck) {
+		t.Errorf("CheckSite before the resolver: %v, want ErrNoCheck", err)
+	}
+	c.SetCheck(func(site string) filter.SiteCheck {
+		return filter.SiteCheck{Host: site, Blocked: true, Category: "Gambling"}
+	})
+	if got, err := CheckSite(name, "bet.example"); err != nil || got != (filter.SiteCheck{Host: "bet.example", Blocked: true, Category: "Gambling"}) {
+		t.Errorf("CheckSite = %+v, %v", got, err)
+	}
+	if _, err := CheckSite(name+"-none", "bet.example"); !errors.Is(err, ErrNoCheck) {
+		t.Errorf("CheckSite with nothing running: %v, want ErrNoCheck", err)
 	}
 
 	stop, err := Dial(name)

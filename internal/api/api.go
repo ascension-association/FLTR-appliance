@@ -37,6 +37,7 @@ import (
 	"github.com/ascension-association/FLTR-appliance/internal/atomicfile"
 	"github.com/ascension-association/FLTR-appliance/internal/blocklog"
 	"github.com/ascension-association/FLTR-appliance/internal/devinfo"
+	"github.com/ascension-association/FLTR-appliance/internal/filter"
 	"github.com/ascension-association/FLTR-appliance/internal/history"
 	"github.com/ascension-association/FLTR-appliance/internal/policy"
 	"github.com/ascension-association/FLTR-appliance/internal/quota"
@@ -208,6 +209,11 @@ type Config struct {
 	BlockedDomains func() map[string]int
 	// SpeedTest, if set, measures the internet connection (POST /speedtest).
 	SpeedTest func(context.Context) (speedtest.Result, error)
+	// CheckSite, if set, asks network protection what a device looking up a
+	// site gets, and HostApp names the app nDPI knows a host name by, or
+	// "" (GET /check/{domain}).
+	CheckSite func(site string) (filter.SiteCheck, error)
+	HostApp   func(host string) string
 	// Notify, if set, tells the parent about a new request from FLTR's page,
 	// in message (see Event.RequestID).
 	Notify func(message, requestID string)
@@ -418,6 +424,7 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("GET /api/v1/allowlist", s.getAllowlist)
 	mux.HandleFunc("PUT /api/v1/allowlist/{domain}", s.putAllowed)
 	mux.HandleFunc("DELETE /api/v1/allowlist/{domain}", s.deleteAllowed)
+	mux.HandleFunc("GET /api/v1/check/{domain}", s.getSiteCheck)
 	mux.HandleFunc("POST /api/v1/reset", s.postReset)
 	mux.HandleFunc("GET /api/v1/phones", s.listPhones)
 	mux.HandleFunc("POST /api/v1/phones", s.postPhone)
