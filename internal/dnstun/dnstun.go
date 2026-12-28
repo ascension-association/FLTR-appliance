@@ -4,7 +4,8 @@
 // packet is a query to answer or something to refuse. It speaks UDP over
 // IPv4 and IPv6; DNS over TCP isn't carried, so an answer too big for one
 // packet is trimmed and marked truncated. TCP connections are refused with a
-// reset, so an app gives up at once instead of waiting; the rest is dropped.
+// reset, so an app gives up at once instead of waiting; the rest is dropped,
+// unless Server.Other takes it.
 package dnstun
 
 import (
@@ -29,6 +30,9 @@ type Server struct {
 	MTU int
 	// Handler answers each query.
 	Handler dns.Handler
+	// Other, if set, is offered each packet that isn't a query, and says
+	// whether it took it; the packet is only its own until it returns.
+	Other func(packet []byte) bool
 
 	wmu sync.Mutex
 }
@@ -52,6 +56,9 @@ func (s *Server) Serve(ctx context.Context, tun io.ReadWriter) error {
 		}
 		q, ok := s.parse(buf[:n])
 		if !ok {
+			if s.Other != nil && s.Other(buf[:n]) {
+				continue
+			}
 			if rst := refuse(buf[:n]); rst != nil {
 				s.wmu.Lock()
 				tun.Write(rst)

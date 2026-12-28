@@ -17,6 +17,7 @@ require (
 	github.com/multiformats/go-multiaddr-dns v0.6.0
 	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
+	gvisor.dev/gvisor v0.0.0-20261228185747-75bd1764b004
 	rsc.io/qr v0.2.0
 )
 
@@ -32,6 +33,7 @@ require (
 	github.com/dunglas/httpsfv v1.1.2 // indirect
 	github.com/filecoin-project/go-clock v0.1.0 // indirect
 	github.com/flynn/noise v1.1.0 // indirect
+	github.com/google/btree v1.1.2 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/gorilla/websocket v1.5.3 // indirect

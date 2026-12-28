@@ -32,14 +32,15 @@ import (
 
 	"github.com/miekg/dns"
 
+	"github.com/ascension-association/FLTR-appliance/internal/carry"
 	"github.com/ascension-association/FLTR-appliance/internal/dnstun"
 	"github.com/ascension-association/FLTR-appliance/internal/filter"
 )
 
 // The VPN's addresses: the app gives the phone ClientV4 and ClientV6, and
-// routes ResolverV4 and ResolverV6, its DNS servers, into the VPN. Better to
-// leave the IPv4 pair out: WhatsApp sends its calls from the VPN's IPv4
-// address if there is one, and they fail.
+// routes ResolverV4 and ResolverV6, its DNS servers, into the VPN. With
+// ClientV4 it must route CarriedRoutes too: WhatsApp sends its calls from the
+// VPN's IPv4 address, and they fail if they go around the VPN.
 const (
 	ResolverV4 = "10.111.222.1"
 	ClientV4   = "10.111.222.2"
@@ -67,6 +68,27 @@ func BlockedRoutes() string {
 		routes = append(routes, p.String())
 	}
 	return strings.Join(routes, " ")
+}
+
+// CarriedRoutes are the networks the app also routes into the VPN, separated
+// by spaces, whose connections are passed on (internal/carry): Meta's IPv4
+// ones, for WhatsApp's calls. Its lookups are filtered like any app's.
+func CarriedRoutes() string {
+	var routes []string
+	for _, p := range carried() {
+		routes = append(routes, p.String())
+	}
+	return strings.Join(routes, " ")
+}
+
+func carried() []netip.Prefix {
+	var ps []netip.Prefix
+	for _, p := range filter.DefaultAllowRanges {
+		if p.Addr().Is4() {
+			ps = append(ps, p)
+		}
+	}
+	return ps
 }
 
 // memoryLimit is the Go runtime's soft memory limit in the app.
@@ -206,6 +228,12 @@ func (p *Protection) Start(fd int, mtu int) error {
 		MTU:      mtu,
 		Handler:  dns.HandlerFunc(p.serveDNS),
 	}
+	c, err := carry.New(tun, mtu, netip.MustParseAddr(ClientV4), carried(), nil)
+	if err != nil {
+		tun.Close()
+		return err
+	}
+	srv.Other = c.Packet
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	p.mu.Lock()
@@ -217,6 +245,7 @@ func (p *Protection) Start(fd int, mtu int) error {
 			log.Printf("protection: the VPN closed: %v", err)
 		}
 		tun.Close()
+		c.Close()
 	}()
 	go p.count.saveEvery(ctx, 30*time.Second)
 	return nil
