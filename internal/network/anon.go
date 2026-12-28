@@ -212,7 +212,8 @@ func (w *anonWatch) sweep() {
 			continue
 		}
 		client := c.Client.Addr().Unmap()
-		if slices.Contains(local, client) || slices.Contains(w.allow, server) {
+		if slices.Contains(local, client) || slices.Contains(w.allow, server) ||
+			slices.ContainsFunc(filter.DefaultAllowRanges, func(p netip.Prefix) bool { return p.Contains(server) }) {
 			continue // the appliance's own, or a server never blocked
 		}
 		if _, ok := w.blocked[server]; ok {

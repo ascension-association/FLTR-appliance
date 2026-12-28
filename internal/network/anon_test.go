@@ -24,7 +24,7 @@ func (b *fakeAnonBlocker) RemoveIPs(ips []netip.Addr) error {
 }
 
 func TestAnonWatch(t *testing.T) {
-	list, err := filter.ParseAnonSet(strings.NewReader("5.6.7.0/24\n9.9.9.9\n52.1.2.3\n44.1.1.1\n"))
+	list, err := filter.ParseAnonSet(strings.NewReader("5.6.7.0/24\n9.9.9.9\n157.240.196.199\n52.1.2.3\n44.1.1.1\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,6 +50,7 @@ func TestAnonWatch(t *testing.T) {
 		conn("192.168.1.11:5001", "44.1.1.1:443", 1000),              // listed, little traffic so far
 		conn("192.168.1.10:5002", "52.1.2.3:443", 50<<20),            // listed, but reached by name
 		conn("192.168.1.10:5003", "9.9.9.9:443", 50<<20),             // listed, but never blocked
+		conn("192.168.1.10:5007", "157.240.196.199:3478", 50<<20),    // listed, but Meta's
 		conn("192.168.1.2:5004", "5.6.7.9:443", 50<<20),              // the appliance's own
 		conn("192.168.1.12:5005", "8.8.8.8:443", 50<<20),             // not listed
 		conn("[2001:db8::12]:5006", "[64:ff9b::506:70a]:443", 2<<20), // 5.6.7.10 through NAT64

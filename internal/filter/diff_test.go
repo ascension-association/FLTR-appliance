@@ -1,7 +1,9 @@
 package filter
 
 import (
+	"maps"
 	"net/netip"
+	"slices"
 	"testing"
 )
 
@@ -133,6 +135,39 @@ func TestExcludeAddrs(t *testing.T) {
 	for k := range want6 {
 		if _, ok := v6[k]; !ok {
 			t.Errorf("missing v6 interval %x", k)
+		}
+	}
+}
+
+func TestExcludeRanges(t *testing.T) {
+	v4, v6 := buildIntervals(mustPrefixes("1.2.3.4/32", "1.2.4.0/24", "1.2.0.0/23", "9.9.9.9/32", "2001:db8::/126"))
+	excludeRanges(v4, v6, mustPrefixes(
+		"1.2.3.0/24",      // covers a whole range
+		"1.2.4.64/26",     // inside one
+		"1.2.1.0/24",      // the end of one
+		"7.7.7.0/24",      // in none
+		"2001:db8::2/127", // the end of one
+	))
+	want4, want6 := buildIntervals(mustPrefixes("1.2.0.0/24", "1.2.4.0/26", "1.2.4.128/25", "9.9.9.9/32", "2001:db8::/127"))
+	if !slices.Equal(slices.Sorted(maps.Keys(v4)), slices.Sorted(maps.Keys(want4))) {
+		t.Errorf("v4 = %x, want %x", slices.Sorted(maps.Keys(v4)), slices.Sorted(maps.Keys(want4)))
+	}
+	if !slices.Equal(slices.Sorted(maps.Keys(v6)), slices.Sorted(maps.Keys(want6))) {
+		t.Errorf("v6 = %x, want %x", slices.Sorted(maps.Keys(v6)), slices.Sorted(maps.Keys(want6)))
+	}
+}
+
+// Meta servers that FireHOL level 2 listed on December 28, 2026.
+func TestMetaNotBlocked(t *testing.T) {
+	v4, v6 := buildIntervals(withNAT64(mustPrefixes("157.240.196.199/32", "157.240.196.211/32", "57.144.243.168/32", "157.241.0.1/32"), WellKnownNAT64))
+	excludeRanges(v4, v6, withNAT64(DefaultAllowRanges, WellKnownNAT64))
+	b := IPBlocker{cur4: v4, cur6: v6}
+	for s, want := range map[string]bool{
+		"157.240.196.199": false, "157.240.196.211": false, "57.144.243.168": false, "64:ff9b::9df0:c4c7": false,
+		"157.241.0.1": true, "64:ff9b::9df1:1": true,
+	} {
+		if got := b.InRanges(netip.MustParseAddr(s)); got != want {
+			t.Errorf("%s blocked = %v, want %v", s, got, want)
 		}
 	}
 }

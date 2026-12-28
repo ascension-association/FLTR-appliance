@@ -198,6 +198,50 @@ var DefaultAllowIPs = []netip.Addr{
 	netip.MustParseAddr("2a0d:2a00:1::"), netip.MustParseAddr("2a0d:2a00:2::"), // CleanBrowsing Family filter v6
 }
 
+// DefaultAllowRanges are never blocked by the IP range lists either: the
+// networks of Meta (AS32934, as announced in December 2026), which it runs only
+// for its own apps. The lists of attacking addresses pick up servers there, and
+// its apps reach some, such as those for WhatsApp calls, without a lookup. A cloud's networks don't belong here, as anyone can rent a
+// server in one. Blocking Meta's apps works by app, not by address.
+var DefaultAllowRanges = []netip.Prefix{
+	netip.MustParsePrefix("31.13.24.0/21"),
+	netip.MustParsePrefix("31.13.64.0/18"),
+	netip.MustParsePrefix("45.64.40.0/22"),
+	netip.MustParsePrefix("57.141.0.0/24"),
+	netip.MustParsePrefix("57.141.2.0/23"),
+	netip.MustParsePrefix("57.141.4.0/23"),
+	netip.MustParsePrefix("57.141.6.0/24"),
+	netip.MustParsePrefix("57.141.8.0/24"),
+	netip.MustParsePrefix("57.141.10.0/24"),
+	netip.MustParsePrefix("57.141.12.0/23"),
+	netip.MustParsePrefix("57.141.14.0/24"),
+	netip.MustParsePrefix("57.141.16.0/22"),
+	netip.MustParsePrefix("57.141.20.0/24"),
+	netip.MustParsePrefix("57.141.22.0/24"),
+	netip.MustParsePrefix("57.141.24.0/24"),
+	netip.MustParsePrefix("57.144.0.0/14"),
+	netip.MustParsePrefix("66.220.144.0/20"),
+	netip.MustParsePrefix("69.63.176.0/20"),
+	netip.MustParsePrefix("69.171.224.0/19"),
+	netip.MustParsePrefix("74.119.76.0/22"),
+	netip.MustParsePrefix("102.132.96.0/20"),
+	netip.MustParsePrefix("103.4.96.0/22"),
+	netip.MustParsePrefix("129.134.0.0/17"),
+	netip.MustParsePrefix("157.240.0.0/17"),
+	netip.MustParsePrefix("157.240.192.0/18"),
+	netip.MustParsePrefix("163.70.128.0/17"),
+	netip.MustParsePrefix("163.77.132.0/23"),
+	netip.MustParsePrefix("163.77.136.0/23"),
+	netip.MustParsePrefix("163.77.160.0/20"),
+	netip.MustParsePrefix("173.252.64.0/18"),
+	netip.MustParsePrefix("179.60.192.0/22"),
+	netip.MustParsePrefix("185.60.216.0/22"),
+	netip.MustParsePrefix("185.89.216.0/22"),
+	netip.MustParsePrefix("204.15.20.0/22"),
+	netip.MustParsePrefix("2620:0:1c00::/40"),
+	netip.MustParsePrefix("2a03:2880::/32"),
+}
+
 // Blocklist is a set of blocked domains with subdomain matching: if a domain
 // is listed, every name ending in it is blocked too. An allowlist of
 // exceptions takes precedence. The DNS resolver consults it and sinkholes

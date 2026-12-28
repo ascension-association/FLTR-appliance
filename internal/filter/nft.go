@@ -326,6 +326,7 @@ func (b *IPBlocker) BlockCIDRs(prefixes []netip.Prefix) error {
 
 	b.cur4, b.cur6 = buildIntervals(withNAT64(prefixes, b.nat64))
 	excludeAddrs(b.cur4, b.cur6, addrsWithNAT64(b.allow, b.nat64))
+	excludeRanges(b.cur4, b.cur6, withNAT64(DefaultAllowRanges, b.nat64))
 
 	// Create the (empty) sets and drop rules first, then add the elements in
 	// batches: a single netlink message holding every element overflows the
@@ -441,6 +442,7 @@ func (b *IPBlocker) ReplaceCIDRs(prefixes []netip.Prefix) error {
 
 	want4, want6 := buildIntervals(withNAT64(prefixes, b.nat64))
 	excludeAddrs(want4, want6, addrsWithNAT64(b.allow, b.nat64))
+	excludeRanges(want4, want6, withNAT64(DefaultAllowRanges, b.nat64))
 	add4, del4 := diffIvals(b.cur4, want4)
 	add6, del6 := diffIvals(b.cur6, want6)
 
@@ -502,6 +504,35 @@ func excludeAddrs(v4, v6 map[string]ival, allow []netip.Addr) {
 				}
 			}
 			break // intervals are non-overlapping
+		}
+	}
+}
+
+// excludeRanges cuts the ranges in allow out of the intervals in v4/v6.
+func excludeRanges(v4, v6 map[string]ival, allow []netip.Prefix) {
+	for _, p := range allow {
+		start, end, ok := intervalBounds(p.Masked())
+		if !ok {
+			continue
+		}
+		m := v4
+		if p.Addr().Is6() {
+			m = v6
+		}
+		var cut []ival
+		for _, iv := range m {
+			if bytes.Compare(iv.start, end) < 0 && bytes.Compare(start, iv.end) < 0 {
+				cut = append(cut, iv)
+			}
+		}
+		for _, iv := range cut {
+			delete(m, ivalKey(iv.start, iv.end))
+			if bytes.Compare(iv.start, start) < 0 {
+				m[ivalKey(iv.start, start)] = ival{iv.start, start}
+			}
+			if bytes.Compare(end, iv.end) < 0 {
+				m[ivalKey(end, iv.end)] = ival{end, iv.end}
+			}
 		}
 	}
 }

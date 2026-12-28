@@ -37,7 +37,9 @@ import (
 )
 
 // The VPN's addresses: the app gives the phone ClientV4 and ClientV6, and
-// routes ResolverV4 and ResolverV6, its DNS servers, into the VPN.
+// routes ResolverV4 and ResolverV6, its DNS servers, into the VPN. Better to
+// leave the IPv4 pair out: WhatsApp sends its calls from the VPN's IPv4
+// address if there is one, and they fail.
 const (
 	ResolverV4 = "10.111.222.1"
 	ClientV4   = "10.111.222.2"

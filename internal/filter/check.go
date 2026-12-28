@@ -3,6 +3,7 @@ package filter
 import (
 	"log"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -178,7 +179,7 @@ func matchAll(lists []namedDomains, name string) []Hit {
 // check that first.
 func (c *Checker) IP(addr netip.Addr) (hits, allowed []Hit) {
 	addr = addr.Unmap()
-	onAllowlist := false
+	onAllowlist := slices.ContainsFunc(DefaultAllowRanges, func(p netip.Prefix) bool { return p.Contains(addr) })
 	for _, a := range c.allowIPs {
 		if a.Unmap() == addr {
 			onAllowlist = true
